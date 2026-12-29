@@ -533,6 +533,8 @@ async function activate(context) {
       branchMembers.shas.set(sha, !!head && ((changeId && ids.has(changeId)) || await git(repo.path, ['merge-base', '--is-ancestor', sha, head]).then(() => true, () => false)));
     }
   }
+  // The deletion under way: closing the window waits for it to finish.
+  let discarding;
   function sweepHistory(options = {}) {
     sweepChain = sweepChain.then(() => sweep(options)).catch(e => output.appendLine(`Reports & History clean-up: ${e.message}`));
     return sweepChain;
@@ -587,11 +589,13 @@ async function activate(context) {
     const removed = [];
     for (const [id, keys] of drop) {
       const run = service.runs.get(id);
+      if (disposed) return;
       if (!run || onReview(run)) continue;
       const whole = run.commits.every(key => keys.has(key));
       // Named before the run forgets them.
       const names = new Map([...keys.keys()].map(key => { const patch = run.gerritPatches?.find(item => item.id === key); return [key, patch ? `#${patch.number} PS ${patch.patchset}` : key.slice(0, 7)]; }));
-      if (!(await service.discard(id, [...keys.keys()]))) continue;
+      discarding = service.discard(id, [...keys.keys()]);
+      if (!(await discarding)) continue;
       for (const [key, why] of keys) output.appendLine(`Reports & History: deleted the review of ${names.get(key)} (${why}).`);
       if (whole) removed.push(id);
     }
@@ -1536,7 +1540,7 @@ async function activate(context) {
     autoAttempt = Date.now();
     void queue.refresh(projectInfo.project, selectedRepository.path, { auto: true });
   }, 60000 + Math.floor(Math.random() * 15000));
-  shutdown = async () => { disposed = true; ++refreshSequence; clearTimeout(timer); clearInterval(limitsTimer); clearInterval(authTimer); clearInterval(globalStatisticsTimer); clearInterval(autoTimer); for (const check of mcpChecks.values()) check.controller.abort(); gerrit.dispose(); gerritPatches.dispose(); connections.dispose(); accountLimits.dispose(); await bridge.dispose(); await service.dispose(); await saveStatistics(); };
+  shutdown = async () => { disposed = true; ++refreshSequence; clearTimeout(timer); clearInterval(limitsTimer); clearInterval(authTimer); clearInterval(globalStatisticsTimer); clearInterval(autoTimer); for (const check of mcpChecks.values()) check.controller.abort(); gerrit.dispose(); gerritPatches.dispose(); connections.dispose(); accountLimits.dispose(); await bridge.dispose(); await discarding?.catch(() => {}); await service.dispose(); await saveStatistics(); };
   return { listRepositories: () => service.repositories, listModels: agent => service.models(false, agent),
     startReview: input => service.start(input), getReview: id => service.get(id) };
 }
