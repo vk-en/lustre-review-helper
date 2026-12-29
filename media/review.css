@@ -643,6 +643,7 @@ button.notice-action svg { width: 13px; height: 13px; flex-shrink: 0; }
 .batch-item.opens, .batch-item.expandable { cursor: pointer; }
 .batch-item.opens:hover, .batch-item.expandable:hover, .batch-toggle:hover { background: var(--vscode-list-hoverBackground); }
 .batch-toggle { width: auto; min-width: 20px; padding: 3px; white-space: nowrap; background: transparent; color: var(--q-link); font-size: .9em; font-variant-numeric: tabular-nums; }
+.batch-toggle .failed { color: var(--q-bad); font-weight: 600; }
 .batch-workers { margin: 2px 0 8px 5px; padding-left: 8px; border-left: 1px solid var(--vscode-tree-indentGuidesStroke, var(--vscode-panel-border)); display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto auto; column-gap: 8px; font-size: .9em; font-variant-numeric: tabular-nums; }
 .worker-row { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; padding: 3px 0; white-space: nowrap; color: var(--vscode-descriptionForeground); text-align: right; }
 .worker-name { text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

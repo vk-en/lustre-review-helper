@@ -339,3 +339,26 @@ test('Codex uses the model announced for the lenses when no rollout is available
   const live = await new LiveUsage(run).poll({ final:true });
   assert.deepEqual(live.byCommit.one.workers.map(w => w.estimatedCostUsd), [0.2, 1]);
 });
+
+// The events Claude Code 2.1.358 writes when the server fails a subagent.
+test('a Claude lens cut off halfway is failed, although its answer is not marked as an error', async t => {
+  const root = await temporary(t), dir = path.join(root, 'artifacts');
+  await fs.mkdir(dir);
+  const file = path.join(dir, 'one.log');
+  const usage = new LiveUsage({directory:root,agent:'claude',commits:['one'],lenses:true});
+  const states = async options => (await usage.poll(options)).byCommit.one.workers.slice(1).map(worker => worker.state);
+  const names = ['data', 'semantics', 'build', 'lifecycle'];
+  await fs.writeFile(file, line({type:'assistant',message:{id:'main',usage:{input_tokens:100},
+    content:names.map(name => ({type:'tool_use',name:'Agent',id:name,input:{subagent_type:'lens',prompt:`Lenses: ${name}`}}))}}));
+  assert.deepEqual(await states(), ['running','running','running','running']);
+  const notified = (id, status) => line({type:'system',subtype:'task_notification',tool_use_id:id,status});
+  const answer = (id, block, result) => line({type:'user',tool_use_result:result,message:{content:[{type:'tool_result',tool_use_id:id,...block}]}});
+  const partial = [{type:'text',text:'Agent terminated early due to an API error: API Error: 500 Internal server error.\n\nEverything below is PARTIAL output'}];
+  await fs.appendFile(file, notified('data','completed') + answer('data',{},{status:'completed'}) +
+    notified('semantics','failed') + answer('semantics',{content:partial},{status:'completed',totalTokens:15}) +
+    notified('build','failed') + answer('build',{is_error:true},'Error: No assistant messages found') +
+    answer('lifecycle',{},{status:'async_launched'}));
+  assert.deepEqual(await states(), ['completed','failed','failed','running'], 'an answer to a start in the background is no result');
+  await fs.appendFile(file, notified('lifecycle','failed') + line({type:'result',total_cost_usd:1}));
+  assert.deepEqual(await states({final:true}), ['completed','failed','failed','failed'], 'the review itself went on');
+});

@@ -935,8 +935,6 @@ function renderBatch() {
       if (item.usage?.workers) {
         const toggle = element('button', undefined, 'batch-toggle');
         toggle.type = 'button';
-        toggle.title = t('Reviewers and usage');
-        toggle.setAttribute('aria-label', toggle.title + ' · ' + item.label);
         line.append(toggle);
         if (item.state === 'running') row.classList.add('expandable');
       }
@@ -975,7 +973,12 @@ function renderBatch() {
     toggle.setAttribute('aria-expanded', String(expanded));
     const lenses = item.usage.workers.filter(w => w.role === 'lens');
     const done = lenses.filter(w => w.state !== 'running').length;
-    toggle.textContent = (expanded ? '▾' : '▸') + (lenses.length ? ` ${done}/${lenses.length}` : '');
+    // A failed lens shows without opening the rows: the count alone reads as success.
+    const failed = lenses.filter(w => w.state === 'failed');
+    toggle.replaceChildren((expanded ? '▾' : '▸') + (lenses.length ? ` ${done}/${lenses.length}` : ''),
+      ...(failed.length ? [element('span', ` ×${failed.length}`, 'failed')] : []));
+    toggle.title = [t('Reviewers and usage'), ...failed.map(w => `${w.name.replaceAll('-', ' · ')} · ${t('Failed')}`)].join('\n');
+    toggle.setAttribute('aria-label', `${toggle.title} · ${item.label}`);
     const details = container.querySelector('.batch-workers');
     details.hidden = !expanded;
     if (expanded) details.replaceChildren(...workerRows(item, cell.textContent));

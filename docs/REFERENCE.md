@@ -349,6 +349,8 @@ host. The existing lreview backend depends on POSIX process groups and
   Publication still requires a finished batch and a matching manifest.
 - **Lens progress.** Expand a commit with the arrow beside it. The fraction
   counts finished lens reviewers. One reviewer may cover several areas.
+  A red **×1** after the count means that a lens failed, for example on a
+  server error or a limit. The main reviewer goes on without all of its result.
   Augment runs lenses before its main review, Codex pauses and resumes
   the reviewer around them, and Claude Code starts them as subagents.
   Each row shows the usage the agent supplies. When Claude reports a

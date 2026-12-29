@@ -67,8 +67,12 @@ function claudeEvent(worker, event) {
         state: 'running', startedAt: at, messages: new Map() });
     } else if (block.type === 'tool_result') {
       const lens = worker.subagents.get(block.tool_use_id);
-      if (!lens) continue;
-      lens.state = block.is_error ? 'failed' : 'completed';
+      // Started in the background, it answers at once and works on.
+      if (!lens || event.tool_use_result?.status === 'async_launched') continue;
+      // A lens cut off by a server error, a limit or a lost connection answers
+      // with what it had, not marked as an error and even as completed. Only
+      // the notification before that answer says that it failed.
+      lens.state = block.is_error || lens.state === 'failed' ? 'failed' : 'completed';
       lens.finishedAt = at;
       // totalTokens is the lens's last reply, not its total. Claude does not
       // stream that reply, so add it to the others unless it was seen.
