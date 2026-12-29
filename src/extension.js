@@ -230,7 +230,7 @@ async function activate(context) {
   // Reports & History clean-up: Gerrit status of reviewed changes, when open
   // changes were last read, and the landed commits of each repository.
   const changeStatus = new Map(), changeInfoAt = new Map(), localChecks = new Map();
-  let sweepChain = Promise.resolve(), lastGerritSweep = 0;
+  let sweepChain = Promise.resolve(), historyCheck, nextGerritCheck = 0, gerritCheckFailed = false;
   let latestActiveId;
   let reviewError = false;
   const connectionStates = new Map();
@@ -330,7 +330,13 @@ async function activate(context) {
   // Read when the report is shown, at most once a minute: `gerrit info` for
   // the current patchset, CI and votes, and, once per pair of patchsets,
   // `gerrit diff` for the files a newer patchset changed.
-  const changeInfo = new Map(), patchsetFiles = new Map(), localChangeIds = new Map(), reportChecks = new Map();
+  const changeInfo = new Map(), patchsetFiles = new Map(), localChangeIds = new Map(), localDates = new Map(), reportChecks = new Map();
+  // The Change-Id of a reviewed local commit and when it was made.
+  const identify = async (repo, sha) => {
+    if (localChangeIds.has(sha)) return;
+    const { changeId, committedAt } = await commitInfo(repo, sha);
+    localDates.set(sha, committedAt); localChangeIds.set(sha, changeId || null);
+  };
   async function checkReport(report) {
     const last = reportChecks.get(report.id);
     if (last?.pending) return last.pending;
@@ -347,7 +353,7 @@ async function activate(context) {
       const reviewed = report.gerritPatch?.patchset;
       if (!report.gerritPatch) {
         const sha = report.reportSha;
-        if (!localChangeIds.has(sha)) localChangeIds.set(sha, (await commitInfo(cwd, sha)).changeId || null);
+        await identify(cwd, sha);
         const changeId = localChangeIds.get(sha);
         if (changeId && projectInfo?.project) {
           await checkCommits(projectInfo.project, cwd, [{ sha, changeId }]);
@@ -356,7 +362,7 @@ async function activate(context) {
       }
       if (number) {
         const details = changeDetails(await readChange(binary, `${GERRIT_ORIGIN}/${number}`, cwd), number);
-        if (details) changeInfo.set(number, details);
+        if (details) { changeInfo.set(number, details); changeStatus.set(number, details.status); }
         const key = `${number}:${reviewed}:${details?.ps}`;
         if (reviewed && details?.ps > reviewed && !patchsetFiles.has(key)) patchsetFiles.set(key, await readPatchsetFiles(binary, number, reviewed, details.ps, cwd));
       }
@@ -571,45 +577,69 @@ async function activate(context) {
       .flatMap(run => run.commits.filter(key => /^[a-f0-9]{40,64}$/.test(key))))];
     for (const sha of local) {
       if (branchMembers.shas.has(sha)) continue;
-      if (!localChangeIds.has(sha)) localChangeIds.set(sha, (await commitInfo(repo.path, sha).catch(() => ({}))).changeId || null);
+      await identify(repo.path, sha);
       const changeId = localChangeIds.get(sha);
       branchMembers.shas.set(sha, !!head && ((changeId && ids.has(changeId)) || await git(repo.path, ['merge-base', '--is-ancestor', sha, head]).then(() => true, () => false)));
     }
   }
   // The deletion under way: closing the window waits for it to finish.
   let discarding;
-  function sweepHistory(options = {}) {
-    sweepChain = sweepChain.then(() => sweep(options)).catch(e => output.appendLine(`Reports & History clean-up: ${e.message}`));
+  function sweepHistory() {
+    sweepChain = sweepChain.then(sweep).catch(e => output.appendLine(`Reports & History clean-up: ${e.message}`));
     return sweepChain;
   }
-  async function sweep({ gerrit: readGerrit = false } = {}) {
-    if (disposed) return;
-    const runs = [...service.runs.values()].filter(run => finished(run) && !onReview(run) && service.repositories.some(repo => repo.id === run.repository));
-    // Gerrit: one search an hour for the status of every reviewed change, and
-    // the current patchset of the open ones, so that outdated reviews show.
+  const sweepable = () => [...service.runs.values()].filter(run => finished(run) && !onReview(run) && service.repositories.some(repo => repo.id === run.repository));
+  const localCommits = (runs, repo) => [...new Set(runs.filter(run => run.repository === repo.id).flatMap(run => run.commits.filter(key => /^[a-f0-9]{40,64}$/.test(key))))];
+  // Asks Gerrit about everything reviewed, beside the clean-up so that Refresh
+  // never waits for it. An answer is good for an hour; without one, the next
+  // attempt is five minutes later.
+  const checkHistory = () => historyCheck ||= readHistory().catch(e => output.appendLine(`Gerrit status of reviewed changes: ${e.message}`))
+    .finally(() => { historyCheck = undefined; });
+  async function readHistory() {
+    const runs = sweepable(), HOUR = 3600000;
+    // Patches: one search for the status of every reviewed change, and the
+    // current patchset of the open ones, so that outdated reviews show.
     const numbers = [...new Set(runs.flatMap(run => (run.gerritPatches || []).map(patch => patch.number)))];
-    if (readGerrit && numbers.length && Date.now() - lastGerritSweep >= 3600000) {
-      lastGerritSweep = Date.now();
+    if (numbers.length && Date.now() >= nextGerritCheck) {
+      nextGerritCheck = Date.now() + HOUR;
       try {
         const binary = await findGerritCli();
         for (let i = 0; i < numbers.length; i += 50) {
-          for (const [number, status] of await searchChanges(binary, numbers.slice(i, i + 50), gerritCwd())) changeStatus.set(number, status);
+          for (const [number, status] of await searchChanges(binary, numbers.slice(i, i + 50), gerritCwd())) if (status !== 'MISSING') changeStatus.set(number, status);
         }
-        const open = numbers.filter(number => changeStatus.get(number) === 'NEW' && Date.now() - (changeInfoAt.get(number) || 0) >= 3600000).slice(0, 30);
+        gerritCheckFailed = false;
+        const open = numbers.filter(number => changeStatus.get(number) === 'NEW' && Date.now() - (changeInfoAt.get(number) || 0) >= HOUR).slice(0, 30);
         for (const number of open) {
+          if (disposed) return;
           const details = changeDetails(await readChange(binary, `${GERRIT_ORIGIN}/${number}`, gerritCwd()).catch(() => undefined), number);
-          if (details) { changeInfo.set(number, details); changeInfoAt.set(number, Date.now()); }
+          if (details) { changeInfo.set(number, details); changeStatus.set(number, details.status); changeInfoAt.set(number, Date.now()); }
         }
-      } catch (e) { output.appendLine(`Gerrit status of reviewed changes: ${e.message}`); }
+      } catch (e) {
+        nextGerritCheck = Date.now() + 300000;
+        // Offline for a day is one line in the log.
+        if (!gerritCheckFailed) output.appendLine(`Gerrit status of reviewed changes: ${e.message}`);
+        gerritCheckFailed = true;
+      }
     }
-    const statuses = new Map(numbers.map(number => [number, changeStatus.get(number) || changeInfo.get(number)?.status]));
+    // Local commits: most are no longer in the list of Local commits, which
+    // checks only those it shows.
+    const repo = selectedRepository, project = projectInfo?.project;
+    if (!repo || !project || disposed) return;
+    const local = localCommits(runs, repo);
+    for (const sha of local) await identify(repo.path, sha);
+    await checkCommits(project, repo.path, local.map(sha => ({ sha, changeId: localChangeIds.get(sha) || undefined }))
+      .filter(commit => links.stale(project, located(repo.path, commit), HOUR)).slice(0, 30));
+  }
+  async function sweep() {
+    if (disposed) return;
+    const runs = sweepable();
     // Local commits: their link to Gerrit, and whether they landed on the base
     // branch. Git is asked at most every ten minutes per repository.
     const linkStates = new Map(), landed = new Set();
     for (const repo of service.repositories) {
-      const local = [...new Set(runs.filter(run => run.repository === repo.id).flatMap(run => run.commits.filter(key => /^[a-f0-9]{40,64}$/.test(key))))];
+      const local = localCommits(runs, repo);
       if (!local.length) continue;
-      for (const sha of local) if (!localChangeIds.has(sha)) localChangeIds.set(sha, (await commitInfo(repo.path, sha).catch(() => ({}))).changeId || null);
+      for (const sha of local) await identify(repo.path, sha);
       const last = localChecks.get(repo.id);
       if (!last || Date.now() - last.at >= 600000 || local.some(sha => !last.known.has(sha))) {
         const found = await landedCommits(repo.path, local.map(sha => ({ sha, changeId: localChangeIds.get(sha) || undefined })))
@@ -618,17 +648,17 @@ async function activate(context) {
       }
       const checked = localChecks.get(repo.id);
       for (const sha of checked.landed) landed.add(sha);
-      // A change that landed or was abandoned counts only on the branch the
-      // commit is based on: a backport keeps the Change-Id of a change landed elsewhere.
+      // A change that landed or was abandoned counts only on a branch the commit
+      // can be meant for: a backport keeps the Change-Id of a change landed elsewhere.
       const project = repo.id === selectedRepository?.id ? projectInfo?.project : undefined;
       if (project) await locate(repo.path, local.map(sha => ({ sha })));
       if (project) for (const sha of local) {
-        const changeId = localChangeIds.get(sha), view = changeId ? links.view(project, located(repo.path, { sha, changeId })) : undefined;
-        const base = checked.bases.get(sha), branch = base?.slice(base.indexOf('/') + 1);
-        if (view && ['merged', 'abandoned'].includes(view.state) && branch && view.branch === branch) linkStates.set(sha, view.state);
+        const base = checked.bases.get(sha), changeId = localChangeIds.get(sha) || undefined;
+        const closed = links.closed(project, located(repo.path, { sha, changeId, committedAt: localDates.get(sha), base: base?.slice(base.indexOf('/') + 1) }));
+        if (closed) linkStates.set(sha, closed);
       }
     }
-    const drop = cleanupPlan({ runs, statuses, links: linkStates, landed });
+    const drop = cleanupPlan({ runs, statuses: changeStatus, links: linkStates, landed });
     const removed = [];
     for (const [id, keys] of drop) {
       const run = service.runs.get(id);
@@ -1631,7 +1661,7 @@ async function activate(context) {
   let autoAttempt = 0;
   const autoTimer = setInterval(() => {
     if (disposed) return;
-    void sweepHistory({ gerrit: true });
+    void checkHistory().then(sweepHistory);
     if (!projectInfo?.project || !selectedRepository) return;
     checkLinks();
     const data = queue.get(projectInfo.project);

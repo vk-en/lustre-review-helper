@@ -82,9 +82,9 @@ test('a local commit links to its change: same commit, another version, merged, 
 
   // An older version took a Change-Id on several branches for a missing change.
   const older = JSON.parse(await fs.readFile(file, 'utf8'));
-  older.changes[`${PROJECT}\n${id('1')}`] = { missing: true, checkedAt: clock, format: 2 };
+  older.changes[`${PROJECT}\n${id('1')}`] = { missing: true, checkedAt: clock, format: 3 };
   // A tampered file is checked on load.
-  const valid = { changes: [{ number: 1, status: 'NEW' }], checkedAt: 1, format: 3 };
+  const valid = { changes: [{ number: 1, status: 'NEW' }], checkedAt: 1, format: 4 };
   older.changes[`../x\n${id('1')}`] = valid;
   older.changes[`${PROJECT}\nnot-an-id`] = valid;
   older.changes[`${PROJECT}\n${id('9')}`] = { ...valid, changes: [{ number: -1, status: 'NEW' }] };
@@ -134,6 +134,45 @@ test('a backport finds its own change although the original and other branches s
   await failing.check(PROJECT, [commit('b', 'b_es6_0')], root);
   assert.equal(failing.view(PROJECT, commit('b', 'b_es6_0')).state, 'unknown', 'an error is not taken for a missing change');
   await assert.rejects(findChanges(refused, PROJECT, change, root), error => !error.message.includes('secret'));
+});
+
+test('a reviewed commit is closed with the change on a branch it can be meant for', async t => {
+  const root = await temporary(t), closedAt = Date.parse('2026-01-02T03:04:05Z'), before = closedAt - 1, after = closedAt + 1;
+  const cli = await script(root, 'gerrit', `
+    if(process.argv[2]==='search')console.log(JSON.stringify({changes:[
+      {number:1,project:'${PROJECT}',status:'MERGED',submitted:'2026-01-02 03:04:05.000000000',updated:'2026-01-03 01:00:00.000000000'},
+      {number:2,project:'${PROJECT}',status:'ABANDONED',updated:'2026-01-02 03:04:05.000000000'},{number:3,project:'${PROJECT}',status:'NEW',updated:'2026-01-02 03:04:05.000000000'}]}));`);
+  assert.deepEqual(await findChanges(cli, PROJECT, id('1'), root), [{ number: 1, status: 'MERGED', closedAt }, { number: 2, status: 'ABANDONED', closedAt }, { number: 3, status: 'NEW' }]);
+
+  const file = path.join(root, 'links.json');
+  let status = 'MERGED';
+  const options = { file, findGerrit: async () => cli, search: async () => [{ number: 7, status, ...(status === 'NEW' ? {} : { closedAt }) }],
+    read: async () => ({ change_number: 7, change_id: id('1'), project: PROJECT, branch: 'b_es6_0', status, current_revision: sha('f') }) };
+  const links = new GerritLinks(options), commit = { sha: sha('a'), changeId: id('1'), base: 'b_es6_0.rel1', branches: ['b_es6_0', 'b_es6_0.rel1'], committedAt: before };
+  assert.equal(links.closed(PROJECT, commit), undefined, 'not known yet');
+  await links.check(PROJECT, [commit], root);
+  const closed = extra => links.closed(PROJECT, { ...commit, ...extra });
+  assert.equal(closed(), 'merged', 'the closest branch is that of a release; the change landed on the main one');
+  assert.equal(closed({ committedAt: after }), undefined, 'made after the landing: a port to the other branch');
+  assert.equal(closed({ committedAt: undefined }), undefined);
+  assert.equal(closed({ committedAt: after, branches: ['b_es6_0'] }), 'merged', 'it can be meant for nothing else');
+  assert.equal(closed({ committedAt: after, base: 'b_es6_0' }), 'merged');
+  assert.equal(closed({ committedAt: after, sha: sha('f') }), 'merged', 'the very commit that landed');
+  assert.equal(closed({ branches: ['b_es7_0'], base: 'b_es7_0' }), undefined, 'a backport elsewhere');
+  assert.equal(closed({ branches: undefined }), undefined, 'the branches are not known');
+  assert.equal(closed({ changeId: undefined }), undefined);
+  const other = new GerritLinks(options); await other.load();
+  assert.equal(other.closed(PROJECT, commit), 'merged', 'the date is saved');
+
+  status = 'ABANDONED'; links.entries.clear(); await links.check(PROJECT, [commit], root);
+  assert.equal(closed(), 'abandoned');
+  status = 'NEW'; links.entries.clear(); await links.check(PROJECT, [commit], root);
+  assert.equal(closed(), undefined);
+  // An answer about an open change may be as old as the caller allows; a failure is retried soon.
+  const at = Date.now(); links.now = () => at + FRESH + 1000;
+  assert.deepEqual([links.stale(PROJECT, commit), links.stale(PROJECT, commit, 3600000)], [true, false]);
+  links.entries.set(links.key(PROJECT, id('1')), { error: true, checkedAt: at });
+  assert.equal(links.stale(PROJECT, commit, 3600000), true);
 });
 
 test('the own change does not depend on the order of the answer: a branch before its snapshot, then the newest', () => {

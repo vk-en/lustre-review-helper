@@ -16,10 +16,11 @@ function changeNumber(value) {
 }
 
 async function commitInfo(repo, sha) {
-  const output = await git(repo, ['log', '-1', '-z', '--format=%s%x01%(trailers:key=Change-Id,valueonly)', sha, '--']).catch(() => '');
-  const [subject = '', ids = ''] = output.replace(/\0$/, '').split('\x01');
+  const output = await git(repo, ['log', '-1', '-z', '--format=%s%x01%(trailers:key=Change-Id,valueonly)%x01%ct', sha, '--']).catch(() => '');
+  const [subject = '', ids = '', committed] = output.replace(/\0$/, '').split('\x01');
   const changeId = ids.trim().split('\n')[0].trim();
-  return { subject: subject.trim(), changeId: /^I[0-9a-f]{40}$/.test(changeId) ? changeId : undefined };
+  return { subject: subject.trim(), changeId: /^I[0-9a-f]{40}$/.test(changeId) ? changeId : undefined,
+    ...(Number(committed) ? { committedAt: Number(committed) * 1000 } : {}) };
 }
 
 // Without explicit commits: the current branch's commits not yet on its

@@ -469,15 +469,21 @@ host. The existing lreview backend depends on POSIX process groups and
   **Only successful reviews of open work are kept.** A review that failed or
   was cancelled, every review of a Gerrit change that landed or was abandoned,
   and every review of a local commit that landed on the
-  base branch (or whose change on that branch landed or was abandoned) is
+  base branch (or whose change landed or was abandoned) is
   deleted with its files, not hidden, as soon as that is known. Each local
-  commit is checked against the remote branch it was based on, not the one
+  commit is checked against the remote branches it can be meant for, those that
+  hold the point it starts from, not the one
   checked out now, so a backport with the Change-Id of a change landed on
-  another branch keeps its reviews. A local commit
+  another branch keeps its reviews. When there are several such branches, such
+  as a main branch and the branch of a release, the change must have closed
+  after the commit was made: a newer commit may be a port to one of the others.
+  A local commit
   not on Gerrit yet, or with another version there, keeps its reviews. In a batch only those reviews
   go; the others stay. A batch still shown on Review stays until Review lets it
-  go, so its log can still be opened. Gerrit is asked once an hour, with one
-  search for all reviewed changes; the Output channel names each deleted
+  go, so its log can still be opened. While the repository is open, Gerrit is asked once an hour: with one
+  search for all reviewed changes, and by Change-Id for the reviewed local
+  commits, also those no longer in Local commits. When Gerrit does not answer,
+  it is asked again after five minutes. The Output channel names each deleted
   review and why. All-time usage statistics are kept.
   Completed patch reports from a partially cancelled batch remain available.
   Opening a report manually or automatically marks it read only after its files

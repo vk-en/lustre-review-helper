@@ -19,8 +19,9 @@ const LIMIT = 3000;
 const CHANGES = 20;
 const STATUSES = ['NEW', 'MERGED', 'ABANDONED'];
 // Entries written by this version carry it. Older ones are looked up again:
-// they called a change missing when its Change-Id was on several branches.
-const FORMAT = 3;
+// they called a change missing when its Change-Id was on several branches, or
+// did not say when a change was closed.
+const FORMAT = 4;
 
 function readChange(binary, id, cwd, { timeout = 30000 } = {}) {
   return new Promise((resolve, reject) => {
@@ -32,6 +33,9 @@ function readChange(binary, id, cwd, { timeout = 30000 } = {}) {
     });
   });
 }
+
+// Gerrit writes times in UTC without saying so: 2026-01-02 03:04:05.000000000.
+const gerritTime = value => typeof value === 'string' && Date.parse(`${value.slice(0, 19).replace(' ', 'T')}Z`) || undefined;
 
 // The changes with a Change-Id in one project, one per branch. `gerrit info`
 // is no help here: it takes project~branch~Change-Id, but looks only at the
@@ -45,7 +49,10 @@ function findChanges(binary, project, changeId, cwd, { timeout = 30000 } = {}) {
       let data;
       try { data = JSON.parse(stdout); } catch { /* Refused below. */ }
       if (!Array.isArray(data?.changes)) { reject(new Error('Gerrit CLI returned an invalid search result.')); return; }
-      resolve(data.changes.filter(change => change?.project === project).map(change => ({ number: Number(change.number), status: change.status })));
+      resolve(data.changes.filter(change => change?.project === project).map(change => {
+        const closedAt = change.status === 'NEW' ? undefined : gerritTime(change.submitted || change.updated);
+        return { number: Number(change.number), status: change.status, ...(closedAt ? { closedAt } : {}) };
+      }));
     });
   });
 }
@@ -80,7 +87,8 @@ function cleanChange(change) {
   return { number: change.number, status: change.status, ...(Number.isSafeInteger(change.ps) && change.ps > 0 ? { ps: change.ps } : {}),
     ...(SHA.test(change.revision || '') ? { revision: change.revision } : {}),
     ...(typeof change.branch === 'string' && change.branch.length <= 200 && !/[\x00-\x1f\x7f]/.test(change.branch) ? { branch: change.branch } : {}),
-    ...(typeof change.mergeable === 'boolean' ? { mergeable: change.mergeable } : {}) };
+    ...(typeof change.mergeable === 'boolean' ? { mergeable: change.mergeable } : {}),
+    ...(change.status !== 'NEW' && Number.isSafeInteger(change.closedAt) && change.closedAt > 0 ? { closedAt: change.closedAt } : {}) };
 }
 function clean(entry) {
   if (!Number.isFinite(entry?.checkedAt) || entry.format !== FORMAT || !Array.isArray(entry.changes) || entry.changes.length > CHANGES) return undefined;
@@ -144,24 +152,41 @@ class GerritLinks {
       ...(change.branch ? { branch: change.branch } : {}), ...(change.status === 'NEW' && change.mergeable === false ? { conflict: true } : {}) };
   }
 
-  stale(project, commit) {
+  // Whether the change of a reviewed commit is closed: 'merged', 'abandoned' or
+  // undefined. commit.base: the closest remote branch. Often that is not the
+  // branch the commit was made for: the branch of a release stays where the
+  // commit started while its main branch moves on. So the change may be on any
+  // branch the commit can be meant for, if it closed after the commit was
+  // made. A newer commit is new work, such as a port to one of the others.
+  closed(project, commit) {
+    const entry = commit.changeId && this.entries.get(this.key(project, commit.changeId));
+    const change = entry && !entry.error ? ownChange(entry.changes, commit) : undefined;
+    const state = { MERGED: 'merged', ABANDONED: 'abandoned' }[change?.status];
+    if (!state) return undefined;
+    if (change.revision === commit.sha || (change.branch && change.branch === commit.base)) return state;
+    const { branches = [], committedAt } = commit;
+    return branches.includes(change.branch) && (branches.length === 1 || committedAt < change.closedAt) ? state : undefined;
+  }
+
+  // age: how old an answer about an open or missing change may be.
+  stale(project, commit, age = FRESH) {
     if (!commit.changeId) return false;
     const key = this.key(project, commit.changeId), entry = this.entries.get(key);
     if (this.pending.has(key)) return false;
     if (!entry) return true;
     if (!entry.error && ownChange(entry.changes, commit)?.status === 'MERGED') return false;
-    return this.now() - entry.checkedAt >= FRESH;
+    return this.now() - entry.checkedAt >= (entry.error ? FRESH : age);
   }
 
   // Every change with the Change-Id, with its patchset and commit. A closed one
   // is read once.
   async lookup(binary, project, changeId, cwd) {
     const known = this.entries.get(this.key(project, changeId))?.changes || [], changes = [];
-    for (const { number, status } of await this.search(binary, project, changeId, cwd)) {
+    for (const { number, status, closedAt } of await this.search(binary, project, changeId, cwd)) {
       const old = known.find(change => change.number === number && change.status === status && status !== 'NEW');
       const change = old || entryFrom(await this.read(binary, `${ORIGIN}/${number}`, cwd), changeId, project);
       if (change?.number !== number) throw new Error('Gerrit CLI returned another change.');
-      changes.push(change);
+      changes.push(closedAt ? { closedAt, ...change } : change);
     }
     return changes;
   }
