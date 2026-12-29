@@ -6,14 +6,20 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { codexEstimate } = require('./pricing');
+const { number, sum, workerLog, reviewUsage } = require('./review-workers');
 
-const number = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
-const sum = values => values.some(v => v !== null) ? values.reduce((a, b) => a + (b || 0), 0) : null;
 function tokens(usage, claude = false) {
   if (!usage || typeof usage !== 'object') return null;
   // Codex input already includes cached input; reasoning is part of output.
   return sum((claude ? ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'] :
     ['input_tokens', 'output_tokens']).map(key => number(usage[key])));
+}
+
+// Claude's result.usage covers the main conversation only. modelUsage covers
+// the whole session, subagents included, like its total_cost_usd.
+function sessionTokens(modelUsage) {
+  return sum(Object.values(modelUsage || {}).flatMap(model =>
+    ['inputTokens', 'outputTokens', 'cacheCreationInputTokens', 'cacheReadInputTokens'].map(key => number(model?.[key]))));
 }
 
 function recordAugmentBill(worker, bill) {
@@ -44,8 +50,63 @@ function augmentMessage(worker, message) {
   updateAugmentTotals(worker);
 }
 
+const inputTokens = usage => tokens({ ...usage, output_tokens: 0 }, true);
+
+// Claude streams Agent calls, replies and their children in the same log.
+// Retain the lens names and counters only, never prompts or tool output.
+function claudeEvent(worker, event) {
+  const at = Number.isFinite(Date.parse(event.timestamp)) ? event.timestamp : new Date().toISOString();
+  const parent = worker.subagents.get(event.parent_tool_use_id);
+  const message = event.message;
+  for (const block of Array.isArray(message?.content) ? message.content : []) {
+    if (block.type === 'tool_use' && ['Agent', 'Task'].includes(block.name) &&
+        block.input?.subagent_type === 'lens' && block.id && !worker.subagents.has(block.id)) {
+      const label = /^\s*Lens(?:es)?:\s*(.+)$/im.exec(block.input.prompt)?.[1] || block.input.description || '';
+      const names = label.match(/\b(?:concurrency|lifecycle|data|semantics|build)\b/gi);
+      worker.subagents.set(block.id, { name: names?.join('-').toLowerCase() || String(worker.subagents.size + 1),
+        state: 'running', startedAt: at, messages: new Map() });
+    } else if (block.type === 'tool_result') {
+      const lens = worker.subagents.get(block.tool_use_id);
+      if (!lens) continue;
+      lens.state = block.is_error ? 'failed' : 'completed';
+      lens.finishedAt = at;
+      // totalTokens is the lens's last reply, not its total. Claude does not
+      // stream that reply, so add it to the others unless it was seen.
+      const usage = event.tool_use_result?.usage;
+      const last = tokens(usage, true) ?? number(event.tool_use_result?.totalTokens);
+      if (last !== null && (!usage || inputTokens(usage) !== lens.lastInput)) lens.messages.set('last reply', last);
+      lens.costUsd = number(event.tool_use_result?.totalCostUSD) ?? lens.costUsd;
+    }
+  }
+  if (event.type === 'assistant' && message?.id && message.usage) {
+    const count = tokens(message.usage, true);
+    (parent?.messages || worker.mainMessages).set(message.id, count);
+    if (parent) parent.lastInput = inputTokens(message.usage);
+  }
+  if (event.type === 'system' && event.tool_use_id) {
+    const lens = worker.subagents.get(event.tool_use_id);
+    if (!lens) return;
+    if (event.subtype === 'task_notification') {
+      lens.state = event.status === 'completed' ? 'completed' : 'failed';
+      lens.finishedAt = at;
+    }
+  }
+  if (parent && event.type === 'result') {
+    parent.state = event.is_error ? 'failed' : 'completed';
+    parent.finishedAt = at;
+    parent.tokens = tokens(event.usage, true) ?? parent.tokens;
+    parent.costUsd = number(event.total_cost_usd) ?? parent.costUsd;
+  }
+}
+
 class JsonlReader {
   constructor(consume, consumeText) { this.consume = consume; this.consumeText = consumeText; this.offset = 0; this.pending = Buffer.alloc(0); this.discarding = false; }
+  async readAvailable(file, final) {
+    let stat = await this.read(file);
+    const end = stat.size;
+    while (final && this.offset < Math.min(end, stat.size)) stat = await this.read(file);
+    return stat;
+  }
   async read(file) {
     const handle = await fs.open(file, 'r');
     try {
@@ -81,12 +142,14 @@ class LiveUsage {
     this.augmentHome = augmentHome;
     this.claudeMetrics = claudeMetrics;
     this.workers = new Map();
+    this.sessions = new Map();
     this.lastActivityAt = null;
   }
 
-  worker() {
-    const worker = { tokens: null, costUsd: null, credits: null, messages: new Map(), sessionTokens: null,
-      estimatedCostUsd: null, model: this.run.model, previousUsage: {}, augmentRequests: new Map(), augmentBills: new Map() };
+  worker(log) {
+    const worker = { tokens: null, costUsd: null, credits: null,
+      ...log, subagents: new Map(), mainMessages: new Map(),
+      augmentRequests: new Map(), augmentBills: new Map() };
     worker.reader = new JsonlReader(event => {
       if (event.type === 'thread.started' && /^[a-f0-9-]{36}$/.test(event.thread_id)) worker.threadId = event.thread_id;
       if (event.type === 'system' && event.subtype === 'init') worker.sessionId = event.session_id;
@@ -100,11 +163,19 @@ class LiveUsage {
         });
         if (limits.length) worker.limits = { windows: limits, observedAt: new Date().toISOString() };
       }
-      if (event.type === 'assistant' && event.message?.id && event.message.usage) {
-        worker.messages.set(event.message.id, tokens(event.message.usage, true));
-        worker.tokens = sum([...worker.messages.values()]);
+      if (this.run.agent === 'claude') {
+        claudeEvent(worker, event);
+        if (event.parent_tool_use_id) return;
       }
-      if (event.type === 'turn.completed') worker.tokens = tokens(event.usage);
+      if (event.type === 'turn.completed') {
+        worker.tokens = tokens(event.usage);
+        if (this.run.agent === 'codex') {
+          const model = worker.lens ? this.run.lensModel || this.run.model : this.run.model;
+          worker.turnEstimate = codexEstimate(model, event.usage);
+        }
+      }
+      if (['turn.completed', 'billing', 'result'].includes(event.type)) worker.outcome = event.is_error ? 'failed' : 'completed';
+      if (event.type === 'turn.failed') worker.outcome = 'failed';
       // Auggie 1.x repeats messages in turn_end and agent_end. Only the
       // completed assistant message contributes usage for this request.
       if (this.run.agent === 'auggie' && event.type === 'message_end' && event.message?.role === 'assistant') {
@@ -118,6 +189,7 @@ class LiveUsage {
       }
       if (event.type === 'result') {
         worker.tokens = tokens(event.usage, true) ?? worker.tokens;
+        worker.sessionTokens = sessionTokens(event.modelUsage) ?? worker.sessionTokens;
         worker.costUsd = number(event.total_cost_usd) ?? worker.costUsd;
         if (event.billing?.usage_unit === 'usd') worker.costUsd = number(event.billing.total_cost);
         if (event.billing?.usage_unit === 'credits') worker.credits = number(event.billing.total_cost);
@@ -131,30 +203,37 @@ class LiveUsage {
         line.match(/^\d{4}-\d\d-\d\d .*\[info\] 'Setup-agentRuntime': Task manager initialized .* for conversation: ([a-f0-9-]{36})\s*$/);
       if (match && !worker.augmentSessionId) worker.augmentSessionId = match[1];
     });
-    worker.sessionReader = new JsonlReader(event => {
-      if (event.type === 'turn_context' && typeof event.payload?.model === 'string') worker.model = event.payload.model;
+    return worker;
+  }
+
+  codexSession(threadId, lens) {
+    if (this.sessions.has(threadId)) return this.sessions.get(threadId);
+    const thread = { threadId, model: (lens && this.run.lensModel) || this.run.model, previousUsage: {} };
+    thread.sessionReader = new JsonlReader(event => {
+      if (event.type === 'turn_context' && typeof event.payload?.model === 'string') thread.model = event.payload.model;
       if (event.type === 'event_msg' && event.payload?.type === 'token_count') {
         const usage = event.payload.info?.total_token_usage;
-        worker.sessionTokens = tokens(usage) ?? worker.sessionTokens;
-        if (usage && tokens(usage) !== tokens(worker.previousUsage)) {
+        thread.sessionTokens = tokens(usage) ?? thread.sessionTokens;
+        if (usage && tokens(usage) !== tokens(thread.previousUsage)) {
           const delta = Object.fromEntries(['input_tokens', 'cached_input_tokens', 'output_tokens'].map(key =>
-            [key, Math.max(0, (number(usage[key]) || 0) - (number(worker.previousUsage[key]) || 0))]));
-          const cost = codexEstimate(worker.model, delta, {
+            [key, Math.max(0, (number(usage[key]) || 0) - (number(thread.previousUsage[key]) || 0))]));
+          const cost = codexEstimate(thread.model, delta, {
             longContext: (event.payload.info?.last_token_usage?.input_tokens || 0) > 272000,
           });
-          if (cost !== null) worker.estimatedCostUsd = (worker.estimatedCostUsd || 0) + cost;
-          else worker.estimateIncomplete = true;
-          worker.previousUsage = usage;
+          if (cost !== null) thread.estimatedCostUsd = (thread.estimatedCostUsd || 0) + cost;
+          else thread.estimateIncomplete = true;
+          thread.previousUsage = usage;
         }
         const rate = event.payload.rate_limits;
         if (rate) {
           const windows = [rate.primary, rate.secondary].filter(w => number(w?.used_percent) !== null && number(w?.window_minutes) !== null)
             .map(w => ({ minutes: w.window_minutes, usedPercent: w.used_percent, resetsAt: number(w.resets_at) }));
-          if (windows.length) worker.limits = { windows, observedAt: event.timestamp || new Date().toISOString() };
+          if (windows.length) thread.limits = { windows, observedAt: event.timestamp || new Date().toISOString() };
         }
       }
     });
-    return worker;
+    this.sessions.set(threadId, thread);
+    return thread;
   }
 
   async augmentSession(worker) {
@@ -202,27 +281,39 @@ class LiveUsage {
 
   async poll({ final = false } = {}) {
     const entries = await fs.readdir(this.directory, { withFileTypes: true }).catch(() => []);
+    const current = [], seenThreads = new Set();
     for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.endsWith('.log')) continue;
-      let worker = this.workers.get(entry.name);
-      if (!worker) { worker = this.worker(); this.workers.set(entry.name, worker); }
+      const log = entry.isFile() && workerLog(entry.name);
+      if (!log) continue;
+      const file = path.join(this.directory, entry.name);
       try {
-        const previousLimits = worker.limits;
-        const file = path.join(this.directory, entry.name);
-        let stat = await worker.reader.read(file);
-        if (this.run.agent === 'auggie') {
-          // The final billing event can follow a large agent_end snapshot.
-          const end = stat.size;
-          while (final && worker.reader.offset < Math.min(end, stat.size)) stat = await worker.reader.read(file);
-          worker.augmentBacklog = worker.reader.offset < stat.size;
+        // lreview may replace a log on retry, or rename a before-lenses
+        // pass to the main log when Codex finishes without pausing.
+        const stat = await fs.lstat(file);
+        if (!stat.isFile()) continue;
+        let worker = this.workers.get(entry.name);
+        if (!worker || worker.ino !== stat.ino || worker.reader.offset > stat.size) {
+          worker = this.worker({ ...log, ino: stat.ino, startedAt: new Date(stat.birthtimeMs || stat.mtimeMs).toISOString() });
+          this.workers.set(entry.name, worker);
         }
-        if (worker.limits && worker.limits !== previousLimits) worker.limits.observedAt = new Date(stat.mtimeMs).toISOString();
-        if (stat.size) this.lastActivityAt = Math.max(this.lastActivityAt || 0, stat.mtimeMs);
-        if (this.run.agent === 'codex') {
-          const session = await this.sessionFile(worker);
+        current.push(worker);
+        if (worker.reader.offset < stat.size) {
+          const previousLimits = worker.limits;
+          await worker.reader.readAvailable(file, final);
+          worker.backlog = worker.reader.offset < stat.size;
+          worker.lastActivityAt = new Date(stat.mtimeMs).toISOString();
+          if (worker.limits && worker.limits !== previousLimits) worker.limits.observedAt = worker.lastActivityAt;
+          this.lastActivityAt = Math.max(this.lastActivityAt || 0, stat.mtimeMs);
+        }
+        if (this.run.agent === 'codex' && worker.threadId) {
+          const thread = this.codexSession(worker.threadId, worker.lens);
+          worker.session = thread;
+          if (seenThreads.has(worker.threadId)) continue;
+          seenThreads.add(worker.threadId);
+          const session = await this.sessionFile(thread);
           if (session) {
-            const sessionStat = await worker.sessionReader.read(session);
-            worker.sessionBacklog = sessionStat.size > worker.sessionReader.offset;
+            const sessionStat = await thread.sessionReader.readAvailable(session, final);
+            thread.sessionBacklog = sessionStat.size > thread.sessionReader.offset;
             this.lastActivityAt = Math.max(this.lastActivityAt || 0, sessionStat.mtimeMs);
           }
         }
@@ -239,27 +330,8 @@ class LiveUsage {
       const entry = summaryEntry(summary || {}, key, this.run.gerritPatches);
       return entry ? [{...entry, target:key}] : [];
     });
-    const measurements = [...this.workers.entries()].map(([name, w]) => {
-      const completed = done.find(e => e.log === name);
-      return { sha: completed?.target, tokens: number(completed?.tokens) ?? w.tokens ?? w.sessionTokens,
-        cost: number(completed?.cost_usd) ?? w.finalCostUsd ?? w.costUsd ?? this.claudeMetrics?.cost(w.sessionId) ?? null,
-        estimated: w.estimatedCostUsd, credits: w.finalCredits ?? w.credits,
-        tokensPartial: !!w.augmentPartial || !!w.augmentMissingUsage || !!w.augmentBacklog || (w.tokens === null && !!w.sessionBacklog),
-        costPartial: !!w.estimateIncomplete || !!w.sessionBacklog || !!w.augmentBacklog };
-    });
-    for (const entry of done) if (!this.workers.has(entry.log)) measurements.push({sha:entry.target,tokens:number(entry.tokens), cost:number(entry.cost_usd), credits:null});
-    const knownTokens = measurements.filter(m => m.tokens !== null).length;
-    const knownCost = measurements.filter(m => m.cost !== null || m.credits !== null || number(m.estimated) !== null).length;
-    const limits = [...this.workers.values()].map(w => w.limits).filter(Boolean).sort((a, b) => b.observedAt.localeCompare(a.observedAt))[0];
-    return { byCommit: Object.fromEntries(measurements.filter(m => m.sha).map(m => [m.sha, {
-      tokens: m.tokens, costUsd: m.cost, estimatedCostUsd: m.cost === null ? m.estimated ?? null : null,
-      credits: m.credits, tokensPartial: !!m.tokensPartial, costPartial: !!m.costPartial,
-    }])), tokens: sum(measurements.map(m => m.tokens)), costUsd: sum(measurements.map(m => m.cost)),
-      estimatedCostUsd: measurements.some(m => number(m.estimated) !== null && m.cost === null) ?
-        sum(measurements.map(m => m.cost ?? m.estimated ?? null)) : null,
-      credits: sum(measurements.map(m => m.credits)),
-      tokensPartial: knownTokens < this.run.commits.length || measurements.some(m => m.tokensPartial),
-      costPartial: knownCost < this.run.commits.length || measurements.some(m => m.costPartial), limits,
+    const limits = current.map(w => w.limits || w.session?.limits).filter(Boolean).sort((a, b) => b.observedAt.localeCompare(a.observedAt))[0];
+    return { ...reviewUsage(this.run, current, done, this.claudeMetrics, final), limits,
       completed: new Set(done.map(e => e.target)).size, total: this.run.commits.length,
       lastActivityAt: this.lastActivityAt ? new Date(this.lastActivityAt).toISOString() : null,
       sampledAt: new Date().toISOString() };

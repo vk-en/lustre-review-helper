@@ -9,7 +9,7 @@ function cliVersion(binary, { timeout = 5000, signal } = {}) {
       env: { ...process.env, NO_COLOR: '1', AUGMENT_DISABLE_AUTO_UPDATE: '1' } }, (error, stdout) => {
       // Auggie 1.x prints its commit and build date after the version line.
       const firstLine = stdout.trim().split(/\r?\n/, 1)[0];
-      const version = !error && firstLine.match(/^(?:(?:lreview|gerrit(?:-cli)?|gc|codex(?:-cli)?|claude(?: code)?|auggie)(?:,?\s+version)?\s+)?v?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)(?:\s+\([^\r\n]*\))?$/i)?.[1];
+      const version = !error && firstLine.match(/^(?:(?:lreview|gerrit(?:-cli)?|gc|codex(?:-cli)?|claude(?: code)?|auggie)(?:,?\s+version)?\s+)?v?(\d+\.\d+\.\d+(?:[-+][\w.-]+|_g[a-f0-9]{7,40})?)(?:\s+\([^\r\n]*\))?$/i)?.[1];
       resolve(version || undefined);
     });
   });

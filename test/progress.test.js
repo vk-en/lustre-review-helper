@@ -30,14 +30,45 @@ test('each review of a batch follows the lreview log: started, running, findings
   assert.equal(progress.feed('[99999_ps1] review started: someone else\nnoise\n'), false, 'unknown reviews are ignored');
 });
 
-test('joining a running batch takes the start from the status line, and a retried review starts again', () => {
+test('a status line establishes the commit start even when a reviewer restarts', () => {
   let now = Date.parse('2026-10-19T19:20:00Z');
   const batch = run(), progress = new BatchProgress(batch, () => now);
   progress.feed('running: 66893_ps12 14m00s 110KB quiet 2m46s | done 1/2\n');
   assert.equal(batch.progress.items['gerrit:66893:12'].startedAt, '2026-10-19T19:06:00.000Z');
   now += 60000;
   progress.feed('[66893_ps12] review started: retry after a stall\n');
-  assert.equal(batch.progress.items['gerrit:66893:12'].startedAt, '2026-10-19T19:21:00.000Z');
+  assert.equal(batch.progress.items['gerrit:66893:12'].startedAt, '2026-10-19T19:06:00.000Z');
+  assert.equal(batch.progress.items['gerrit:66893:12'].reviewerStartedAt, '2026-10-19T19:21:00.000Z');
   assert.equal(seconds('8m18s'), 498);
   assert.equal(seconds('nope'), undefined);
+});
+
+test('a shared short SHA needs a unique full ref to associate progress', () => {
+  const other = local.slice(0, 7).padEnd(40, '1'), batch = { commits: [local, other] };
+  const progress = new BatchProgress(batch);
+  assert.equal(progress.feed('[branch_a1b2c3d] review started: ambiguous\n'), false);
+  progress.feed(`[${other}_a1b2c3d] running 1 lens reviewer(s): data\n`);
+  assert.deepEqual(Object.keys(batch.progress.items), [other]);
+});
+
+test('Auggie lens phases start the commit clock and the main reviewer does not reset it', () => {
+  let now = Date.parse('2026-12-29T11:00:00Z');
+  const batch = run(), progress = new BatchProgress(batch, () => now);
+  const started = new Date(now).toISOString();
+  progress.feed('[HEAD_a1b2c3d] running 2 lens reviewer(s): concurrency-data, build\n');
+  const item = batch.progress.items[local];
+  assert.equal(item.startedAt, started);
+  assert.equal(item.lenses['concurrency-data'].state, 'running');
+  now += 90000;
+  progress.feed('[HEAD_a1b2c3d] lenses: concurrency-data done; build exited 1, no LENS file of that name\n');
+  progress.feed('[HEAD_a1b2c3d] review started: main\n');
+  assert.equal(item.startedAt, started);
+  assert.equal(item.reviewerStartedAt, new Date(now).toISOString());
+  assert.equal(item.lenses.build.state, 'failed');
+  assert.equal(item.lenses['concurrency-data'].state, 'completed');
+  assert.equal(progress.done, 0);
+  now += 60000;
+  progress.feed('[HEAD_a1b2c3d] clean — no findings (2m30s, $1.00)\n');
+  assert.equal(item.duration, 150);
+  assert.equal(progress.done, 1);
 });

@@ -24,10 +24,11 @@ const TOOLS = [
     inputSchema: schema({ repository, agent, commits: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 200, description: 'Commit SHAs or local refs; defaults to ["HEAD"]. Each is reviewed separately.' },
       model: { type: 'string', description: 'Model id from list_models for the chosen agent; defaults to its catalog default.' },
       effort: { type: 'string', description: 'A supported effort from list_models.' }, mode: { type: 'string', enum: ['full', 'light'] },
-      lenses: { type: 'boolean', default: false, description: 'Use five specialist lenses for this run. Requires Claude and full depth and uses additional model capacity.' },
+      lenses: { type: 'boolean', default: false, description: 'Use specialist reviewers with any agent in full mode. This consumes additional model capacity.' },
       since: { type: 'string', description: 'Re-review after fixing findings: the commit reviewed before (reviewed_commit from find_reviews or get_selected_review). Only what changed since it is reviewed. Needs exactly one commit.' } }) },
   { name: 'get_review', description: 'Get review state, per-commit findings (file, line, message), the overall assessment and errors. Completed with no findings is distinct from failed or cancelled. ' +
-    'While a batch runs, progress.items has each commit\'s state (queued, running, findings, clean, failed), time, findings count and cost. Once finished, reports lists each commit with its gerrit_state. ' +
+    'While a batch runs, progress.items has each commit\'s state (queued, running, findings, clean, failed), time and findings count. ' +
+    'usage.byCommit includes available reviewer and lens counters in workers. Completed results are available even if another commit fails. Once finished, reports lists each commit with its gerrit_state. ' +
     GERRIT_STATE + ' The run log is left out unless include_log is true.',
     inputSchema: schema({ id: reviewId, include_log: { type: 'boolean', default: false, description: 'Add the last part of the run log, for diagnosing a failed review.' } }, ['id']) },
   { name: 'find_reviews', description: 'Find earlier reviews of local commits, to fix their findings, or of a Gerrit change. Commits may be SHAs, branch names or other refs. Omitted: the current branch\'s commits not yet on its remote base branch (the local patch or series), else HEAD. A commit matches its own review or one of an earlier version with the same Change-Id (after amend or rebase). The newest match per commit includes its findings and gerrit_state. ' + GERRIT_STATE,

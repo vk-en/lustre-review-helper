@@ -150,8 +150,7 @@ This installs `lreview`, `gerrit-cli`, `gerrit-dashboard` and the review prompts
 | **Claude Code** | the Claude Code VS Code extension or CLI | `claude auth login`, or **Sign in** |
 | **Augment** | the [Auggie CLI](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli): `npm install -g @augmentcode/auggie` | `auggie auth login`, or **Sign in** |
 
-Auggie 1.2 needs the Auggie 1.2 adapter in `lreview` ([PR #40](https://github.com/lustre-tools/llm_code_and_review_tools/pull/40), version 0.2.67).
-For an existing Auggie 0.x installation, use the corresponding older `lreview` adapter.
+Use a recent `lreview` with `--lenses` and `--no-lenses` in `lreview run --help`.
 
 **4. Review.** Open your Lustre checkout, trust the workspace, and click the
 **Lustre Review Helper** icon in the Activity Bar. Tick a commit and press
@@ -218,8 +217,16 @@ Below it, the agent, model and reasoning, a status pill, and one line of live
 numbers: elapsed time, tokens, cost and reviews done. For Codex and Claude Code
 the card also shows how much of your account limits is left.
 
-Click a finished review to open its report. **Cancel** stops the batch and
-keeps what is already done.
+**Use specialist lenses** is on by default for Full reviews. Clear it to
+reduce token usage. The workspace remembers the choice across agents.
+Light reviews always run without lenses.
+
+Expand a commit to see the main reviewer and each lens reviewer, their
+status, time, tokens and available costs. The total includes parallel work
+once and shows elapsed time from the start of the review.
+
+Click any finished review to open its report while the others run.
+Completed reports stay available if you cancel or another review fails.
 
 ### Reports & History
 

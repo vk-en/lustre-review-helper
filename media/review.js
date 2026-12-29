@@ -614,6 +614,11 @@ function renderLimits() {
     account.loading ? t('Checking account limits…') : account.error ? t('Could not refresh account limits. Will retry automatically.') : t('Current limits not available for this account.');
   panel.append(element('p', note, 'hint'));
 }
+function price(usd, credits, estimated, partial) {
+  const amounts = [known(usd) && `${estimated ? '≈' : ''}$${usd.toFixed(2)}`,
+    known(credits) && t('{n} cr', { n: formatNumber(credits) })].filter(Boolean);
+  return amounts.length ? (partial ? '≥ ' : '') + amounts.join(' + ') : '—';
+}
 function renderStats() {
   if (!$('stats')) return;
   const run = state.statsRun;
@@ -639,8 +644,7 @@ function renderStats() {
   $('tokens').textContent = known(tokens) ? `${tokenPartial ? '≥ ' : ''}${compactTokens(tokens)}` : '—';
   $('tokensFact').title = known(tokens) ? `${tokenCount(tokens)}${tokenPartial ? `\n${t('Token usage is available for part of the batch.')}` : ''}` :
     active ? t('Waiting for token usage.') : t('Tokens not reported.');
-  $('cost').textContent = known(cost) ? `${costPartial ? '≥ ' : ''}$${cost.toFixed(2)}` :
-    known(usage.credits) ? `${costPartial ? '≥ ' : ''}${t('{n} cr', { n: formatNumber(usage.credits) })}` : '—';
+  $('cost').textContent = price(cost, usage.credits, known(usage.estimatedCostUsd), costPartial);
   $('costFact').title = known(usage.estimatedCostUsd) ? `${t('API estimate')}\n${t('Standard text-token API rates, checked {date}. Excludes cache writes, tools, speed and region premiums. Not a subscription charge.', { date: '2026-10-15' })}` :
     known(cost) && run?.agent === 'claude' ? `${t('Est. cost')}\n${t('Claude’s API cost estimate, not a subscription charge.')}` :
     known(cost) ? t('Cost') : known(usage.credits) ? t('Credits') : t('Cost not reported by this agent.');
@@ -652,17 +656,22 @@ function renderStats() {
   const stale = active && Date.now() - Date.parse(usage.sampledAt || run?.startedAt) > 10000;
   $('scanner').hidden = !active;
   scanner.setActive(active && state.section === 'review', run?.id);
-  const status = !active ? run?.status || 'ready' : run.status === 'cancelling' ? 'stopping' : stale || idle >= 60 ? 'waiting' : 'running';
+  const lenses = Object.values(usage.byCommit || {}).flatMap(item => item.workers || [])
+    .filter(worker => worker.role === 'lens' && worker.state === 'running').length;
+  const succeeded = results.filter(result => ['clean', 'findings'].includes(result.status)).length;
+  const partial = !active && succeeded > 0 && succeeded < total;
+  const status = !active ? partial ? 'partial' : run?.status || 'ready' : run.status === 'cancelling' ? 'stopping' : stale || (idle >= 60 && !lenses) ? 'waiting' : 'running';
   const text = !active ? ({ completed: t('Review completed'), failed: t('Review failed'), cancelled: t('Review cancelled'), interrupted: t('Review interrupted') }[run?.status] || t('Ready for review')) :
-    run.status === 'cancelling' ? t('Stopping…') : stale ? t('Waiting for status update…') : idle >= 60 ? t('Waiting for agent…') : t('Review in progress');
-  renderActivity(status, text);
+    run.status === 'cancelling' ? t('Stopping…') : stale ? t('Waiting for status update…') :
+      lenses ? t('Active lens reviewers · {n}', { n: lenses }) : idle >= 60 ? t('Waiting for agent…') : t('Review in progress');
+  renderActivity(status, partial ? t('{done} of {total} reviews completed', { done: succeeded, total }) : text);
   $('lastActivity').textContent = active ? usage.lastActivityAt ? t('active {time} ago', { time: shortAge(idle) }) : t('no agent activity yet') : '';
   $('lastActivity').title = active ? t('Last agent activity') : '';
   renderLimits();
   renderBatch();
 }
 // The status next to the robot, as a colored pill once a review has started.
-const ACTIVITY_TONE = { ready: 'idle', running: 'running', waiting: 'waiting', stopping: 'waiting', completed: 'done', failed: 'bad', interrupted: 'bad', cancelled: 'muted' };
+const ACTIVITY_TONE = { ready: 'idle', running: 'running', waiting: 'waiting', stopping: 'waiting', completed: 'done', partial: 'partial', failed: 'bad', interrupted: 'bad', cancelled: 'muted' };
 const ACTIVITY_ICON = { done: 'check', bad: 'x', muted: 'x' };
 function renderActivity(status, text) {
   const tone = ACTIVITY_TONE[status] || 'idle', node = $('activity');
@@ -676,7 +685,8 @@ const shortAge = seconds => seconds < 60 ? t('{n}s', { n: Math.floor(seconds) })
 
 // While a batch runs, and until the user leaves Review, each commit or patch
 // with its own state, time and findings replaces the list of selected ones.
-let displayedBatch;
+let displayedBatch, batchId;
+const expandedReviews = new Set();
 const FINDING_ORDER = ['defect', 'minor', 'suggestion', 'typo', 'style', 'nit', 'other'];
 function batchItems(run) {
   const active = activeStatus(run.status);
@@ -684,8 +694,9 @@ function batchItems(run) {
     const patch = run.gerritPatches?.find(item => item.id === key);
     const result = run.results?.find(item => (item.target || item.sha) === key);
     const progress = run.progress?.items?.[key] || {};
-    const state = result ? (['clean', 'findings', 'failed'].includes(result.status) ? result.status : 'cancelled') :
-      progress.state && progress.state !== 'queued' ? progress.state : active ? 'queued' : 'cancelled';
+    const usage = run.usage?.byCommit?.[key];
+    const state = result ? (['clean', 'findings', 'cancelled'].includes(result.status) ? result.status : 'failed') :
+      !active && !progress.finishedAt ? 'cancelled' : progress.state || 'queued';
     // Finished: the report's findings by type. Still running: the log only
     // gives a count, colored by its severity.
     const counts = result && run.summary?.commits?.find(item => item.sha === key)?.findings;
@@ -695,7 +706,8 @@ function batchItems(run) {
       label: patch ? `#${patch.number}` : key.slice(0, 7), gerrit: !!patch,
       subject: run.subjects?.find(item => item.sha === key)?.subject || patch?.subject || '',
       duration: known(result?.duration) ? result.duration : progress.duration, startedAt: progress.startedAt,
-      costUsd: known(result?.costUsd) ? result.costUsd : progress.costUsd };
+      usage, opens: !!result || state === 'failed',
+      costUsd: usage?.estimatedCostUsd ?? usage?.costUsd ?? result?.costUsd ?? progress.costUsd };
   });
 }
 const BATCH_STATE = { queued: t('Queued'), running: t('Reviewing'), clean: t('No findings'), findings: t('Findings'), failed: t('Failed'), cancelled: t('Not reviewed') };
@@ -705,20 +717,66 @@ const FINDING_TEXT = {
   typo: n => tn(n, '{n} typo', '{n} typos'), style: n => tn(n, '{n} style', '{n} style'), nit: n => tn(n, '{n} nit', '{n} nits'), other: n => tn(n, '{n} other', '{n} other'),
 };
 const findingText = (kind, count) => (FINDING_TEXT[kind] || FINDING_TEXT.other)(count);
+
+function workerRows(item, elapsed) {
+  const names = { queued: t('Queued'), waiting: t('Waiting for lenses'), running: t('Reviewing'),
+    completed: t('completed'), failed: t('Failed'), stopped: t('interrupted') };
+  const row = (label, usage, time, status) => {
+    const line = element('div', undefined, 'worker-row' + (status ? ` state-${status}` : ' worker-total'));
+    const mark = element('span', undefined, 'worker-state');
+    if (status === 'running') mark.append(element('i', undefined, 'batch-dot'));
+    else if (status) mark.textContent = { queued: '○', waiting: 'Ⅱ', completed: '✓', failed: '×', stopped: '–' }[status];
+    const name = element('span', label, 'worker-name');
+    line.title = status ? `${label} · ${names[status]}` : label;
+    line.setAttribute('aria-label', line.title);
+    const tokens = element('span', (usage.tokensPartial && known(usage.tokens) ? '≥' : '') + compactTokens(usage.tokens));
+    tokens.title = known(usage.tokens) ? tokenCount(usage.tokens, usage.tokensPartial) : t('Tokens not reported.');
+    const usd = usage.estimatedCostUsd ?? usage.costUsd;
+    const cost = element('span', price(usd, usage.credits, known(usage.estimatedCostUsd), usage.costPartial));
+    cost.title = known(usage.estimatedCostUsd) ? t('API estimate') : known(usd) ? t('Cost') :
+      known(usage.credits) ? t('Credits') : t('Cost not reported by this agent.');
+    line.append(mark, name, tokens, cost, element('span', time || '—'));
+    return line;
+  };
+  const rows = item.usage.workers.map(w => {
+    const label = w.role === 'reviewer' ? t('Main reviewer') : w.name.replaceAll('-', ' · ');
+    const end = w.finishedAt ? Date.parse(w.finishedAt) : Date.now();
+    const seconds = w.startedAt && (w.finishedAt || ['waiting', 'running'].includes(w.state)) ? (end - Date.parse(w.startedAt)) / 1000 : null;
+    return row(label, w, known(seconds) ? duration(seconds) : '', w.state);
+  });
+  rows.push(row(t('Total'), item.usage, elapsed));
+  return rows;
+}
+
 function renderBatch() {
   const run = state.statsRun;
   $('selectionBlock').hidden = !!run;
   $('batchProgress').hidden = !run;
   if (!run) { displayedBatch = undefined; return; }
+  if (batchId !== run.id) { expandedReviews.clear(); batchId = run.id; }
   const items = batchItems(run), active = activeStatus(run.status);
   const gerrit = items.filter(item => item.gerrit).length, local = items.length - gerrit;
   const what = [local ? tn(local, '{n} local commit', '{n} local commits') : '', gerrit ? tn(gerrit, '{n} Gerrit patch', '{n} Gerrit patches') : ''].filter(Boolean).join(` ${t('and')} `);
   $('batchTitle').textContent = active ? t('Reviewing {what}', { what }) : t('Reviewed {what}', { what });
-  const signature = JSON.stringify([run.id, items.map(item => [item.key, item.state, item.kinds, item.costUsd, item.duration, item.startedAt])]);
+  const signature = JSON.stringify([run.id, items.map(item => [item.key, item.state, item.kinds, item.opens, !!item.usage?.workers])]);
   if (signature !== displayedBatch) {
+    const focused = document.activeElement?.closest('.batch-line')?.dataset.key;
     $('batchItems').replaceChildren(...items.map(item => {
-      const row = element('li', undefined, `batch-item state-${item.state}`);
+      const container = element('li', undefined, 'batch-entry');
+      const line = element('div', undefined, 'batch-line');
+      line.dataset.key = item.key;
+      const row = element('div', undefined, `batch-item state-${item.state}`);
       row.dataset.key = item.key;
+      const details = element('div', undefined, 'batch-workers');
+      details.hidden = true;
+      if (item.usage?.workers) {
+        const toggle = element('button', undefined, 'batch-toggle');
+        toggle.type = 'button';
+        toggle.title = t('Reviewers and usage');
+        toggle.setAttribute('aria-label', toggle.title + ' · ' + item.label);
+        line.append(toggle);
+        if (item.state === 'running') row.classList.add('expandable');
+      }
       const dot = element('span', undefined, `batch-dot${item.kinds.length ? ` kind-${item.kinds[0][0]}` : ''}`);
       const finds = element('span', undefined, 'batch-finds');
       for (const [kind, count] of item.kinds) {
@@ -731,24 +789,44 @@ function renderBatch() {
       if (item.state === 'failed') { const mark = element('span', undefined, 'failed'); mark.title = t('Failed'); mark.append(qicon('x')); finds.append(mark); }
       const time = element('span', '', 'batch-time'); time.dataset.key = item.key;
       row.append(dot, element('span', item.label, `batch-label${item.gerrit ? '' : ' sha'}`), element('span', item.subject, 'batch-subject'), finds, time);
-      const opens = ['clean', 'findings', 'failed'].includes(item.state);
-      const facts = [BATCH_STATE[item.state], ...(known(item.costUsd) ? [`$${item.costUsd.toFixed(2)}`] : [])].join(' · ');
-      row.title = `${item.label} · ${item.subject}\n${facts}${opens ? `\n${item.state === 'failed' ? t('Click to open the log.') : t('Click to open the report.')}` : ''}`;
-      if (opens) { row.classList.add('opens'); row.tabIndex = 0; row.setAttribute('role', 'button'); }
-      return row;
+      if (item.opens && item.state !== 'cancelled') { row.classList.add('opens'); row.tabIndex = 0; row.setAttribute('role', 'button'); }
+      line.append(row); container.append(line, details);
+      return container;
     }));
+    if (focused) $('batchItems').querySelector(`.batch-line[data-key="${CSS.escape(focused)}"] :is(button,.opens)`)?.focus({ preventScroll: true });
     displayedBatch = signature;
   }
   // Each review's own time: final once done, counting up while it runs.
-  for (const item of items) {
-    const cell = $('batchItems').querySelector(`.batch-time[data-key="${CSS.escape(item.key)}"]`);
-    if (!cell) continue;
+  for (const [index, item] of items.entries()) {
+    const container = $('batchItems').children[index];
+    const cell = container.querySelector('.batch-time');
     const seconds = item.state === 'running' && item.startedAt ? (Date.now() - Date.parse(item.startedAt)) / 1000 : item.duration;
     cell.textContent = known(seconds) ? duration(seconds) : item.state === 'queued' ? t('queued') : '';
+    const cost = price(item.costUsd, item.usage?.credits, known(item.usage?.estimatedCostUsd), item.usage?.costPartial);
+    const facts = [BATCH_STATE[item.state], ...(cost !== '—' ? [cost] : [])].join(' · ');
+    const row = container.querySelector('.batch-item');
+    row.title = `${item.label} · ${item.subject}\n${facts}${row.classList.contains('opens') ? `\n${item.state === 'failed' ? t('Click to open the log.') : t('Click to open the report.')}` : ''}`;
+    const toggle = container.querySelector('.batch-toggle');
+    if (!toggle) continue;
+    const expanded = expandedReviews.has(item.key);
+    toggle.setAttribute('aria-expanded', String(expanded));
+    const lenses = item.usage.workers.filter(w => w.role === 'lens');
+    const done = lenses.filter(w => w.state !== 'running').length;
+    toggle.textContent = (expanded ? '▾' : '▸') + (lenses.length ? ` ${done}/${lenses.length}` : '');
+    const details = container.querySelector('.batch-workers');
+    details.hidden = !expanded;
+    if (expanded) details.replaceChildren(...workerRows(item, cell.textContent));
   }
 }
 // A finished row opens its report in Reports & History, a failed one the log.
 function openBatchRow(event) {
+  const toggle = event.target.closest('.batch-toggle, .batch-item.expandable');
+  if (toggle && event.type === 'click') {
+    const key = toggle.closest('.batch-line').dataset.key;
+    if (expandedReviews.has(key)) expandedReviews.delete(key); else expandedReviews.add(key);
+    renderBatch();
+    return;
+  }
   const row = event.target.closest('.batch-item.opens');
   if (!row || event.type === 'keydown' && !['Enter', ' '].includes(event.key)) return;
   event.preventDefault();
@@ -1597,8 +1675,9 @@ function renderHistoryStats(run, id = 'historyStats') {
   const line = element('div', undefined, 'rc-facts'), quiet = element('div', undefined, 'rc-facts quiet');
   const fact = (kind, iconName, text, title) => { const node = element('span', undefined, `fact-${kind}`); node.append(qicon(iconName), element('span', text)); if (title) node.title = title; return node; };
   line.append(fact('time', 'clock', known(summary.elapsed) ? duration(summary.elapsed) : '—', run.commits?.length > 1 ? t('Batch elapsed') : t('Elapsed')));
-  const cost = known(summary.cost) ? `${summary.costPartial ? '≥ ' : ''}$${summary.cost.toFixed(2)}` :
-    known(summary.credits) ? tn(summary.credits, '{n} credit', '{n} credits', { n: formatNumber(summary.credits) }) : '—';
+  const cost = known(summary.credits) && !known(summary.cost) && !summary.costPartial ?
+    tn(summary.credits, '{n} credit', '{n} credits', { n: formatNumber(summary.credits) }) :
+    price(summary.cost, summary.credits, summary.costLabel === 'API estimate', summary.costPartial);
   // The label comes in English: API estimate, Est. cost or Cost.
   line.append(fact('cost', 'coin', cost, t(summary.costLabel || 'Cost')));
   line.append(fact('tokens', 'layers', `${known(summary.tokens) && summary.tokenPartial ? '≥ ' : ''}${compactTokens(summary.tokens)}`,
@@ -1740,7 +1819,7 @@ function historyTitle(row) {
   const where = row.gerrit ? `#${row.gerrit.change} · PS ${row.gerrit.ps}${row.gerrit.branch ? ` · ${row.gerrit.branch}` : ''}${historyOutdated(row) ? ` · ${t('Gerrit has PS {ps}', { ps: row.gerrit.current })}` : ''}` :
     t('Commit {sha}', { sha: row.local?.sha?.slice(0, 7) || '' });
   const run = [agentName(row.agent), row.model, row.effort].filter(Boolean).join(' · ') + (known(row.duration) ? ` · ${duration(row.duration)}` : '') +
-    (known(row.cost) ? ` · $${row.cost.toFixed(2)}` : '');
+    (known(row.cost) ? ` · ${price(row.cost, null, row.estimated, row.costPartial)}` : '');
   return [where, row.subject, run, what + (row.gerrit ? ` · ${row.gerrit.published ? t('published') : t('not published')}` : '') + (row.isNew ? ` · ${t('new')}` : '')].filter(Boolean).join('\n');
 }
 
@@ -2063,7 +2142,7 @@ function historyCardContent(key) {
     const node = element('div', undefined, 'tip-line tip-hint h-tip-facts');
     const fact = (icon, text) => { const part = element('span'); part.append(qicon(icon), document.createTextNode(text)); return part; };
     node.append(fact('cpu', [agentName(row.agent), row.model, row.effort].filter(Boolean).join(' · ')),
-      ...(known(row.duration) ? [fact('clock', duration(row.duration))] : []), ...(known(row.cost) ? [fact('coin', `$${row.cost.toFixed(2)}`)] : []),
+      ...(known(row.duration) ? [fact('clock', duration(row.duration))] : []), ...(known(row.cost) ? [fact('coin', price(row.cost, null, row.estimated, row.costPartial))] : []),
       fact('since', historyWhen(row.startedAt, true)));
     return node;
   };
@@ -2228,7 +2307,7 @@ window.addEventListener('message', event => {
   $('effort').disabled = !!state.busy || !state.model?.efforts?.length;
   $('mode').value = state.mode || 'full';
   $('mode').disabled = !!state.busy;
-  $('lensOption').hidden = state.agent !== 'claude' || state.mode !== 'full' || !!state.busy;
+  $('lensOption').hidden = state.mode !== 'full' || !!state.busy;
   $('lenses').checked = !!state.lenses;
   if (document.activeElement !== $('commitLimit')) $('commitLimit').value = state.commitLimit ?? 30;
   const connection = state.connections?.find(entry => entry.agent === state.agent);

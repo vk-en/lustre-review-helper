@@ -90,7 +90,7 @@ async function reviewDetails(service, run, report, extra = {}) {
   const result = report.results?.[0];
   if (!result) return { review: run.id, status: report.status, subject: report.subjects?.[0]?.subject, ...(report.error ? { error: report.error } : {}), ...extra };
   const files = SHA.test(result.sha || '') ? await service.reportFiles(run.id, report.reportSha).catch(() => []) : [];
-  return { ...entry(run, result, 'selected', true), ...(ACTIVE.has(run.status) ? { note: 'This review is still running.' } : {}),
+  return { ...entry(run, result, 'selected', true), ...(ACTIVE.has(report.status) ? { note: 'This review is still running.' } : {}),
     report_files: files, ...extra };
 }
 

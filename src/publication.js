@@ -2,7 +2,7 @@
 
 const path = require('node:path');
 const { execFile } = require('node:child_process');
-const { artifact, artifactPath } = require('./service');
+const { artifact, readFindings } = require('./service');
 const { gerritTarget, resultKey } = require('./review-targets');
 const { t } = require('./l10n');
 
@@ -28,7 +28,7 @@ async function postTarget(service, id, key) {
       (entry.mode || 'full') !== run.mode || entry.status !== result.status) {
     throw new Error(t('The saved result does not match the reviewed Gerrit patchset. Publication was blocked.'));
   }
-  if (entry.status === 'findings') await artifactPath(directory, entry.json);
+  if (entry.status === 'findings') await readFindings(directory, entry, { publishing: true });
   return { run, patch, directory, manifestKey, entry };
 }
 

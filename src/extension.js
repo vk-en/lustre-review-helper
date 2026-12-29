@@ -167,7 +167,8 @@ async function activate(context) {
   let modelSequence = 0;
   let loadingModels = false;
   let mode = context.workspaceState.get('mode', config().get('mode'));
-  let lenses = false;
+  let lenses = context.workspaceState.get('lenses', true) !== false;
+  const useLenses = () => mode === 'full' && lenses;
   let notice = '';
   let selectedRun;
   let selectedGerritRun;
@@ -379,7 +380,7 @@ async function activate(context) {
       const next = connections.all().find(entry => entry.status === 'connected');
       if (next) {
         ++modelSequence; loadingModels = false;
-        agent = next.agent; model = savedModel(); effort = savedEffort(); lenses = false;
+        agent = next.agent; model = savedModel(); effort = savedEffort();
         void context.workspaceState.update('agent', agent);
       }
     }
@@ -396,7 +397,9 @@ async function activate(context) {
     if (released) void sweepHistory();
   };
   const checked = () => shown().filter(c => selected.has(c.sha)).map(c => c.sha);
-  const activeRun = () => service.history().find(r => service.children.has(r.id) || ['running', 'cancelling'].includes(r.status));
+  // The compact history deliberately omits results. Review needs the reports
+  // that are already available while the remaining commits are still running.
+  const activeRun = () => [...service.runs.values()].find(r => service.children.has(r.id) || !finished(r));
   // A running batch cannot take more targets, and finishing it clears both lists.
   const editable = () => {
     if (starting || activeRun()) throw new Error(t('Wait for the current review to finish before changing what to review.'));
@@ -420,8 +423,11 @@ async function activate(context) {
   const wasRead = report => readReports.has(report.id) || readReports.has(report.runId);
   const hasReport = report => reportAvailability.get(report.id) === true;
   const runWasRead = run => {
-    const available = patchReports(run).filter(hasReport);
-    return readReports.has(run.id) || (available.length > 0 && available.every(wasRead));
+    // A failed or unfinished review has no report to read. Reading the others
+    // must not hide it: the batch stays until the user leaves Review.
+    const reports = patchReports(run), available = reports.filter(hasReport);
+    return readReports.has(run.id) || (available.length > 0 && available.every(wasRead) &&
+      reports.every(report => report.status === 'completed'));
   };
   const isNew = report => finished(report) && hasReport(report) && !wasRead(report) && !openingReports.has(report.runId);
   const unread = () => visibleReports().filter(isNew);
@@ -446,12 +452,14 @@ async function activate(context) {
   const knownNumber = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
   const historyRow = report => {
     const result = report.results?.[0], counts = findingCounts(report.results || [], 1) || {}, patch = report.gerritPatch;
+    const cost = report.usage?.estimatedCostUsd ?? report.usage?.costUsd ?? result?.costUsd;
     const row = { id: report.id, runId: report.runId, startedAt: report.startedAt, status: report.status,
       ...(result ? { result: result.status === 'findings' && counts.total === 0 ? 'clean' : result.status } : {}),
       subject: report.subjects?.[0]?.subject || '', tickets: report.tickets || [], hasReport: hasReport(report), isNew: isNew(report),
       agent: report.agent, model: report.modelName || report.model, effort: report.effort,
       kinds: Object.fromEntries(FINDING_KEYS.filter(key => counts[key] > 0).map(key => [key, counts[key]])),
-      ...(knownNumber(result?.duration) ? { duration: result.duration } : {}), ...(knownNumber(result?.costUsd) ? { cost: result.costUsd } : {}) };
+      ...(knownNumber(result?.duration) ? { duration: result.duration } : {}),
+      ...(knownNumber(cost) ? { cost, estimated: knownNumber(report.usage?.estimatedCostUsd), costPartial: !!report.usage?.costPartial } : {}) };
     if (patch) {
       const details = changeInfo.get(patch.number);
       const item = projectInfo?.project === patch.project ? queueItems().find(entry => entry.number === patch.number) : undefined;
@@ -581,12 +589,13 @@ async function activate(context) {
       ...(conflictScan?.id === run.id ? { conflictScan } : {}),
       ...(run.gerritPatch ? { publication: publication.get(run.runId, run.reportSha), sharedPublication: shared(run), otherAiReviews: otherAiReviews(run.gerritPatch) } : {}) }; };
     const latest = service.runs.get(currentReview);
-    const review = activeRun() || (latest?.repository === selectedRepository?.id ? latest : undefined);
+    const active = activeRun();
+    const review = active || (latest?.repository === selectedRepository?.id ? latest : undefined);
     const logReview = review || (entries[0] && service.runs.get(entries[0].runId));
     return { type: 'state', repository: selectedRepository?.path, repositoryId: selectedRepository?.id, branch,
       section, commits: shown().map(c => ({ ...c, selected: selected.has(c.sha), merged: merged.has(c.sha), gerrit: links.view(projectInfo?.project, c) })),
       totalCommits: commits.length, mergedCount: commits.filter(c => merged.has(c.sha)).length, mergedBase, hideMerged,
-      selectedCommits: shown().filter(c => selected.has(c.sha)), selected: checked().length, agent, model, effort, mode, lenses, notice, loadingModels,
+      selectedCommits: shown().filter(c => selected.has(c.sha)), selected: checked().length, agent, model, effort, mode, lenses: useLenses(), notice, loadingModels,
       commitLimit: config().get('commitLimit', 30), autoOpenReports,
       usageStatistics: statistics.rows(),
       connections: connections.all().map(entry => ({ ...entry, pending: authActions.has(entry.agent) })),
@@ -598,8 +607,8 @@ async function activate(context) {
       language: languageInfo(), gerritPatches: gerritPatches.get(), patchesTab, patchesLayout: patchesLayout(), queue: queueView(),
       queueFilters, queueDefaults: QUEUE_DEFAULTS, gerritDashboard: dashboardStatus,
       reviewLogId: logReview?.id,
-      accountLimits: accountLimits.get(activeRun()?.agent || agent),
-      busy: starting || !!activeRun(), activeId: activeRun()?.id,
+      accountLimits: accountLimits.get(active?.agent || agent),
+      busy: starting || !!active, activeId: active?.id,
       history: local.map(historyRow), gerritHistory: online.map(historyRow),
       gerritRun: currentGerrit ? forView(currentGerrit) : undefined, historyTab, settingsTab,
       canClearHistory: entries.some(finished), run: current ? forView(current) : undefined,
@@ -616,11 +625,14 @@ async function activate(context) {
     if (shownReport && !['running', 'cancelling'].includes(shownReport.status)) void checkReport(shownReport);
     const run = snapshot.statsRun;
     const notifications = unread();
-    const status = snapshot.busy ? 'running' : reviewError ? 'failed' : run?.status === 'completed' ? 'completed' :
+    const done = run?.results?.filter(r => ['clean', 'findings'].includes(r.status)).length || 0;
+    const partial = done > 0 && done < run.commits.length;
+    const status = snapshot.busy ? 'running' : reviewError ? 'failed' : partial ? 'partial' : run?.status === 'completed' ? 'completed' :
       ['failed', 'interrupted'].includes(run?.status) ? 'failed' : notifications.length ? 'completed' : 'idle';
-    const label = { running: t('Review in progress'), completed: t('Report ready'), failed: t('Review failed'), idle: t('Ready for review') }[status];
+    const label = status === 'partial' ? t('{done} of {total} reviews completed', { done, total: run.commits.length }) :
+      { running: t('Review in progress'), completed: t('Report ready'), failed: t('Review failed'), idle: t('Ready for review') }[status];
     statusBar.text = `${status === 'running' ? '$(search) ' : ''}$(check) Lustre Review Helper`;
-    statusBar.color = { running: '#55aaff', completed: '#69b580', failed: '#ef7272', idle: '#a0a0a0' }[status];
+    statusBar.color = { running: '#55aaff', completed: '#69b580', partial: '#ffba68', failed: '#ef7272', idle: '#a0a0a0' }[status];
     const notificationLabel = tn(notifications.length, '{n} new review result', '{n} new review results') + (notifications.length ? ':\n' + notifications.slice(0, 5).map(item =>
       `${new Date(item.startedAt).toLocaleString(translation.locale)} · ${reviewTitle(item)}`).join('\n') : '');
     statusBar.tooltip = notifications.length ? `${label}\n${notificationLabel}` : label; statusBar.accessibilityInformation = { label: `Lustre Review: ${label}` };
@@ -734,8 +746,7 @@ async function activate(context) {
       if (!model) await chooseModel();
       if (!model) return;
       const review = await service.start({ repository: selectedRepository.id, commits: checked(),
-        gerritPatches: gerritPatches.get().items, agent, model: model.id, effort, mode, lenses });
-      lenses = false;
+        gerritPatches: gerritPatches.get().items, agent, model: model.id, effort, mode, lenses: useLenses() });
       showReview(review);
       notice = '';
     } catch (error) { reviewError = true; throw error; }
@@ -757,7 +768,7 @@ async function activate(context) {
   async function syncComments(snapshot) {
     const report = snapshot.historyTab === 'gerrit' ? snapshot.gerritRun : snapshot.run;
     const result = report?.results?.[0], run = report && service.runs.get(report.runId);
-    const wanted = run && ['clean', 'findings'].includes(result?.status) && result.comments?.length && gitState.installed ?
+    const wanted = run && ['clean', 'findings'].includes(result?.status) && result.sha && result.comments?.length && gitState.installed ?
       JSON.stringify([report.id, result.sha, result.comments.length, run.signature || '']) : '';
     if (wanted === commentsIdentity) return;
     commentsIdentity = wanted;
@@ -776,7 +787,7 @@ async function activate(context) {
     const report = visibleReports(selectedRepository?.id).find(entry => entry.id === id);
     if (!report) throw new Error(t('Choose a review from Reports & History.'));
     const result = report.results?.[0];
-    if (!['clean', 'findings'].includes(result?.status)) throw new Error(t('This review has no completed result to compare.'));
+    if (!result?.sha || !['clean', 'findings'].includes(result.status)) throw new Error(t('This review has no completed result to compare.'));
     await checkGit(true);
     if (!gitState.installed) throw new Error(gitState.status === 'outdated' ? t('Update Git to {version} or newer to open review diffs.', { version: gitState.minimum }) : t('Install Git to open review diffs.'));
     const run = service.runs.get(report.runId);
@@ -1026,7 +1037,8 @@ async function activate(context) {
   async function openReports(id = state().run?.id, manual = true) {
     if (disposed) return;
     if (!id) throw new Error(t('Choose a report from Reports & History.'));
-    const reports = visibleReports().filter(report => manual ? report.id === id : report.runId === id);
+    // A report opened while the batch was running does not open again at its end.
+    const reports = visibleReports().filter(report => manual ? report.id === id : report.runId === id && !wasRead(report));
     if (manual && !reports.length) throw new Error(t('Choose a report from Reports & History.'));
     let opened = 0;
     const failures = [];
@@ -1056,10 +1068,12 @@ async function activate(context) {
     const run = service.runs.get(currentReview);
     if (!run || typeof key !== 'string' || !run.commits?.includes(key)) return;
     const result = run.results?.find(item => resultKey(item) === key);
-    if (!result) return;
+    if (!result) {
+      if (run.progress?.items?.[key]?.state === 'failed') showLogs();
+      return;
+    }
     if (!['clean', 'findings'].includes(result.status)) { showLogs(); return; }
-    const id = run.commits.length === 1 ? run.id : `${run.id}:${key}`;
-    const report = visibleReports(run.repository).find(entry => entry.id === id);
+    const report = visibleReports(run.repository).find(entry => entry.runId === run.id && entry.reportSha === key);
     if (!report) return;
     if (report.gerritPatch) { selectedGerritRun = report.id; historyTab = 'gerrit'; } else { selectedRun = report.id; historyTab = 'local'; }
     await setSection('history');
@@ -1201,7 +1215,7 @@ async function activate(context) {
           case 'agent':
             if (!activeRun() && !starting && connections.get(message.value).status === 'connected' && message.value !== agent) {
               ++modelSequence; loadingModels = false; notice = '';
-              agent = message.value; model = savedModel(); effort = savedEffort(); lenses = false;
+              agent = message.value; model = savedModel(); effort = savedEffort();
               await context.workspaceState.update('agent', agent); update();
               refreshLimits();
               if (!model) await chooseModel();
@@ -1329,10 +1343,13 @@ async function activate(context) {
             break;
           }
           case 'lenses':
-            if (!activeRun() && !starting && agent === 'claude' && mode === 'full') { lenses = message.value === true; update(); }
+            if (!activeRun() && !starting && mode === 'full' && typeof message.value === 'boolean') {
+              lenses = message.value;
+              await context.workspaceState.update('lenses', lenses); update();
+            }
             break;
           case 'mode': if (['full', 'light'].includes(message.value)) {
-            mode = message.value; if (mode !== 'full') lenses = false;
+            mode = message.value;
             await context.workspaceState.update('mode', mode); update();
           } break;
           case 'effort': if (message.value === '' || model?.efforts.includes(message.value)) { effort = message.value; await context.workspaceState.update(`effort:${agent}`, effort); update(); } break;
@@ -1353,6 +1370,11 @@ async function activate(context) {
     },
   }));
   service.on('log', ({ id, text }) => { if (id === logRun) output.append(text); });
+  service.on('report', (id, key) => {
+    const run = service.runs.get(id);
+    const report = patchReports(run).find(entry => entry.reportSha === key);
+    if (report) reportAvailability.set(report.id, !!report.results[0]?.markdown);
+  });
   service.on('changed', id => {
     const changed = service.runs.get(id);
     if (statistics.record(changed)) {
@@ -1420,7 +1442,7 @@ async function activate(context) {
           connections.invalidate(); void connections.refreshAll();
           accountLimits.invalidate(); refreshLimits();
         }
-        if (event.affectsConfiguration('lustreReview.mode')) { mode = config().get('mode'); if (mode !== 'full') lenses = false; }
+        if (event.affectsConfiguration('lustreReview.mode')) mode = config().get('mode');
         void guarded(refresh)();
       }
     }), { dispose: () => { for (const d of repoSubscriptions.values()) d.dispose(); clearTimeout(timer); } });

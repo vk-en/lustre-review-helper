@@ -30,7 +30,7 @@ use for self-review.
    then on PATH. Only the agent you select needs to be installed.
    For **Augment**, install the official [Auggie CLI](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli)
    (`npm install -g @augmentcode/auggie`) and run `auggie auth login`.
-   Auggie 1.2 requires the `lreview` adapter from [PR #40](https://github.com/lustre-tools/llm_code_and_review_tools/pull/40) (0.2.67).
+   Use a current `lreview` with both `--lenses` and `--no-lenses` in `lreview run --help`.
    An Augment IDE login alone does not configure this CLI integration.
 
 3. Install **Lustre Review Helper** from the Visual Studio Marketplace: search
@@ -278,11 +278,11 @@ host. The existing lreview backend depends on POSIX process groups and
   for example **Claude Code · Opus · max**, beside the animated robot. While a
   review runs, this identifies that run's settings, including MCP overrides.
   The button is labeled **Start review**.
-  With Claude and Full depth, **Use five review lenses for this run** asks
-  five specialists to check concurrency, lifecycle, data, semantics and build
-  issues. Claude verifies their findings. This typically costs about twice a
-  regular run. The checkbox resets after launch. MCP accepts the same choice
-  as `lenses: true` on `start_review`.
+  **Use specialist lenses** is on by default for Full reviews with Codex,
+  Claude Code and Augment. The workspace remembers your choice. Clear the
+  checkbox to save tokens. Light reviews always run without lenses.
+  MCP callers can request lenses with `lenses: true` on `start_review`.
+  Omitting this argument keeps them off for MCP runs.
   A square log icon, Start review and (during reviews) Cancel share a row
   below the statistics card, in that order.
   **Open reports in new tabs when finished**, between the card and buttons,
@@ -300,11 +300,17 @@ host. The existing lreview backend depends on POSIX process groups and
   card), a green check for no findings or a red cross for a failed review,
   and its own time. The tooltip adds the cost. Click a finished line to open
   its report in Reports & History, or a failed one to open the log. The
-  extension reads progress from lreview's log as it arrives, since lreview
-  writes its summary only when the whole batch ends; until a review's report
-  is read, its findings show as one count colored by the severity lreview
-  logged. Reviews run in parallel (Lustre Review: Jobs), so one long review
-  may take almost as long as the batch.
+  extension saves each completed result as soon as lreview writes its
+  report. Other reviews can still be running. A quota error, cancellation
+  or missing report for one commit leaves the completed reports available.
+  Publication still requires a finished batch and a matching manifest.
+- **Lens progress.** Expand a commit with the arrow beside it. The fraction
+  counts finished lens reviewers. One reviewer may cover several areas.
+  Augment runs lenses before its main review, Codex pauses and resumes
+  the reviewer around them, and Claude Code starts them as subagents.
+  Each row shows the usage the agent supplies. When Claude reports a
+  single cost for the session, only the total shows that price. Elapsed
+  time includes waiting for parallel reviewers, counted once.
 - **Live statistics:** under the list, the animated blue robot (it winks and
   looks around) sits beside the agent, model and reasoning, with a gear that
   opens AI Settings → Agent, and the status:
@@ -331,7 +337,9 @@ host. The existing lreview backend depends on POSIX process groups and
   review**, and the reports stay NEW in Reports & History. A batch that
   finished while you were elsewhere is shown when you come back and cleared
   when you leave again. Changing the selected commits, agent, model,
-  reasoning or review depth clears it too, as does reading all its reports.
+  reasoning or review depth clears it too, as does reading all its reports
+  when every review succeeded. If some failed or were cancelled, the batch
+  stays until you leave Review, whatever you have read.
   Selecting history never changes the Review card, and a running review
   keeps its live counters until it finishes.
 - **All-time usage:** collapsed by default; use **Show / Hide** on the right of
@@ -605,9 +613,10 @@ Token counters use agent usage events. For Codex, the extension follows only
 the session whose thread id was emitted by this review, under
 `$CODEX_HOME/sessions` (default `~/.codex/sessions`); if session telemetry is
 unavailable, tokens appear when `codex exec` emits its final usage. Claude
-usage is deduplicated by message id. Cached Codex tokens are not added twice.
-Missing usage or prices are shown as unavailable, never as zero. A partial
-counter is marked `≥`.
+usage is deduplicated by message id; the final total covers the whole session,
+lens subagents included. A lens's own count is a lower bound. Cached Codex
+tokens are not added twice. Missing usage or prices are shown as unavailable,
+never as zero. A partial counter is marked `≥`.
 
 - **Augment** runs with `--no-session` on 1.2. Completed assistant messages
   in the worker log supply token usage and billing transactions. The final

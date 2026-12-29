@@ -111,14 +111,15 @@ function reviewArguments(options, runDirectory) {
   if (agent === 'codex') args.push('--agent-arg=-c', '--agent-arg=mcp_servers.lreview_vscode={command="false",enabled=false}');
   else if (agent === 'claude') args.push('--agent-arg=--disallowedTools=mcp__lreview_vscode__*');
   if (options.effort) args.push('--effort', options.effort);
-  if (options.lenses) args.push('--lenses');
+  // Full reviews now default to lenses, even with no TOML or env override.
+  args.push(options.lenses && options.mode === 'full' ? '--lenses' : '--no-lenses');
   if (options.promptsDir) args.push('--prompts-dir', options.promptsDir);
   // A re-review after fixing findings looks only at what changed since then.
   if (options.since && !options.gerritPatches?.length) args.push('--since', options.since);
   return [...args, ...(options.gerritPatches?.length ? options.gerritPatches.map(p => p.url) : options.commits)];
 }
 
-// lreview reads post and lenses from TOML and has no negative flags for them.
+// Keep publication manual and omit lens-only settings when lenses are off.
 async function writeReviewConfig(binary, file, cwd, env, lenses) {
   const sibling = path.join(path.dirname(await fs.realpath(binary)), 'python3');
   const python = await fs.access(sibling, fs.constants.X_OK).then(() => sibling,
@@ -131,31 +132,96 @@ async function writeReviewConfig(binary, file, cwd, env, lenses) {
   await fs.writeFile(file, stdout, { mode: 0o600, flag: 'wx' });
 }
 
-async function readFindings(directory, entry) {
+async function readFindings(directory, entry, { publishing = false } = {}) {
   const report = await artifact(directory, entry.json);
-  if (!report.comments || typeof report.comments !== 'object' || Array.isArray(report.comments)) {
-    throw new Error(`Invalid findings for ${entry.sha.slice(0, 12)}.`);
-  }
   const comments = [];
-  for (const [file, items] of Object.entries(report.comments)) {
-    if (!Array.isArray(items)) throw new Error('Invalid inline comments.');
-    for (const item of items) {
-      if (typeof item.message !== 'string') throw new Error('Invalid finding message.');
-      comments.push({ file, line: Number.isInteger(item.line) && item.line > 0 ? item.line : 1,
-        message: item.message, unresolved: item.unresolved !== false });
+  const add = (file, item) => {
+    if (typeof file !== 'string' || typeof item?.message !== 'string') throw new Error('Invalid inline comment.');
+    comments.push({ file, line: Number.isInteger(item.line) && item.line > 0 ? item.line : 1,
+      message: item.message, unresolved: item.unresolved !== false });
+  };
+  // The runner and Markdown renderer also accept a flat findings list.
+  // Gerrit posting only reads comments, so reject a lossy conversion.
+  if (report.findings != null && !Array.isArray(report.findings)) throw new Error('Invalid review findings.');
+  if (report.findings?.length) {
+    if (publishing || report.comments != null) throw new Error('Gerrit requires a review with comments.');
+    for (const item of report.findings) add(item?.path, item);
+  } else if (Array.isArray(report.comments)) {
+    for (const item of report.comments) add(item?.path, item);
+  } else if (report.comments && typeof report.comments === 'object') {
+    for (const [file, items] of Object.entries(report.comments)) {
+      if (!Array.isArray(items)) throw new Error('Invalid inline comments.');
+      for (const item of items) add(file, item);
     }
+  } else if (report.comments != null || !report.message?.trim()) throw new Error('Invalid review findings.');
+  // The summary excludes resolved notes. An assessment alone is valid only
+  // when the runner did not announce any actionable findings.
+  if (Number.isInteger(entry.findings) && entry.findings > comments.filter(c => c.unresolved).length) {
+    throw new Error('The review is missing findings reported by lreview.');
   }
   return { message: typeof report.message === 'string' ? report.message : '', comments };
 }
 
-async function collectResults(directory, commits, patches = [], missingStatus = 'failed') {
-  const summary = await readJson(path.join(directory, 'summary.json'));
-  if (!summary || typeof summary !== 'object' || Array.isArray(summary)) throw new Error('Invalid lreview summary.');
+async function artifactRoots(directory) {
+  const runs = path.join(directory, 'runs');
+  if (!(await fs.lstat(runs).catch(() => null))?.isDirectory()) return [''];
+  const folders = await fs.readdir(runs, { withFileTypes: true }).catch(() => []);
+  return [...folders.filter(d => d.isDirectory()).map(d => path.join('runs', d.name)), ''];
+}
+
+// The success line comes after lreview wrote the individual report, but
+// before it copies runs/<id>/ to the top level and publishes summary.json.
+// Only inspect this extension run, and only after a positive completion.
+async function finishedResult(run, key, slug, item) {
+  if (!/^[\w.-]+$/.test(slug)) return;
+  const directory = path.join(run.directory, 'artifacts');
+  const patch = run.gerritPatches?.find(p => p.id === key);
+  const tag = run.mode === 'light' ? '-light' : '';
+  for (const root of await artifactRoots(directory)) {
+    const mdDir = path.join(root, 'markdown');
+    const names = await artifactPath(directory, mdDir).then(folder => fs.readdir(folder)).catch(() => []);
+    const name = names.find(file => patch ?
+      file.startsWith(patch.number + '_') && file.endsWith(`_ps${patch.patchset}${tag}.md`) :
+      file.startsWith(slug + '_') && file.endsWith(tag + '.md'));
+    const markdown = name && path.join(mdDir, name);
+    const metadata = await artifact(directory, path.join(root, `review-metadata-${slug}${tag}.json`)).catch(() => null);
+    const sha = patch ? patch.revision || metadata?.sha : key;
+    // Older Gerrit patchsets may have no revision until summary.json.
+    // Preserve the identified patch's report. Git and publication still
+    // require a verified revision and must never fall back to HEAD.
+    if (!sha && patch && !metadata?.sha) {
+      if (!markdown) continue;
+    } else if (!SHA.test(sha || '') || (SHA.test(metadata?.sha || '') && sha !== metadata.sha)) continue;
+    const result = { sha, ...(patch ? { target: key } : {}), subject: run.subjects.find(c => c.sha === key)?.subject,
+      status: item.state, severity: item.severity, duration: item.duration, costUsd: item.costUsd,
+      markdown, message: '', comments: [] };
+    if (item.state === 'findings') {
+      const json = path.join(root, `gerrit-review-${slug}${tag}.json`);
+      try { Object.assign(result, await readFindings(directory, { json, findings: item.findings })); }
+      catch { continue; }
+    } else if (!markdown && !metadata) continue;
+    if (markdown) await artifactPath(directory, markdown);
+    return result;
+  }
+}
+
+const successful = result => ['clean', 'findings'].includes(result?.status);
+
+async function collectResults(directory, commits, patches = [], missingStatus = 'failed', saved = []) {
+  let summary;
+  try {
+    summary = await artifact(directory, 'summary.json');
+    if (!summary || typeof summary !== 'object' || Array.isArray(summary)) throw new Error('Invalid lreview summary.');
+  } catch (error) {
+    if (!saved.some(successful)) throw error;
+    summary = {};
+  }
   const results = [];
   for (const key of commits) {
     const entry = summaryEntry(summary, key, patches);
+    const previous = saved.find(r => resultKey(r) === key && successful(r));
     if (!entry) {
-      results.push({ target: key, sha: SHA.test(key) ? key : undefined, status: missingStatus,
+      results.push(previous || { target: key, sha: SHA.test(key) ? key : undefined, status: missingStatus,
         error: `lreview produced no result for ${key}. See the run log.`, message: '', comments: [] });
       continue;
     }
@@ -164,8 +230,15 @@ async function collectResults(directory, commits, patches = [], missingStatus = 
       severity: entry.severity, error: entry.error, tokens: entry.tokens, costUsd: entry.cost_usd,
       ...(Object.hasOwn(entry, 'lenses') ? { lenses: typeof entry.lenses === 'string' ? entry.lenses : null } : {}),
       duration: entry.duration_s, message: '', comments: [] };
+    if (previous && (previous.sha === sha || !previous.sha) && previous.markdown) result.markdown = previous.markdown;
     if (entry.status === 'findings') {
-      Object.assign(result, await readFindings(directory, entry));
+      try { Object.assign(result, await readFindings(directory, entry)); }
+      catch (error) {
+        // A missing or malformed sibling report cannot invalidate the batch.
+        if (previous?.sha === sha && previous.status === entry.status &&
+            !(entry.findings > (previous.comments || []).filter(c => c.unresolved !== false).length)) Object.assign(result, previous);
+        else Object.assign(result, { status: 'failed', error: error.message });
+      }
     } else if (entry.status !== 'clean') {
       result.diagnostic = await failureDetails(directory, entry.log);
     }
@@ -175,12 +248,18 @@ async function collectResults(directory, commits, patches = [], missingStatus = 
 }
 
 // The files of some reviews of a batch: their JSON, Markdown, log and telemetry.
-async function removeArtifacts(directory, slugs) {
-  for (const folder of [directory, path.join(directory, 'markdown')]) {
-    let names;
-    try { names = await fs.readdir(folder); } catch { continue; }
-    for (const name of names) {
-      if (slugs.some(slug => slug.test(name))) await fs.rm(path.join(folder, name), { force: true, recursive: false }).catch(() => {});
+async function removeArtifacts(directory, patterns) {
+  if (!(await fs.lstat(directory).catch(() => null))?.isDirectory()) return;
+  for (const root of await artifactRoots(directory)) {
+    for (const subdir of ['', 'markdown']) {
+      const folder = path.join(directory, root, subdir);
+      if (!(await fs.lstat(folder).catch(() => null))?.isDirectory()) continue;
+      const files = await fs.readdir(folder, { withFileTypes: true }).catch(() => []);
+      for (const file of files) {
+        if (file.isFile() && patterns.some(pattern => pattern.test(file.name))) {
+          await fs.unlink(path.join(folder, file.name)).catch(() => {});
+        }
+      }
     }
   }
 }
@@ -216,13 +295,14 @@ class ReviewService extends EventEmitter {
           run.status = 'interrupted';
           run.error = 'VS Code closed before this review finished. Inspect its log before running it again.';
         }
-        if (run.status === 'failed') {
-          try { run.results = await collectResults(path.join(this.storage, name, 'artifacts'), run.commits, run.gerritPatches); }
+        if (['failed', 'interrupted', 'cancelled'].includes(run.status)) {
+          try { run.results = await collectResults(path.join(this.storage, name, 'artifacts'), run.commits, run.gerritPatches, run.status, run.results); }
           catch { /* Keep saved results if artifacts were removed or are incomplete. */ }
         }
         // Older run.json files dropped unresolved. Recover it from the original
         // report when available, including when only part of a batch survives.
-        const legacy = (run.results || []).filter(result => result.comments?.some(comment => comment.unresolved === undefined));
+        const legacy = (run.results || []).filter(result => result.comments?.some(comment => comment.unresolved === undefined) ||
+          (result.status === 'findings' && result.comments?.length === 0));
         if (legacy.length) {
           const directory = path.join(this.storage, name, 'artifacts');
           const summary = await artifact(directory, 'summary.json').catch(() => ({}));
@@ -343,7 +423,7 @@ class ReviewService extends EventEmitter {
       if (!['full', 'light'].includes(mode)) throw new Error('Review mode must be full or light.');
       if (input.lenses !== undefined && typeof input.lenses !== 'boolean') throw new Error('lenses must be true or false.');
       const lenses = input.lenses === true;
-      if (lenses && (agent !== 'claude' || mode !== 'full')) throw new Error(t('Lens review requires Claude and Full depth.'));
+      if (lenses && mode !== 'full') throw new Error(t('Lens review requires Full depth.'));
       if (!Number.isInteger(settings.jobs) || settings.jobs < 1 || settings.jobs > 10) throw new Error('Invalid parallel review count.');
       if (!Number.isInteger(settings.timeout) || settings.timeout < 60 || settings.timeout > 28800) throw new Error('Invalid review timeout.');
       const id = crypto.randomUUID();
@@ -352,7 +432,7 @@ class ReviewService extends EventEmitter {
       await createAgentLauncher(settings[agent], path.join(directory, 'bin'), agent);
       const run = { id, repository: repo.id, repo: repo.path, commits, subjects, tickets: tickets(subjects.map(c => c.subject)),
         ...(patches.length ? {gerritPatches:patches, localCommits} : {}), ...(since ? { since } : {}),
-        agent, model: model.id, modelName: model.name, effort, mode, ...(lenses ? { lenses } : {}), status: 'running', startedAt: new Date().toISOString(),
+        agent, model: model.id, modelName: model.name, effort, mode, lenses, status: 'running', startedAt: new Date().toISOString(),
         source: input.source === 'mcp' ? 'mcp' : 'vscode', results: [], log: '',
         directory };
       preparedRun = run;
@@ -374,7 +454,7 @@ class ReviewService extends EventEmitter {
           LREVIEW_VSCODE_WORKER: '1',
           AUGMENT_DISABLE_AUTO_UPDATE: '1',
           // Prevent an inherited LREVIEW_EFFORT from defeating the UI selection.
-          LREVIEW_EFFORT: effort || '', ...metrics?.env },
+          LREVIEW_EFFORT: effort || '', LREVIEW_LENSES: lenses ? '1' : '0', ...metrics?.env },
       };
       let finish;
       const done = new Promise(resolve => { finish = resolve; });
@@ -392,7 +472,17 @@ class ReviewService extends EventEmitter {
       const usageTimer = setInterval(sample, 1000);
       usageTimer.unref?.();
       // Each review's state, from lreview's log as it arrives.
-      const progress = new BatchProgress(run);
+      let checkpoints = Promise.resolve();
+      const progress = new BatchProgress(run, Date.now, (key, slug, item) => {
+        checkpoints = checkpoints.then(async () => {
+          const result = await finishedResult(run, key, slug, item);
+          if (!result) return;
+          run.results = run.results.filter(r => resultKey(r) !== key).concat(result);
+          await this.persist(run);
+          this.emit('report', id, key);
+          this.emit('changed', id);
+        }).catch(error => this.emit('log', { id, text: `Cannot save early report for ${key}: ${error.message}\n` }));
+      });
       const log = chunk => {
         progress.feed(chunk);
         run.log = (run.log + chunk.toString()).slice(-32000);
@@ -402,6 +492,11 @@ class ReviewService extends EventEmitter {
       const execute = async () => {
         let finalStatus;
         const configFile = path.join(directory, 'lreview-run.toml');
+        const collect = async () => {
+          await checkpoints;
+          run.results = await collectResults(path.join(directory, 'artifacts'), commits, patches,
+            run.status === 'cancelling' ? 'cancelled' : 'failed', run.results);
+        };
         try {
           run.exitCode = 0;
           await writeReviewConfig(settings.lreview, configFile, repo.path, processOptions.env, lenses);
@@ -424,10 +519,10 @@ class ReviewService extends EventEmitter {
             if (code !== 0) run.exitCode = code ?? 1;
             await sample();
           }
-          try { run.results = await collectResults(path.join(directory, 'artifacts'), commits, patches, run.status === 'cancelling' ? 'cancelled' : 'failed'); }
+          try { await collect(); }
           catch (error) { if (run.status !== 'cancelling') throw error; }
           if (run.status === 'cancelling') finalStatus = 'cancelled';
-          else if (run.exitCode !== 0 || run.results.some(r => !['findings', 'clean'].includes(r.status))) {
+          else if (run.exitCode !== 0 || !run.results.every(successful)) {
             finalStatus = 'failed';
             run.error = `One or more reviews failed (exit ${run.exitCode}). See individual results and the log.`;
           } else finalStatus = 'completed';
@@ -435,7 +530,7 @@ class ReviewService extends EventEmitter {
           // Collect what finished before announcing the end: a watcher that
           // sees the final status must also see the results.
           const cancelled = run.status === 'cancelling';
-          try { run.results = await collectResults(path.join(directory, 'artifacts'), commits, patches, cancelled ? 'cancelled' : 'failed'); }
+          try { await collect(); }
           catch { /* No usable manifest yet; retain the original error. */ }
           finalStatus = cancelled ? 'cancelled' : 'failed';
           run.error = error.message;
@@ -507,19 +602,25 @@ class ReviewService extends EventEmitter {
       return true;
     }
     const keep = key => !drop.has(key);
-    const slugs = [...drop].map(key => {
+    const patterns = [...drop].flatMap(key => {
       const patch = run.gerritPatches?.find(item => item.id === key);
-      // lreview names a Gerrit review <change>_ps<patchset>, a local one <ref>_<first 7 digits>
-      // and a local report <full SHA> Report.md.
-      return patch ? new RegExp(`(^|[^0-9])${patch.number}_ps${patch.patchset}([^0-9]|$)`) : new RegExp(`(_${key.slice(0, 7)}([^0-9a-f]|$))|^${key}`);
+      // Match the exact pinned ref, never a short SHA or patch number
+      // appearing in another review's subject.
+      const slug = patch ? `${patch.number}_ps${patch.patchset}` : `${key.slice(0, 40)}_${key.slice(0, 7)}`;
+      const file = new RegExp(`^(?:(?:kreview|review-metadata|gerrit-review|conflicts|pre-existing|validation|refuted)-)?${slug}(?:[-.]|$)`);
+      const report = patch ? new RegExp(`^${patch.number}_.*_ps${patch.patchset}(?:-light)?[.]md$`) :
+        new RegExp(`^(?:${slug}_.*[.]md$|${key}(?:[. ]|$))`);
+      return [file, report];
     });
+    // Keep report ids and per-commit accounting stable when only one survives.
+    run.batchSize ??= run.commits.length;
     run.commits = run.commits.filter(keep);
     run.results = (run.results || []).filter(result => keep(resultKey(result)));
     if (run.gerritPatches) run.gerritPatches = run.gerritPatches.filter(patch => keep(patch.id));
     if (run.subjects) run.subjects = run.subjects.filter(subject => keep(subject.sha));
     if (Array.isArray(run.localCommits)) run.localCommits = run.localCommits.filter(keep);
     for (const key of drop) { delete run.progress?.items?.[key]; delete run.usage?.byCommit?.[key]; }
-    await removeArtifacts(path.join(directory, 'artifacts'), slugs);
+    await removeArtifacts(path.join(directory, 'artifacts'), patterns);
     await this.persist(run);
     return true;
   }
@@ -529,6 +630,7 @@ class ReviewService extends EventEmitter {
     const result = run.results[resultIndex];
     const comment = result?.comments[commentIndex];
     if (!comment) throw new Error('Unknown finding.');
+    if (!result.sha) throw new Error('The reviewed revision is unavailable.');
     return { ...comment, sha: result.sha,
       content: await readFileAtCommit(run.repo, result.sha, comment.file) };
   }
@@ -538,8 +640,14 @@ class ReviewService extends EventEmitter {
     if (commit !== undefined && !run.commits.includes(commit)) throw new Error('Unknown review commit.');
     const directory = path.join(this.storage, id, 'artifacts');
     let summary;
-    try { summary = await readJson(path.join(directory, 'summary.json')); }
-    catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+    try { summary = await artifact(directory, 'summary.json'); }
+    catch (error) {
+      if (!run.results?.some(r => r.markdown)) {
+        if (error.code === 'ENOENT') return [];
+        throw error;
+      }
+      summary = {};
+    }
     const files = [];
     if (!run.signature && !ACTIVE.has(run.status)) {
       this.runs.get(id).signature = run.signature = this.signature(run);
@@ -548,9 +656,13 @@ class ReviewService extends EventEmitter {
     for (const sha of run.commits) {
       if (commit && commit !== sha) continue;
       const entry = summaryEntry(summary, sha, run.gerritPatches);
-      if (typeof entry?.markdown !== 'string' || !entry.markdown.endsWith('.md')) continue;
-      try {
-        const file = await artifactPath(directory, entry.markdown);
+      const result = run.results?.find(r => resultKey(r) === sha);
+      for (const relative of [entry?.markdown, result?.markdown]) {
+        if (typeof relative !== 'string' || !relative.endsWith('.md')) continue;
+        const file = await artifactPath(directory, relative).catch(error => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+        if (!file) continue;
         if ((await fs.stat(file)).isFile()) {
           await fs.access(file, fs.constants.R_OK);
           if (run.signature && !ACTIVE.has(run.status)) {
@@ -559,9 +671,9 @@ class ReviewService extends EventEmitter {
             if (signed !== original) await fs.writeFile(file, signed);
           }
           files.push(file);
+          break;
         }
       }
-      catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
     return [...new Set(files)];
   }
@@ -582,4 +694,4 @@ class ReviewService extends EventEmitter {
   }
 }
 
-module.exports = { ReviewService, reviewArguments, collectResults, artifact, artifactPath };
+module.exports = { ReviewService, reviewArguments, collectResults, readFindings, artifact, artifactPath };

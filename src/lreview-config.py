@@ -38,7 +38,7 @@ def main():
         if "--lenses" not in sys.argv and isinstance(run, dict):
             for table in (config, run):
                 for key in list(table):
-                    if key.replace("-", "_") in {"lenses", "lens_model", "lens_effort"}:
+                    if key.replace("-", "_") in {"lenses", "lens_model", "lens_effort", "lens_plan"}:
                         del table[key]
                         changed = True
         if changed:

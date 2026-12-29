@@ -26,6 +26,7 @@ test('agent version probes return only versions, tolerate unsupported output and
     ['auggie', '0.36.0 (commit 7c61e5bb)', '0.36.0'],
     ['auggie', '1.2.2\ncommit: 6f24c7b3\nbuilt:  2026-11-17T04:30:33Z', '1.2.2'],
     ['gerrit', 'gerrit 0.2.24', '0.2.24'],
+    ['lreview', 'lreview 0.7.1_g628c1df', '0.7.1_g628c1df'],
     ['invalid', 'account secret 1.2.3', undefined],
   ]) {
     const binary = await script(directory, name, `if(process.argv[2]!=='--version')process.exit(1);console.log(${JSON.stringify(output)});`);

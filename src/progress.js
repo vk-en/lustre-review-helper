@@ -8,11 +8,13 @@
 //   [66891_ps10] clean — no findings (8m18s, 1.2M tok, $3.34)
 //   [66891_ps10] FAILED (claude exited 1), see <log>
 //   running: 66891_ps10 1m00s 78KB, 66893_ps12 1m00s 77KB | done 0/4
-const SHA = /^[a-f0-9]{40,64}$/;
+const { slugTarget } = require('./review-targets');
 const STARTED = /^\[([^\]\s]+)\] review started\b/;
+const LENSES = /^\[([\w.-]+)\] running \d+ lens reviewer\(s\): (.+)$/;
+const OUTCOMES = /^\[([\w.-]+)\] lenses: (.+)$/;
 const FINDINGS = /^\[([^\]\s]+)\] (\d+) finding\(s\)(?:, severity ([\w-]+))? \(([^)]*)\)/;
 const CLEAN = /^\[([^\]\s]+)\] clean\b[^(]*\(([^)]*)\)/;
-const FAILED = /^\[([^\]\s]+)\] FAILED\b/;
+const FAILED = /^\[([^\]\s]+)\] (?:FAILED|INVALID JSON|TIMEOUT|STALLED \(|worktree setup failed)/;
 const RUNNING = /^running: (.+?) \| done \d+\/\d+\s*$/;
 const DONE = new Set(['clean', 'findings', 'failed']);
 
@@ -27,23 +29,13 @@ function stats(text) {
 }
 
 class BatchProgress {
-  constructor(run, now = Date.now) {
-    this.run = run; this.now = now; this.rest = '';
+  constructor(run, now = Date.now, onComplete) {
+    this.run = run; this.now = now; this.onComplete = onComplete; this.rest = '';
     run.progress ||= { items: {} };
   }
 
-  // lreview names a Gerrit review <change>_ps<patchset> and a local one
-  // <ref>_<first 7 hex digits of the commit>.
-  target(slug) {
-    for (const key of this.run.commits || []) {
-      const patch = this.run.gerritPatches?.find(item => item.id === key);
-      if (patch ? slug === `${patch.number}_ps${patch.patchset}` : SHA.test(key) && slug.endsWith(`_${key.slice(0, 7)}`)) return key;
-    }
-    return undefined;
-  }
-
   item(slug) {
-    const key = this.target(slug);
+    const key = slugTarget(this.run, slug);
     if (!key) return undefined;
     return (this.run.progress.items[key] ||= { state: 'queued' });
   }
@@ -61,11 +53,37 @@ class BatchProgress {
   line(line) {
     const at = new Date(this.now()).toISOString();
     let match;
+    if ((match = /^lenses:\s+on, ([\w.-]+),/.exec(line))) {
+      if (!['inherit', 'default'].includes(match[1])) this.run.lensModel = match[1];
+      return false;
+    }
+    if ((match = LENSES.exec(line))) {
+      const item = this.item(match[1]);
+      if (!item) return false;
+      item.state = 'running';
+      item.startedAt ||= at;
+      item.lenses = Object.fromEntries(match[2].split(', ').filter(name => /^[a-z-]+$/.test(name))
+        .map(name => [name, { state: 'running', startedAt: at }]));
+      return true;
+    }
+    if ((match = OUTCOMES.exec(line))) {
+      const item = this.item(match[1]);
+      if (!item?.lenses) return false;
+      for (const outcome of match[2].split('; ')) {
+        const [name, ...detail] = outcome.split(' ');
+        if (Object.hasOwn(item.lenses, name)) Object.assign(item.lenses[name], {
+          state: detail.join(' ') === 'done' ? 'completed' : 'failed', finishedAt: at,
+        });
+      }
+      return true;
+    }
     if ((match = STARTED.exec(line))) {
       const item = this.item(match[1]);
       if (!item) return false;
-      // A stalled review is retried: it starts again, with a fresh clock.
-      Object.assign(item, { state: 'running', startedAt: at });
+      // Auggie starts the main reviewer only after all the lenses finish.
+      if (item.lenses || item.startedAt) item.reviewerStartedAt = at;
+      item.startedAt ||= at;
+      item.state = 'running';
       delete item.finishedAt; delete item.duration;
       return true;
     }
@@ -77,6 +95,7 @@ class BatchProgress {
       if (!item) return false;
       if (result.duration === undefined && item.startedAt) result.duration = Math.round((Date.parse(at) - Date.parse(item.startedAt)) / 1000);
       Object.assign(item, result, { finishedAt: at });
+      if (result.state !== 'failed') this.onComplete?.(slugTarget(this.run, match[1]), match[1], item);
       return true;
     }
     if ((match = RUNNING.exec(line))) {

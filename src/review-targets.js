@@ -4,6 +4,16 @@ const { changeUrl } = require('./gerrit-patches');
 const SHA = /^[a-f0-9]{40,64}$/;
 const resultKey = result => result.target || result.sha;
 
+// Before summary.json exists, both the console and worker filenames use
+// <change>_ps<N> or <ref (up to 40 characters)>_<short SHA>. The extension
+// passes the full SHA as the local ref. Never guess on a short SHA collision.
+function slugTarget(run, slug) {
+  const patch = run.gerritPatches?.find(p => slug === `${p.number}_ps${p.patchset}`);
+  if (patch) return patch.id;
+  const matches = run.commits.filter(key => SHA.test(key) && slug.endsWith('_' + key.slice(0, 7)));
+  return matches.length === 1 ? matches[0] : matches.find(key => slug === key.slice(0, 40) + '_' + key.slice(0, 7));
+}
+
 function gerritTarget(patch) {
   const parsed = changeUrl(patch?.url);
   if (!parsed.patchset || patch.number !== parsed.number || patch.patchset !== parsed.patchset ||
@@ -29,4 +39,4 @@ function summaryEntry(summary, key, patches = []) {
     entry.local === true && entry.sha === key));
 }
 
-module.exports = { gerritTarget, summaryEntry, resultKey };
+module.exports = { gerritTarget, summaryEntry, resultKey, slugTarget };

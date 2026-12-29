@@ -12,19 +12,21 @@ const title = run => subjects(run).map(c => c.subject).join(' / ');
 
 // The service still owns one batch; History and notifications address its patches.
 function reports(run) {
-  const sharedFailure = run.status === 'failed' && (run.results || []).every(result => ['clean', 'findings'].includes(result.status));
   return subjects(run).map(commit => {
     const result = run.results?.find(r => resultKey(r) === commit.sha);
-    const single = run.commits.length === 1;
+    const single = (run.batchSize ?? run.commits.length) === 1;
+    const completed = ['clean', 'findings'].includes(result?.status);
+    const progress = run.progress?.items?.[commit.sha];
     const { log, ...metadata } = run;
     return { ...metadata, id: single ? run.id : `${run.id}:${commit.sha}`, runId: run.id, reportSha: commit.sha,
       ...(result && Object.hasOwn(result, 'lenses') ? { lenses: !!result.lenses } : {}),
       gerritPatch: run.gerritPatches?.find(patch => patch.id === commit.sha),
       commits: [commit.sha], subjects: [commit], results: result ? [result] : [],
-      status: single || sharedFailure || !finished(run) ? run.status : result ? ['clean', 'findings'].includes(result.status) ? 'completed' : result.status : run.status,
-      error: single || sharedFailure ? run.error || result?.error : result ? result.error : run.error,
+      status: completed ? 'completed' : ['timeout', 'stalled', 'invalid-json'].includes(result?.status) ? 'failed' : result?.status || run.status,
+      error: completed ? undefined : result?.error || run.error,
+      startedAt: progress?.startedAt || run.startedAt, finishedAt: progress?.finishedAt || run.finishedAt,
       usage: single ? run.usage : run.usage?.byCommit?.[commit.sha],
-      ...(!single ? { durationSeconds: known(result?.duration) ? result.duration : null } : {}) };
+      ...(!single || known(result?.duration) ? { durationSeconds: known(result?.duration) ? result.duration : null } : {}) };
   });
 }
 
@@ -59,8 +61,11 @@ function summarize(run) {
     findings: findings(results, total),
     commits: subjects(run).map(commit => {
       const result = results.find(r => resultKey(r) === commit.sha);
+      const measured = usage.byCommit?.[commit.sha];
+      const tokens = measured?.tokens ?? result?.tokens;
+      const cost = measured?.estimatedCostUsd ?? measured?.costUsd ?? result?.costUsd;
       return { ...commit, status: result?.status || run.status, elapsed: known(result?.duration) ? result.duration : null,
-        tokens: known(result?.tokens) ? result.tokens : null, cost: known(result?.costUsd) ? result.costUsd : null,
+        tokens: known(tokens) ? tokens : null, cost: known(cost) ? cost : null,
         findings: findings(result ? [result] : [], 1) };
     }) };
 }

@@ -183,3 +183,14 @@ test('failed and unconfirmed publication never claims success or exposes raw CLI
   assert.equal(restored.get(f.id,f.key).status,'unknown');
   await assert.rejects(restored.publish(f.id,f.key),/uncertain/);
 });
+
+test('publication refuses findings that lreview post would omit', async t => {
+  const f = await setup(t);
+  const report = path.join(f.directory, 'review.json');
+  await fs.writeFile(report, JSON.stringify({ message: 'Assessment', findings: [{ path: 'file.c', message: 'Bug' }] }));
+  await assert.rejects(postTarget(f.service, f.id, f.key), /requires a review with comments/);
+  f.summary[f.manifestKey].findings = 1;
+  await f.save();
+  await fs.writeFile(report, JSON.stringify({ message: 'Assessment' }));
+  await assert.rejects(postTarget(f.service, f.id, f.key), /missing findings/);
+});

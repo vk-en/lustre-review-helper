@@ -50,6 +50,18 @@ async function setup(t, scenario = 'findings') {
           json:stem+'.json',markdown:stem+'.md',log:stem+'.log',tokens:1000,cost_usd:0.25,duration_s:3};
         fs.writeFileSync(path.join(dest,stem+'.json'),JSON.stringify({message:'Remote review',comments:{'file.c':[{line:1,message:'(defect) Gerrit finding'}]}}));
         fs.writeFileSync(path.join(dest,stem+'.md'),'# Gerrit report');
+        if(scenario==='early-patch') {
+          fs.mkdirSync(path.join(dest,'markdown'));
+          fs.copyFileSync(path.join(dest,stem+'.md'),path.join(dest,'markdown',number+'_review_ps'+patchset+'.md'));
+          fs.copyFileSync(path.join(dest,stem+'.json'),path.join(dest,'gerrit-review-'+stem+'.json'));
+          console.log('['+stem+'] 1 finding(s) (0m03s) -> gerrit-review-'+stem+'.json');
+          const timer=setInterval(()=>{
+            if(!fs.existsSync('finish-batch'))return;
+            clearInterval(timer);
+            fs.writeFileSync(summaryFile, JSON.stringify(summary));
+          },30);
+          return;
+        }
       }
       if(scenario!=='missing') fs.writeFileSync(path.join(dest,'summary.json'),JSON.stringify(summary));
       console.log('finished');
@@ -90,6 +102,24 @@ test('upstream notes stay in the report and only actionable findings count, incl
   assert.deepEqual(restored.runs.get(id).results[0].comments.map(c => c.unresolved), [false, true, true]);
 });
 
+test('one broken report or a lost batch manifest preserves each completed review', async t => {
+  const dir = await temporary(t), first = 'a'.repeat(40), second = 'b'.repeat(40);
+  const manifest = path.join(dir, 'summary.json');
+  await fs.writeFile(manifest, JSON.stringify({
+    first: { local:true, sha:first, status:'findings', json:'first.json' },
+    second: { local:true, sha:second, status:'findings', json:'second.json' },
+  }));
+  await fs.writeFile(path.join(dir, 'first.json'), JSON.stringify({ comments:[{path:'file.c', message:'One finding'}] }));
+  await fs.writeFile(path.join(dir, 'second.json'), '{');
+  const results = await collectResults(dir, [first, second]);
+  assert.deepEqual(results.map(r => r.status), ['findings', 'failed']);
+  assert.equal(results[0].comments[0].message, 'One finding');
+  await fs.unlink(manifest);
+  const restored = await collectResults(dir, [first, second], [], 'interrupted', results);
+  assert.deepEqual(restored[0], results[0]);
+  assert.equal(restored[1].status, 'interrupted');
+});
+
 test('selected commits are pinned, run with real argv, and returned to both clients', async t => {
   const { repo, first, second, service } = await setup(t);
   const run = await service.start({ commits: ['HEAD~1', 'HEAD', 'HEAD'], effort: 'medium', source: 'mcp' });
@@ -104,6 +134,7 @@ test('selected commits are pinned, run with real argv, and returned to both clie
   assert.match(finding.message, /<script>/); // UI renders this as text, never HTML.
   const invocation = JSON.parse(await fs.readFile(path.join(repo.directory, 'invocation.json'), 'utf8'));
   assert.ok(invocation.args.includes('--local'));
+  assert.ok(invocation.args.includes('--no-lenses'));
   assert.ok(!invocation.args.includes('--post'));
   assert.ok(invocation.args.includes('--agent-arg=mcp_servers.lreview_vscode={command="false",enabled=false}'));
   assert.equal(invocation.env.LREVIEW_VSCODE_WORKER, '1');
@@ -154,7 +185,7 @@ test('Gerrit workers override implicit posting while preserving the other lrevie
   process.env.LREVIEW_CONFIG = 'my settings.toml'; // lreview resolves it from the worker cwd.
   const file = path.join(repo.directory, process.env.LREVIEW_CONFIG);
   for (const post of ['post = true\n[run]', '[run]\n"post" = true']) {
-    const source = `prefix = "Rêview 🚀"\nlens_model = "opus"\n${post}\nlenses = true\nlens-effort = "high"\nstall-timeout = 47\nagent-arg = ["post = true", "kept"]\n`;
+    const source = `prefix = "Rêview 🚀"\nlens_model = "opus"\n${post}\nlenses = true\nlens-effort = "high"\nlens-plan = "all"\nstall-timeout = 47\nagent-arg = ["post = true", "kept"]\n`;
     await fs.writeFile(file, source);
     const run = await service.start({ gerritPatches: [remotePatch] });
     await until(() => service.get(run.id).status !== 'running');
@@ -328,7 +359,7 @@ test('invalid refs/models/efforts and closed repositories never spawn reviewers'
   await assert.rejects(service.start({ model: 'invented-model' }), /catalog/);
   await assert.rejects(service.start({ effort: 'unsupported' }), /reasoning effort/);
   await assert.rejects(service.start({ agent: '../other' }), /Review agent/);
-  await assert.rejects(service.start({ lenses: true }), /requires Claude and Full/);
+  await assert.rejects(service.start({ mode: 'light', lenses: true }), /requires Full/);
   await assert.rejects(service.start({ lenses: 'yes' }), /true or false/);
   assert.equal(service.history().length, 0);
   await assert.rejects(fs.stat(path.join(repo.directory, 'invocation.json')));
@@ -351,7 +382,7 @@ test('Claude backend has an independent catalog, binary, arguments, and saved ag
   await assert.rejects(service.models(false, 'codex'), /not installed/);
   await service.models(false, 'claude');
   await assert.rejects(service.start({agent:'claude',model:'codex-model'}), /catalog/);
-  await assert.rejects(service.start({agent:'claude',mode:'light',lenses:true}), /requires Claude and Full/);
+  await assert.rejects(service.start({agent:'claude',mode:'light',lenses:true}), /requires Full/);
   const run = await service.start({agent:'claude',effort:'max',lenses:true,gerritPatches:[remotePatch],commits:['HEAD']});
   await until(() => service.get(run.id).status === 'completed');
   assert.deepEqual(requested, ['codex', 'claude']);
@@ -423,7 +454,12 @@ test('discarding deletes a whole run with its directory, or some reviews of a ba
   await service.pendingWrites;
   const directory = path.join(service.storage, run.id), artifacts = path.join(directory, 'artifacts');
   assert.ok((await fs.readdir(artifacts)).some(name => name.includes('64086_ps2')));
+  const nested = path.join(artifacts, 'runs', 'test', 'markdown');
+  await fs.mkdir(nested, {recursive:true});
+  const other = second + '_' + second.slice(0, 7) + '_64086_ps2_fix.md';
+  for (const name of ['64086_fix_ps2.md', '64086_ps2_fix_ps21.md', other]) await fs.writeFile(path.join(nested, name), '# Report');
   assert.equal(await service.discard(run.id, ['gerrit:64086:2']), true);
+  assert.deepEqual((await fs.readdir(nested)).sort(), ['64086_ps2_fix_ps21.md', other].sort());
   const kept = service.get(run.id);
   assert.deepEqual([kept.commits, kept.results.length, kept.gerritPatches.length], [[second], 1, 0]);
   const files = await fs.readdir(artifacts);
@@ -434,4 +470,41 @@ test('discarding deletes a whole run with its directory, or some reviews of a ba
   assert.equal(await service.discard(run.id, [second]), true);
   assert.equal(service.runs.has(run.id), false);
   assert.equal(await fs.stat(directory).then(() => true, () => false), false, 'the last review takes the run directory with it');
+});
+
+test('a report for a previous patchset survives a restart before the manifest identifies its SHA', async t => {
+  const { repo, first, service } = await setup(t, 'early-patch');
+  const { id } = await service.start({ gerritPatches: [remotePatch] });
+  await until(() => service.get(id).results.length);
+  await service.pendingWrites;
+  const restored = new ReviewService({ storage: service.storage });
+  await restored.initialize();
+  restored.setRepositories([repo.directory]);
+  t.after(() => restored.dispose());
+  for (const owner of [service, restored]) {
+    const [result] = owner.get(id).results;
+    assert.equal(result.target, 'gerrit:64086:2');
+    assert.equal(result.status, 'findings');
+    assert.equal(result.sha, undefined);
+    assert.equal((await owner.reportFiles(id)).length, 1);
+    await assert.rejects(owner.finding(id, 0, 0), /revision is unavailable/);
+  }
+  await fs.writeFile(path.join(repo.directory, 'finish-batch'), '');
+  await until(() => service.get(id).status === 'completed');
+  assert.equal(service.get(id).results[0].sha, first);
+});
+
+test('flat findings are visible and a positive summary needs matching comments', async t => {
+  const dir = await temporary(t), sha = 'a'.repeat(40);
+  const entry = { local: true, sha, status: 'findings', findings: 1, json: 'one.json' };
+  const entryFile = path.join(dir,'summary.json'), file = path.join(dir,entry.json);
+  await fs.writeFile(entryFile, JSON.stringify({ one: entry }));
+  const message = 'Assessment', issue = { path: 'file.c', line: 2, message: '(defect) missing check' };
+  await fs.writeFile(file, JSON.stringify({ message, findings: [issue] }));
+  const results = await collectResults(dir, [sha]);
+  assert.equal(summarize({ commits: [sha], results }).findings.defect, 1);
+  await fs.writeFile(file, JSON.stringify({ message, comments: [{ ...issue, unresolved: false }] }));
+  assert.equal((await collectResults(dir, [sha]))[0].status, 'failed');
+  await fs.writeFile(entryFile, JSON.stringify({ one: { ...entry, findings: 0 } }));
+  assert.equal((await collectResults(dir, [sha]))[0].comments[0].unresolved, false);
 });

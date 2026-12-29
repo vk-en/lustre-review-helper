@@ -150,6 +150,19 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
     }
     fs.mkdirSync(path.join(dest,'markdown'),{recursive:true});
     for(const sha of args.filter(a=>/^[a-f0-9]{40}$/.test(a))) {
+      if (fs.existsSync(path.join(__dirname,'early'))) {
+        const slug = sha + '_' + sha.slice(0,7);
+        const folder = path.join(dest,'runs','test','markdown');
+        fs.mkdirSync(folder,{recursive:true});
+        fs.writeFileSync(path.join(folder,slug+'_report.md'),'# Early report');
+        console.log('['+slug+'] clean — no findings (0m30s, $0.12)');
+        fs.unlinkSync(path.join(__dirname,'early'));
+      }
+      if (fs.existsSync(path.join(__dirname,'fail-last')) && sha===args.at(-1)) {
+        summary[sha]={sha,local:true,status:'failed',error:'usage limit reached'};
+        process.exitCode=1;
+        continue;
+      }
       const markdown='markdown/'+sha+' Report.md';
       fs.writeFileSync(path.join(dest,markdown),'# Review completed');
       summary[sha]={sha,local:true,status:'clean',markdown,tokens:2500,cost_usd:0.1234};
@@ -408,10 +421,14 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.equal(saved.get('section'), 'review');
   assert.equal(messages.at(-1).selected, 1);
   assert.equal(messages.at(-1).mode, 'full');
+  assert.equal(messages.at(-1).lenses, true);
+  await receive({type:'lenses',value:false});
+  assert.equal(saved.get('lenses'), false, 'Codex can opt out of lens reviews');
   assert.equal(messages.at(-1).agent, 'codex');
   assert.equal(messages.at(-1).model.id, 'gpt-test');
   await receive({ type: 'agent', value: 'claude' });
   assert.equal(messages.at(-1).agent, 'claude');
+  assert.equal(messages.at(-1).lenses, false, 'switching agents preserves the preference');
   assert.equal(messages.at(-1).model.id, 'opus');
   assert.equal(messages.at(-1).effort, '');
   await receive({ type: 'effort', value: 'max' });
@@ -481,9 +498,18 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.equal(messages.at(-1).selectedCommits.map(c => c.subject).join('|'), 'LU-2: second|LU-1: first');
   await receive({type:'refresh'});
   assert.equal(messages.at(-1).selectedCommits.length, 2, 'selection survives refresh');
+  await fs.writeFile(path.join(repo.directory, 'early'), '');
   const review = await api.startReview({agent:'claude',commits:['HEAD~1','HEAD'],source:'mcp'});
   const firstReportId = `${review.id}:${review.commits[0]}`, secondReportId = `${review.id}:${review.commits[1]}`;
   await until(()=>api.getReview(review.id).log.includes('run started'));
+  await until(() => messages.at(-1).statsRun?.results?.length === 1);
+  assert.equal(messages.at(-1).busy, true);
+  await receive({type:'openBatchReport',key:review.commits[0]});
+  assert.equal(messages.at(-1).section,'history');
+  assert.equal(messages.at(-1).run.status,'completed');
+  assert.equal(messages.at(-1).run.hasReport,true);
+  assert.equal(messages.at(-1).statsRun.id,review.id);
+  await receive({type:'section',value:'review'});
   await receive({type:'ready'});
   await receive({type:'logs'});assert.equal(outputShown,true);assert.match(outputText,/run started/);
   assert.equal(messages.at(-1).run.log, undefined);
@@ -644,6 +670,7 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.equal(messages.at(-1).run.isNew, true);
   assert.equal(messages.at(-1).statsRun, undefined);
   await fs.unlink(path.join(context.storageUri.fsPath, 'runs', augmentId, 'artifacts', 'markdown', prior.commits[0]+' Report.md'));
+  await fs.unlink(path.join(context.storageUri.fsPath, 'runs', augmentId, 'artifacts', prior.results[0].markdown));
   await receive({type:'reports'});
   assert.match(errors.pop(), /No Markdown report/);
   assert.equal(messages.at(-1).run.hasReport, false);
@@ -784,8 +811,14 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   await receive({type:'run'});
   const draftId = messages.at(-1).statsRun.id;
   assert.equal(reset.getReview(draftId).lenses,true);
-  assert.equal(messages.at(-1).lenses,false,'the next run needs a fresh opt-in');
+  assert.equal(messages.at(-1).lenses,true,'the full-mode choice persists');
+  await receive({type:'lenses',value:false});
+  assert.equal(saved.get('lenses'),true,'a worker in flight cannot be reconfigured');
   await until(() => messages.at(-1).gerritRun?.id === draftId && messages.at(-1).gerritRun.publication.draftsOnly);
+  await receive({type:'mode',value:'light'});
+  assert.equal(messages.at(-1).lenses,false);
+  await receive({type:'mode',value:'full'});
+  assert.equal(messages.at(-1).lenses,true);
   await receive({type:'publishGerrit',id:draftId});
   assert.equal(messages.at(-1).gerritRun.publication.status, 'drafted');
   const draftRow = messages.at(-1).gerritHistory.find(row => row.runId === draftId);
@@ -941,7 +974,7 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
     signature:'[Other window]',postedAt:'2099-01-01T00:00:00.000Z'});
   await fs.writeFile(registryFile,JSON.stringify(shared));
   commentThreads.length=0;
-  await module.exports.activate(context);
+  const latest = await module.exports.activate(context);
   providers.get('lustreReview.review').resolveWebviewView(reviewView);
   await receive({type:'ready'});
   assert.equal(messages.at(-1).gerritPatches.items.length,0,'reload clears the preparation list');
@@ -1023,5 +1056,28 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.equal(messages.at(-1).hideMerged,true);
   assert.ok(!messages.at(-1).selectedCommits.some(c=>c.sha===rootSha),'hiding merged commits deselects them');
   assert.equal(saved.get('hideMerged'),true);
+  // A finished report opens while the next commit is still under review, and
+  // reading it must not hide that the next one failed.
+  await receive({type:'autoOpenReports',value:true});
+  for (const name of ['early', 'fail-last']) await fs.writeFile(path.join(repo.directory, name), '');
+  const partial = await latest.startReview({agent:'claude',commits:['HEAD~1','HEAD'],source:'mcp'});
+  await until(() => messages.at(-1).statsRun?.id === partial.id && messages.at(-1).statsRun.results.length === 1);
+  const tabs = reports().length;
+  await receive({type:'openBatchReport',key:partial.commits[0]});
+  await receive({type:'reports'});
+  assert.equal(latest.getReview(partial.id).status, 'running');
+  assert.equal(reports().length, tabs + 1, 'a ready report opens during the batch');
+  assert.ok(saved.get('readReports').includes(`${partial.id}:${partial.commits[0]}`));
+  await receive({type:'section',value:'review'});
+  await until(() => messages.at(-1).busy === false);
+  await receive({type:'ready'});
+  assert.equal(messages.at(-1).statsRun?.id, partial.id, 'the failed commit keeps the batch on Review');
+  assert.equal(messages.at(-1).reviewStatus, 'partial');
+  assert.equal(statusBar.color, '#ffba68');
+  assert.equal(reports().length, tabs + 1, 'an already opened report does not open twice');
+  assert.equal(latest.getReview(partial.id).commits.length, 2, 'the failed review stays for its log');
+  await receive({type:'section',value:'history'});
+  assert.equal(messages.at(-1).statsRun, undefined, 'leaving Review clears the batch');
+  await until(() => latest.getReview(partial.id).commits.length === 1);
   assert.deepEqual(errors, []);
 });
