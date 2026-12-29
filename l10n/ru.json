@@ -168,6 +168,7 @@
  "Typo": "Опечатка",
  "Style": "Стиль",
  "Nit": "Мелочь",
+ "Note": "Примечание",
  "Patchset comment": "Комментарий к патчсету",
  "unresolved": "не решено",
  "This file is not part of the reviewed commit.": "Этот файл не входит в проверенный коммит.",
@@ -479,6 +480,12 @@
  "the commit message": "сообщение коммита",
  "PS {ps} changes {files}, where this review found issues. Review PS {ps} before publishing.": "PS {ps} меняет {files}, где этот обзор нашёл проблемы. Проверьте PS {ps} перед публикацией.",
  "Found": "Найдено",
+ "Source Issue": "Источник",
+ "Upstream": "Upstream",
+ "Backport": "Backport",
+ "The original change has the same problems. Fix them there first.": "Те же проблемы есть в исходном патче. Сначала исправьте их там.",
+ "The original change has some of these problems too. Fix those there first.": "Часть этих проблем есть и в исходном патче. Их сначала исправьте там.",
+ "Only this backport has these problems.": "Эти проблемы есть только в этом бэкпорте.",
  "{n} in commit msg": "{n} в сообщ. коммита",
  "{n} in the commit message": "{n} в сообщении коммита",
  "Files with findings": "Файлы с замечаниями",
@@ -695,6 +702,12 @@
   "few": "{n} мелочи",
   "many": "{n} мелочей",
   "other": "{n} мелочи"
+ },
+ "{n} notes": {
+  "one": "{n} примечание",
+  "few": "{n} примечания",
+  "many": "{n} примечаний",
+  "other": "{n} примечания"
  },
  "{n} other": {
   "one": "{n} прочее",

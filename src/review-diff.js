@@ -9,7 +9,7 @@ const { t } = require('./l10n');
 const SCHEME = 'lustre-review-diff';
 const COMMIT_MSG = '/COMMIT_MSG';
 const SHA = /^[a-f0-9]{40,64}$/;
-const CATEGORY = /^\s*(?:\*\*)?\((defect|minor|suggestion|typo|style|nit)\)/i;
+const CATEGORY = /^\s*(?:\*\*)?\((defect|minor|suggestion|typo|style|nit|note)\)/i;
 const commitMessageFile = file => ['/COMMIT_MSG', 'COMMIT_MSG', 'COMMIT_MESSAGE'].includes(file) ? COMMIT_MSG : file;
 
 function show(repo, spec) {
@@ -174,7 +174,7 @@ class ReviewDiff {
       const thread = this.controller.createCommentThread(this.uri(key, side, file), new vscode.Range(line - 1, 0, line - 1, 0), [{
         body: new vscode.MarkdownString(prefix ? `${prefix}\n\n${comment.message}` : comment.message), mode: vscode.CommentMode.Preview, author: { name: author } }]);
       const category = String(comment.message).match(CATEGORY)?.[1]?.toLowerCase();
-      if (category) thread.label = { defect: t('Defect'), minor: t('Minor'), suggestion: t('Suggestion'), typo: t('Typo'), style: t('Style'), nit: t('Nit') }[category];
+      if (category) thread.label = { defect: t('Defect'), minor: t('Minor'), suggestion: t('Suggestion'), typo: t('Typo'), style: t('Style'), nit: t('Nit'), note: t('Note') }[category];
       if (comment.unresolved === false) thread.state = vscode.CommentThreadState.Resolved;
       thread.canReply = false;
       thread.contextValue = 'lustreReviewFinding';

@@ -165,6 +165,7 @@
  "Typo": "誤字",
  "Style": "スタイル",
  "Nit": "細かい指摘",
+ "Note": "注記",
  "Patchset comment": "パッチセットへのコメント",
  "unresolved": "未解決",
  "This file is not part of the reviewed commit.": "このファイルはレビューしたコミットに含まれていません。",
@@ -476,6 +477,12 @@
  "the commit message": "コミットメッセージ",
  "PS {ps} changes {files}, where this review found issues. Review PS {ps} before publishing.": "PS {ps} は {files} を変更しています。このレビューが問題を見つけた箇所です。公開前に PS {ps} をレビューしてください。",
  "Found": "検出",
+ "Source Issue": "発生元",
+ "Upstream": "Upstream",
+ "Backport": "Backport",
+ "The original change has the same problems. Fix them there first.": "元の変更にも同じ問題があります。先にそちらを修正してください。",
+ "The original change has some of these problems too. Fix those there first.": "一部の問題は元の変更にもあります。それらは先にそちらを修正してください。",
+ "Only this backport has these problems.": "これらの問題はこのバックポートだけにあります。",
  "{n} in commit msg": "コミットメッセージに {n} 件",
  "{n} in the commit message": "コミットメッセージに {n} 件",
  "Files with findings": "指摘のあるファイル",
@@ -635,6 +642,9 @@
  },
  "{n} nits": {
   "other": "細かい指摘 {n} 件"
+ },
+ "{n} notes": {
+  "other": "注記 {n} 件"
  },
  "{n} other": {
   "other": "その他 {n} 件"

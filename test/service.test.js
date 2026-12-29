@@ -75,7 +75,7 @@ async function setup(t, scenario = 'findings') {
   return { repo, first, second, service };
 }
 
-test('upstream notes stay in the report and only actionable findings count, including in saved runs', async t => {
+test('upstream notes count in the report, and agents get them apart from what they should fix, including in saved runs', async t => {
   const root = await temporary(t), id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', sha = 'b'.repeat(40);
   const directory = path.join(root, id, 'artifacts');
   await fs.mkdir(directory, { recursive: true });
@@ -86,7 +86,7 @@ test('upstream notes stay in the report and only actionable findings count, incl
   const results = await collectResults(directory, [sha]);
   assert.deepEqual(results[0].comments.map(c => c.unresolved), [false, true, true]);
   const run = { id, commits: [sha], results, status: 'completed' };
-  assert.equal(summarize(run).findings.defect, 1);
+  assert.deepEqual([summarize(run).findings.defect, summarize(run).findings.minor], [2, 1]);
   const details = await reviewDetails({ reportFiles: async () => [] }, run, reports(run)[0]);
   assert.equal(details.findings_count, 2);
   assert.deepEqual(details.findings.map(c => c.message), comments.slice(1).map(c => c.message));

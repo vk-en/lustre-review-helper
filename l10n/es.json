@@ -166,6 +166,7 @@
  "Typo": "Errata",
  "Style": "Estilo",
  "Nit": "Detalle",
+ "Note": "Nota",
  "Patchset comment": "Comentario del patchset",
  "unresolved": "sin resolver",
  "This file is not part of the reviewed commit.": "Este archivo no forma parte del commit revisado.",
@@ -477,6 +478,12 @@
  "the commit message": "el mensaje del commit",
  "PS {ps} changes {files}, where this review found issues. Review PS {ps} before publishing.": "El PS {ps} cambia {files}, donde esta revisión encontró problemas. Revise el PS {ps} antes de publicar.",
  "Found": "Encontrado",
+ "Source Issue": "Origen",
+ "Upstream": "Upstream",
+ "Backport": "Backport",
+ "The original change has the same problems. Fix them there first.": "El cambio original tiene los mismos problemas. Corríjalos allí primero.",
+ "The original change has some of these problems too. Fix those there first.": "El cambio original también tiene algunos de estos problemas. Corrija esos allí primero.",
+ "Only this backport has these problems.": "Solo este backport tiene estos problemas.",
  "{n} in commit msg": "{n} en el msj. del commit",
  "{n} in the commit message": "{n} en el mensaje del commit",
  "Files with findings": "Archivos con hallazgos",
@@ -655,6 +662,10 @@
  "{n} nits": {
   "one": "{n} detalle",
   "other": "{n} detalles"
+ },
+ "{n} notes": {
+  "one": "{n} nota",
+  "other": "{n} notas"
  },
  "{n} other": {
   "one": "{n} otro",

@@ -166,6 +166,7 @@
  "Typo": "Tippfehler",
  "Style": "Stil",
  "Nit": "Kleinigkeit",
+ "Note": "Hinweis",
  "Patchset comment": "Patchset-Kommentar",
  "unresolved": "ungelöst",
  "This file is not part of the reviewed commit.": "Diese Datei gehört nicht zum geprüften Commit.",
@@ -477,6 +478,12 @@
  "the commit message": "die Commit-Nachricht",
  "PS {ps} changes {files}, where this review found issues. Review PS {ps} before publishing.": "PS {ps} ändert {files}, wo dieses Review Probleme gefunden hat. Reviewen Sie PS {ps} vor der Veröffentlichung.",
  "Found": "Gefunden",
+ "Source Issue": "Ursprung",
+ "Upstream": "Upstream",
+ "Backport": "Backport",
+ "The original change has the same problems. Fix them there first.": "Die ursprüngliche Änderung hat dieselben Probleme. Beheben Sie sie zuerst dort.",
+ "The original change has some of these problems too. Fix those there first.": "Einige dieser Probleme hat auch die ursprüngliche Änderung. Beheben Sie diese zuerst dort.",
+ "Only this backport has these problems.": "Nur dieser Backport hat diese Probleme.",
  "{n} in commit msg": "{n} in Commit-Nachr.",
  "{n} in the commit message": "{n} in der Commit-Nachricht",
  "Files with findings": "Dateien mit Befunden",
@@ -655,6 +662,10 @@
  "{n} nits": {
   "one": "{n} Kleinigkeit",
   "other": "{n} Kleinigkeiten"
+ },
+ "{n} notes": {
+  "one": "{n} Hinweis",
+  "other": "{n} Hinweise"
  },
  "{n} other": {
   "one": "{n} sonstiger",

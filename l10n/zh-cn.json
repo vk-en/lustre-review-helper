@@ -165,6 +165,7 @@
  "Typo": "拼写错误",
  "Style": "风格",
  "Nit": "细节",
+ "Note": "备注",
  "Patchset comment": "补丁集评论",
  "unresolved": "未解决",
  "This file is not part of the reviewed commit.": "此文件不属于所审查的提交。",
@@ -476,6 +477,12 @@
  "the commit message": "提交说明",
  "PS {ps} changes {files}, where this review found issues. Review PS {ps} before publishing.": "PS {ps} 修改了 {files}，此审查在这些位置发现了问题。发布前请审查 PS {ps}。",
  "Found": "发现",
+ "Source Issue": "问题来源",
+ "Upstream": "Upstream",
+ "Backport": "Backport",
+ "The original change has the same problems. Fix them there first.": "原始变更也有同样的问题。请先在那里修复。",
+ "The original change has some of these problems too. Fix those there first.": "其中一些问题原始变更也有。请先在那里修复这些问题。",
+ "Only this backport has these problems.": "只有此 backport 存在这些问题。",
  "{n} in commit msg": "提交说明中 {n} 个",
  "{n} in the commit message": "提交说明中有 {n} 个",
  "Files with findings": "有问题的文件",
@@ -635,6 +642,9 @@
  },
  "{n} nits": {
   "other": "{n} 个细节"
+ },
+ "{n} notes": {
+  "other": "{n} 个备注"
  },
  "{n} other": {
   "other": "{n} 个其他"

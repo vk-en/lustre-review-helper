@@ -737,7 +737,7 @@ const shortAge = seconds => seconds < 60 ? t('{n}s', { n: Math.floor(seconds) })
 // with its own state, time and findings replaces the list of selected ones.
 let displayedBatch, batchId;
 const expandedReviews = new Set();
-const FINDING_ORDER = ['defect', 'minor', 'suggestion', 'typo', 'style', 'nit', 'other'];
+const FINDING_ORDER = ['defect', 'minor', 'suggestion', 'typo', 'style', 'nit', 'note', 'other'];
 function batchItems(run) {
   const active = activeStatus(run.status);
   return (run.commits || []).map(key => {
@@ -764,7 +764,8 @@ const BATCH_STATE = { queued: t('Queued'), running: t('Reviewing'), clean: t('No
 // A count of findings of one kind: 1 defect, 3 nits.
 const FINDING_TEXT = {
   defect: n => tn(n, '{n} defect', '{n} defects'), minor: n => tn(n, '{n} minor', '{n} minor'), suggestion: n => tn(n, '{n} suggestion', '{n} suggestions'),
-  typo: n => tn(n, '{n} typo', '{n} typos'), style: n => tn(n, '{n} style', '{n} style'), nit: n => tn(n, '{n} nit', '{n} nits'), other: n => tn(n, '{n} other', '{n} other'),
+  typo: n => tn(n, '{n} typo', '{n} typos'), style: n => tn(n, '{n} style', '{n} style'), nit: n => tn(n, '{n} nit', '{n} nits'),
+  note: n => tn(n, '{n} note', '{n} notes'), other: n => tn(n, '{n} other', '{n} other'),
 };
 const findingText = (kind, count) => (FINDING_TEXT[kind] || FINDING_TEXT.other)(count);
 
@@ -1553,16 +1554,26 @@ function renderDashboard() {
 // review found and where, and what the run cost.
 const FINDING_KINDS = FINDING_ORDER.map(key => [key]);
 const commitFile = file => ['/COMMIT_MSG', 'COMMIT_MSG', 'COMMIT_MESSAGE'].includes(file) ? '/COMMIT_MSG' : file;
-const findingKind = message => String(message || '').match(/^\s*(?:\*\*)?\((defect|minor|suggestion|typo|style|nit)\)/i)?.[1]?.toLowerCase() || 'other';
+const findingKind = message => String(message || '').match(/^\s*(?:\*\*)?\((defect|minor|suggestion|typo|style|nit|note)\)/i)?.[1]?.toLowerCase() || 'other';
 function findingFiles(run) {
   const files = new Map();
   for (const comment of run.results?.[0]?.comments || []) {
-    if (comment.unresolved === false) continue;
     const file = commitFile(comment.file);
     if (!files.has(file)) files.set(file, []);
     files.get(file).push(findingKind(comment.message));
   }
+  for (const kinds of files.values()) kinds.sort((a, b) => FINDING_ORDER.indexOf(a) - FINDING_ORDER.indexOf(b));
   return [...files].sort(([a], [b]) => (a === '/COMMIT_MSG') - (b === '/COMMIT_MSG'));
+}
+// The review of a backport says whose problems it found: the original change's,
+// the backport's own, or both. Any other review has no such row.
+function sourceChip(source) {
+  switch (source) {
+    case 'upstream': return chip(t('Upstream'), 'blue', undefined, t('The original change has the same problems. Fix them there first.'));
+    case 'both': return chip(`${t('Upstream')} / ${t('Backport')}`, 'blue', undefined, t('The original change has some of these problems too. Fix those there first.'));
+    case 'backport': return chip(t('Backport'), 'blue', undefined, t('Only this backport has these problems.'));
+    default: return undefined;
+  }
 }
 function linkChip(link) {
   switch (link?.state) {
@@ -1693,15 +1704,14 @@ function renderHistoryStats(run, id = 'historyStats') {
     top.append(note);
   }
   const rows = element('div', undefined, 'rc-rows');
-  const row = label => { const node = element('div', undefined, 'rc-row'); node.append(element('span', label, 'rc-label')); return node; };
+  const row = label => { const value = element('div', undefined, 'rc-value'); rows.append(element('span', label, 'rc-label'), value); return value; };
   if (live.build) {
     const gerrit = row('Gerrit');
     gerrit.append(ciStep('build', live.build));
     if (live.build === 'passed') gerrit.append(ciStep('tests', live.tests, live.tests === 'failed' && live.failedTests?.length ? ` · ${live.failedTests[0]}` : ''));
     gerrit.append(voteSlots({ votes: live.votes || [], voteThreshold: live.voteThreshold }, 'plus'));
-    rows.append(gerrit);
   } else if (live.loading && (patch || live.link?.number)) {
-    const gerrit = row('Gerrit'); gerrit.append(element('span', t('Checking Gerrit…'), 'qtext')); rows.append(gerrit);
+    const gerrit = row('Gerrit'); gerrit.append(element('span', t('Checking Gerrit…'), 'qtext'));
   }
   const counts = summary.findings;
   if (counts) {
@@ -1717,9 +1727,10 @@ function renderHistoryStats(run, id = 'historyStats') {
       words.append(chip(t('{n} in commit msg', { n: counts.commitMessage }), 'muted', 'msg'));
       const message = element('span'); message.title = t('{n} in the commit message', { n: counts.commitMessage }); message.append(qicon('msg'), document.createTextNode(String(counts.commitMessage))); dots.append(message);
     }
-    if (!kinds.length) words.append(chip(t('No findings'), 'ok', 'check'));
-    found.append(words, dots);
-    rows.append(found);
+    // Also on a narrow card, which hides the words.
+    if (kinds.length) found.append(words, dots); else found.append(chip(t('No findings'), 'ok', 'check'));
+    const origin = sourceChip(summary.source);
+    if (origin) row(t('Source Issue')).append(origin);
   }
   if (rows.childNodes.length) top.append(rows);
   panel.append(top);

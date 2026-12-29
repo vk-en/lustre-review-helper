@@ -1005,6 +1005,13 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   const remoteRun=JSON.parse(await fs.readFile(remoteFile,'utf8'));
   remoteRun.results[0].comments=[{file:'file.c',line:1,message:'(defect) Check this.'}];
   await fs.writeFile(remoteFile,JSON.stringify(remoteRun));
+  // And a local one a defect of the original change, which lreview does not count.
+  const backportRow=messages.at(-1).history.find(row=>row.result==='clean');
+  const backportFile=path.join(repo.directory,'storage','runs',backportRow.runId,'run.json');
+  const backportRun=JSON.parse(await fs.readFile(backportFile,'utf8'));
+  Object.assign(backportRun.results.find(result=>result.sha===backportRow.local.sha),{status:'findings',
+    comments:[{file:'file.c',line:1,message:'(defect) UPSTREAM: Inherited.',unresolved:false}]});
+  await fs.writeFile(backportFile,JSON.stringify(backportRun));
   // Another window, possibly another clone of the project, published the same patchset later.
   const shared=JSON.parse(await fs.readFile(registryFile,'utf8'));
   shared.publications.push({project:'fs/lustre-release',change:64086,patchset:2,run:'99999999-9999-9999-9999-999999999999',
@@ -1022,6 +1029,8 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.equal(messages.at(-1).gerritRun,undefined);
   await receive({type:'reports'});
   assert.match(errors.pop(),/Choose a report/);
+  const inherited=messages.at(-1).history.find(row=>row.id===backportRow.id);
+  assert.deepEqual([inherited.result,{...inherited.kinds}],['findings',{defect:1}],'an inherited defect is not shown as no findings');
   await receive({type:'gerritHistory',id:remoteId});
   await until(()=>messages.at(-1).gerritRun?.publication.status==='posted');
   assert.equal(messages.at(-1).gerritRun.gerritPatch.owner,'Gerrit Author','the owner survives reload');

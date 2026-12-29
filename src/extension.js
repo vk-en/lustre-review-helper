@@ -466,7 +466,7 @@ async function activate(context) {
   }
   // One review in the Reports & History list: what its row, its filters and
   // its hover card show, without the review's findings and log.
-  const FINDING_KEYS = ['defect', 'minor', 'suggestion', 'typo', 'style', 'nit', 'other'];
+  const FINDING_KEYS = ['defect', 'minor', 'suggestion', 'typo', 'style', 'nit', 'note', 'other'];
   const knownNumber = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
   const historyRow = report => {
     const result = report.results?.[0], counts = findingCounts(report.results || [], 1) || {}, patch = report.gerritPatch;
@@ -907,7 +907,7 @@ async function activate(context) {
     if (live.kind === 'gerrit') {
       // Outdated as General information shows it: a newer patchset touches a file with findings.
       const message = file => ['/COMMIT_MSG', 'COMMIT_MSG', 'COMMIT_MESSAGE'].includes(file) ? '/COMMIT_MSG' : file;
-      const patch = report.gerritPatch, files = new Set((result.comments || []).filter(comment => comment.unresolved !== false).map(comment => message(comment.file)));
+      const patch = report.gerritPatch, files = new Set((result.comments || []).map(comment => message(comment.file)));
       const changed = live.changed || [], touched = changed.filter(file => files.has(message(file)));
       const newer = live.current > live.reviewed, others = otherAiReviews(patch);
       return { change: live.number, url: changeUrl(patch.project, live.number), reviewed_patchset: live.reviewed,

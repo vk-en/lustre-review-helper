@@ -4,14 +4,29 @@ const assert = require('node:assert/strict');
 const { findings, summarize, title, reports } = require('../src/history');
 
 test('finding counts use explicit markers and keep commit-message locations as an overlapping count', () => {
-  const comments = ['(defect) A', '(minor) B', '(suggestion) C', '(typo) D', '**(style)** E', '(nit) F', 'There may be a defect'].map(message => ({message,file:'file.c'}));
+  const comments = ['(defect) A', '(minor) B', '(suggestion) C', '(typo) D', '**(style)** E', '(nit) F', '(note) G', 'There may be a defect'].map(message => ({message,file:'file.c'}));
   comments.push({file:'/COMMIT_MSG',message:'(style) Missing tag'}, {file:'/COMMIT_MSG',message:'The subject does not match the change'});
   assert.deepEqual(findings([{status:'findings',comments}], 1), {
-    total:9,defect:1,minor:1,suggestion:1,typo:1,style:2,nit:1,other:2,commitMessage:2,partial:false,
+    total:10,defect:1,minor:1,suggestion:1,typo:1,style:2,nit:1,note:1,other:2,commitMessage:2,partial:false,
   });
   assert.equal(findings([{status:'failed',comments:[]}], 1), null);
   assert.equal(findings([{status:'clean',comments:[]}], 2).partial, true);
   assert.equal(findings([{status:'clean',comments:[]}], 1).total, 0);
+});
+
+test('the review of a backport counts what the original change has too, and says whose problems it found', () => {
+  const run = (...comments) => summarize({ commits: ['aaa'], results: [{ sha: 'aaa', status: 'findings',
+    comments: comments.map(message => ({ file: 'code.c', message, unresolved: !/UPSTREAM:/.test(message) })) }] });
+  const inherited = run('(defect) UPSTREAM: Leak on master.', '**(note)** UPSTREAM: Does not apply.', '(typo) **UPSTREAM**: retruned');
+  assert.equal(inherited.source, 'upstream');
+  assert.deepEqual([inherited.findings.total, inherited.findings.defect, inherited.findings.note, inherited.findings.typo], [3, 1, 1, 1],
+    'a review with inherited problems only is not one without findings');
+  assert.equal(run('(defect) UPSTREAM-BLOCKER: Crash.').source, 'upstream');
+  assert.equal(run('(minor) UPSTREAM: Old.', '(minor) BACKPORT: Missed a hunk.').source, 'both');
+  assert.equal(run('(minor) UPSTREAM: Old.', '(minor) The Change-Id differs.').source, 'both', 'without a class it is about the backport');
+  assert.equal(run('(minor) BACKPORT: Missed a hunk.').source, 'backport');
+  assert.equal(run('(minor) Upstream has another name for this.', 'UPSTREAM: no category').source, undefined, 'not a backport');
+  assert.equal(run().source, undefined);
 });
 
 test('history keeps batch and per-commit costs, elapsed time, partial usage, unknowns and saved subjects', () => {

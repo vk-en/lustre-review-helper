@@ -30,15 +30,27 @@ function reports(run) {
   });
 }
 
+// lreview names a class in each comment on a backport: the original change has
+// the problem too (UPSTREAM, UPSTREAM-BLOCKER), or only the backport (BACKPORT).
+// The review of any other change names none: undefined.
+const CLASS = /^\s*(?:\*\*)?\([\w-]+\)(?:\*\*)?\s+(?:\*\*)?(UPSTREAM|BACKPORT)\b/;
+function source(results) {
+  const classes = results.flatMap(r => r.comments || []).map(comment => CLASS.exec(comment.message)?.[1]);
+  if (!classes.some(Boolean)) return undefined;
+  const upstream = classes.filter(name => name === 'UPSTREAM').length;
+  return upstream === classes.length ? 'upstream' : upstream ? 'both' : 'backport';
+}
+
+// Every comment counts, also one that asks for no action here (unresolved:
+// false), such as a defect of the original change in the review of its backport.
 function findings(results, expected) {
   const complete = results.filter(r => ['clean', 'findings'].includes(r.status));
   if (!complete.length) return null;
-  const counts = { total: 0, defect: 0, minor: 0, suggestion: 0, typo: 0, style: 0, nit: 0, other: 0, commitMessage: 0,
+  const counts = { total: 0, defect: 0, minor: 0, suggestion: 0, typo: 0, style: 0, nit: 0, note: 0, other: 0, commitMessage: 0,
     partial: complete.length < expected };
   for (const result of complete) for (const comment of result.comments || []) {
-    if (comment.unresolved === false) continue;
     // Use the protocol's explicit leading category, never infer severity from prose.
-    const category = String(comment.message || '').match(/^\s*(?:\*\*)?\((defect|minor|suggestion|typo|style|nit)\)/i)?.[1]?.toLowerCase() || 'other';
+    const category = String(comment.message || '').match(/^\s*(?:\*\*)?\((defect|minor|suggestion|typo|style|nit|note)\)/i)?.[1]?.toLowerCase() || 'other';
     counts.total++; counts[category]++;
     if (['/COMMIT_MSG', 'COMMIT_MSG', 'COMMIT_MESSAGE'].includes(comment.file)) counts.commitMessage++;
   }
@@ -58,7 +70,7 @@ function summarize(run) {
     costPartial: usage.costPartial ?? reportedCosts.length < total,
     credits: known(usage.credits) ? usage.credits : null,
     costLabel: estimated ? 'API estimate' : run.agent === 'claude' ? 'Est. cost' : 'Cost',
-    findings: findings(results, total),
+    findings: findings(results, total), source: source(results),
     commits: subjects(run).map(commit => {
       const result = results.find(r => resultKey(r) === commit.sha);
       const measured = usage.byCommit?.[commit.sha];

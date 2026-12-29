@@ -567,23 +567,24 @@ button.rc-link:hover { background: color-mix(in srgb, currentColor 16%, transpar
 .rc-strip .qowner { font-size: .9em; }
 .rc-note { display: flex; gap: 7px; padding: 7px 9px; border-radius: 6px; font-size: .9em; line-height: 1.45; color: var(--q-orange); background: color-mix(in srgb, var(--q-orange) 10%, transparent); overflow-wrap: anywhere; }
 .rc-note svg { width: 13px; height: 13px; flex-shrink: 0; margin-top: 2px; }
-.rc-rows { display: grid; gap: 6px; }
-.rc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; }
-.rc-label { min-width: 54px; font-size: 10.5px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
+/* The labels share one column, as wide as the longest of them. */
+.rc-rows { display: grid; grid-template-columns: minmax(54px, max-content) minmax(0, 1fr); align-items: start; gap: 6px 8px; }
+.rc-value { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; min-height: 16px; }
+.rc-label { line-height: 16px; font-size: 10.5px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
 .rc-words { display: contents; }
 .rc-dots { display: none; flex-wrap: wrap; align-items: center; gap: 4px 9px; font-size: .9em; font-variant-numeric: tabular-nums; }
 .rc-dots > span { display: inline-flex; align-items: center; gap: 4px; }
 .rc-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--f); }
 .rc-dots svg { width: 12px; height: 12px; }
 .kind-defect { --f: var(--q-bad); }
-.kind-minor { --f: var(--q-orange); }
+.kind-minor { --f: var(--q-warn); }
 .kind-suggestion { --f: var(--q-link); }
-.kind-typo { --f: var(--q-others); }
-.kind-style { --f: var(--vscode-charts-yellow, #cca700); }
-.kind-nit, .kind-other { --f: var(--vscode-descriptionForeground); }
+.kind-typo, .kind-style, .kind-nit { --f: var(--q-ai); }
+.kind-note { --f: var(--q-others); }
+.kind-other { --f: var(--vscode-descriptionForeground); }
 .qchip.find { color: var(--f); background: color-mix(in srgb, var(--f) 16%, transparent); }
 .rc-caption { font-size: 10.5px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
-.rc-files { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.rc-files { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 0; list-style: none; }
 button.rc-file { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; padding: 3px 4px; border-radius: 4px; background: transparent; color: var(--vscode-foreground); text-align: left; }
 button.rc-file:not(:disabled):hover { background: var(--vscode-list-hoverBackground); }
 button.rc-file svg { width: 13px; height: 13px; flex-shrink: 0; color: var(--vscode-descriptionForeground); }
@@ -606,7 +607,7 @@ button.rc-file svg { width: 13px; height: 13px; flex-shrink: 0; color: var(--vsc
 @container (max-width: 290px) {
   .rc-words { display: none; }
   .rc-dots { display: flex; }
-  .rc-label { min-width: 0; }
+  .rc-rows { grid-template-columns: max-content minmax(0, 1fr); }
   .rc-changed { display: none; }
 }
 /* The same commit as on Gerrit, which Gerrit cannot merge: one link of the

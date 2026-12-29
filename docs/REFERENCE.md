@@ -315,7 +315,7 @@ host. The existing lreview backend depends on POSIX process groups and
   become a progress list, one line each: a spinning ring and its own time,
   counting up in blue, while it is reviewed; an empty ring and *queued*
   while it waits; once done, a dot and its findings by type (a red dot with
-  the count of defects, an orange one for minor, and so on, as in the report
+  the count of defects, a yellow one for minor, and so on, as in the report
   card), a green check for no findings or a red cross for a failed review,
   and its own time. The tooltip adds the cost. Click a finished line to open
   its report in Reports & History, or a failed one to open the log. The
@@ -454,7 +454,10 @@ host. The existing lreview backend depends on POSIX process groups and
   only that patch's report. Batch totals are never copied to individual patches;
   missing per-patch measurements in older runs remain unavailable.
   Counts use the protocol's explicit `(defect)`, `(minor)`, `(suggestion)`,
-  `(typo)`, `(style)` and `(nit)` labels; unlabeled comments appear as Other.
+  `(typo)`, `(style)`, `(nit)` and `(note)` labels; unlabeled comments appear as
+  Other. Every comment counts. That includes those lreview marks as needing no
+  action in this change and leaves out of its own total, such as a defect that a
+  backport inherits from the original change.
   Commit-message comments are also counted by their `/COMMIT_MSG` location,
   so that count overlaps the categories. Failed/incomplete batches do not
   appear clean; available counts are marked partial.
@@ -569,9 +572,14 @@ host. The existing lreview backend depends on POSIX process groups and
   icon in Local commits) and `since` for a re-review. The link icon in the
   corner opens the change; a Merge conflict chip marks a change Gerrit cannot
   merge, with gerrit-cli 0.2.45 or newer. The **Gerrit** row shows build, tests and
-  Code-Review vote slots; **Found** the findings by kind (defect, minor,
-  suggestion, typo, style, nit) and how many are in the commit message, as
-  coloured dots with counts when the card is narrow. A review is outdated only
+  Code-Review vote slots; **Found** the findings by kind (defect red, minor
+  yellow, suggestion blue, typo, style and nit purple, note light blue) and how
+  many are in the commit message, as coloured dots with counts when the card is
+  narrow. Only a review without any comment says *No findings*. For a backport,
+  **Source Issue** says whose problems these are, by the class lreview gives each
+  comment: *Upstream* (`UPSTREAM`, `UPSTREAM-BLOCKER`: the original change has
+  them too, fix them there first), *Backport* (only the backport has them) or
+  *Upstream / Backport*. Reviews of other changes have no such row. A review is outdated only
   when a newer patchset changes a file it found issues in: an orange note and
   edge say so and the file is marked. **Files with findings** lists those files;
   click one to open its diff with the review comments. A last line shows
