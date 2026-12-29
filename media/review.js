@@ -348,6 +348,10 @@ function renderReviewSettings() {
   const fixed = state.lreview?.lensPlan === false;
   settingBlocked('lensPlan', fixed ? t('This lreview always runs five lens reviewers. Update it to choose.') : '');
   $('lensPlan').value = fixed ? 'all' : state.lensPlan || 'auto';
+  // Describes the chosen option.
+  $('lensPlanHint').textContent = { one: t('A single reviewer covers all five lenses. Fewest tokens; suits small changes.'),
+    all: t('Concurrency, lifecycle, data, semantics and build each get a reviewer, whatever the change. Most tokens.') }[$('lensPlan').value] ||
+    t('One reviewer for a small change, up to five for a large one. Usually fewer tokens than five.');
   const claude = state.claudeStatus || state.connections?.find(entry => entry.agent === 'claude')?.status;
   settingBlocked('conflictReport', claude === 'connected' ? '' : !claude || claude === 'checking' ? t('Checking the agent connection…') :
     t('Claude Code is not connected. Sign in to it under Accounts.'));

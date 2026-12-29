@@ -96,6 +96,9 @@ function pageHtml(webview, vscode, extensionUri, l10n, language) {
       <label for="model">Model</label><button id="model" class="secondary">Choose model…</button>
       <div class="row"><label class="field">Reasoning<select id="effort"><option value="">Default</option></select></label>
       <label class="field">Review depth<select id="mode"><option value="full">Full</option><option value="light">Light</option></select></label></div>
+      <label for="lensPlan">Lens reviewers</label>
+      <span id="lensPlanWrap" class="button-tip setting-tip wide"><select id="lensPlan" aria-describedby="lensPlanHint lensPlanTip"><option value="auto">Auto: 1 to 5</option><option value="one">One, with every lens</option><option value="all">Five, one per lens</option></select><span id="lensPlanTip" role="tooltip" hidden></span></span>
+      <p id="lensPlanHint" class="hint">One reviewer for a small change, up to five for a large one. Usually fewer tokens than five.</p>
       </div>
       </div>
       <div class="settings-page" data-page="utilities" hidden>
@@ -144,12 +147,6 @@ function pageHtml(webview, vscode, extensionUri, l10n, language) {
         <div class="row"><input id="commitLimit" type="number" min="1" max="200" step="1" value="30" required aria-describedby="commitLimitHint"><button type="submit" class="secondary apply">Apply</button></div>
         <p id="commitLimitHint" class="hint">Default: 30 · From 1 to 200. Updates the Commits list.</p>
       </form>
-      <section aria-label="Lens reviewers">
-        <hr class="settings-divider">
-        <label for="lensPlan">Lens reviewers</label>
-        <span id="lensPlanWrap" class="button-tip setting-tip wide"><select id="lensPlan" aria-describedby="lensPlanHint lensPlanTip"><option value="auto">Auto: 1 to 5</option><option value="one">One, with every lens</option><option value="all">Five, one per lens</option></select><span id="lensPlanTip" role="tooltip" hidden></span></span>
-        <p id="lensPlanHint" class="hint">How many reviewers share the lenses of a Full review. Fewer use fewer tokens. Auto goes by the change.</p>
-      </section>
       <section aria-label="Conflicts report">
         <hr class="settings-divider">
         <span id="conflictReportWrap" class="button-tip setting-tip"><label class="signature-details"><input id="conflictReport" type="checkbox" aria-describedby="conflictReportHint conflictReportTip"><span>Write a conflicts report</span></label><span id="conflictReportTip" role="tooltip" hidden></span></span>

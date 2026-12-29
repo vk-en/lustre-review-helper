@@ -226,7 +226,7 @@ no personal limit it shows only what you have spent.
 **Use specialist lenses** is on by default for Full reviews. Clear it to
 reduce token usage. The workspace remembers the choice across agents.
 Light reviews always run without lenses. **Lens reviewers** in AI Settings →
-Other sets how many reviewers share them: one, five, or as many as the change
+Agent sets how many reviewers share them: one, five, or as many as the change
 needs.
 
 Expand a commit to see the main reviewer and each lens reviewer, their
@@ -383,10 +383,10 @@ Six folder tabs, each with a tooltip:
 | Tab | What is there |
 | --- | --- |
 | **Accounts** | Sign in to Codex, Claude Code and Augment, with each CLI's version; more Claude Code accounts (Beta), say a work and a personal one |
-| **Agent** | Agent, Claude Code account, model, reasoning and review depth (Full or Light) |
+| **Agent** | Agent, Claude Code account, model, reasoning, review depth (Full or Light) and lens reviewers |
 | **Utilities** | git, lreview, gerrit-cli and gerrit-dashboard: installed or not, versions, bot name, Gerrit connection |
 | **MCP** | Connect your agents for self-review, with examples |
-| **Other** | Commits to display, lens reviewers, conflicts report, reset statistics, clear history |
+| **Other** | Commits to display, conflicts report, reset statistics, clear history |
 | **🌐** | The language of the panel |
 
 A yellow dot marks a tab that needs attention, and a review that cannot start

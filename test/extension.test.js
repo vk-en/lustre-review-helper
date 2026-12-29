@@ -1175,7 +1175,7 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.equal(messages.at(-1).statsRun, undefined, 'leaving Review clears the batch');
   await until(() => latest.getReview(partial.id).commits.length === 1);
   assert.deepEqual(errors, []);
-  // AI Settings → Other: how many reviewers share the lenses.
+  // AI Settings → Agent: how many reviewers share the lenses.
   await until(()=>messages.at(-1).busy===false);
   const plans = async () => (await fs.readFile(path.join(repo.directory,'lens-plans'),'utf8')).trimEnd().split('\n');
   assert.equal(messages.at(-1).lensPlan,'auto');

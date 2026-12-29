@@ -74,9 +74,9 @@ host. The existing lreview backend depends on POSIX process groups and
   in one line even when collapsed. Hover truncated text to read it in full.
   Its contents sit in six folder tabs drawn like Reports & History, each with
   a tooltip: **Accounts** (agent sign-in), **Agent** (agent, Claude Code account,
-  model, reasoning and depth), **Utilities** (git, lreview, gerrit-cli with the bot name and
+  model, reasoning, depth and lens reviewers), **Utilities** (git, lreview, gerrit-cli with the bot name and
   Gerrit connection, gerrit-dashboard), **MCP** (self-review connections),
-  **Other** (commits to display, lens reviewers, conflicts report, Reset
+  **Other** (commits to display, conflicts report, Reset
   statistics, Clear history) and, as a translate icon only, **Language**. Refresh connections sits at the
   bottom of the Accounts tab; its tooltip opens upward so the pane edge never
   cuts it. Under the MCP tab an **Examples** block lists plain-language requests for a
@@ -290,11 +290,12 @@ host. The existing lreview backend depends on POSIX process groups and
   **Use specialist lenses** is on by default for Full reviews with Codex,
   Claude Code and Augment. The workspace remembers your choice. Clear the
   checkbox to save tokens. Light reviews always run without lenses.
-  **Lens reviewers**, under AI Settings → Other, sets how many reviewers share
+  **Lens reviewers**, under AI Settings → Agent, sets how many reviewers share
   the five lenses; it is lreview's `--lens-plan`. **Auto**, the default, lets
   the main reviewer choose one to five by the change; with Augment it is one up
   to 100 changed lines and five above. **One** gives a single reviewer every
-  lens, **Five** gives each lens its own. The choice replaces `lens-plan` in the
+  lens, **Five** gives each lens its own. The hint under the list
+  describes the chosen option. The choice replaces `lens-plan` in the
   lreview configuration and applies to MCP reviews too. An lreview without that
   option always runs five, so the list is then disabled and says why.
   MCP callers can request lenses with `lenses: true` on `start_review`.

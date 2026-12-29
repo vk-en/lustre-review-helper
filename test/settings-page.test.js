@@ -10,13 +10,14 @@ const page = fs.readFileSync(path.join(__dirname, '..', 'media', 'review.js'), '
 const webview = { cspSource: 'vscode-resource:', asWebviewUri: uri => uri };
 const vscode = { Uri: { joinPath: (_, ...parts) => parts.join('/') } };
 const html = reviewHtml(webview, vscode, '', translator('en', {}));
+const agentTab = html.slice(html.indexOf('data-page="agent"'), html.indexOf('data-page="utilities"'));
 const other = html.slice(html.indexOf('data-page="other"'), html.indexOf('data-page="language"'));
 
-// The page's own functions, run on stand-ins for the controls of the Other tab.
+// The page's own functions, run on stand-ins for the controls of the Agent and Other tabs.
 function settings(state) {
   const controls = new Map();
   const $ = id => {
-    assert.match(other, new RegExp(`id="${id}"`), `${id} is on the Other tab`);
+    assert.match(id.startsWith('lensPlan') ? agentTab : other, new RegExp(`id="${id}"`), `${id} is on its tab`);
     if (!controls.has(id)) {
       const classes = new Set();
       controls.set(id, { classes, classList: { toggle: (name, on) => on ? classes.add(name) : classes.delete(name) } });
@@ -28,7 +29,7 @@ function settings(state) {
   Function('$', 'state', 't', `${page.slice(start, end)}\nrenderReviewSettings();`)($, state, (text, values = {}) =>
     text.replace(/\{(\w+)\}/g, (_, name) => values[name]));
   return id => ({ value: $(id).value, checked: $(id).checked, disabled: $(id).disabled, focusable: $(`${id}Wrap`).tabIndex === 0,
-    dimmed: $(`${id}Wrap`).classes.has('off'), tip: $(`${id}Tip`).hidden ? '' : $(`${id}Tip`).textContent });
+    dimmed: $(`${id}Wrap`).classes.has('off'), tip: $(`${id}Tip`).hidden ? '' : $(`${id}Tip`).textContent, hint: $(`${id}Hint`).textContent });
 }
 const claude = status => [{ agent: 'codex', status: 'connected' }, { agent: 'claude', status }];
 
@@ -38,17 +39,25 @@ test('the number of lens reviewers can be chosen unless this lreview always runs
   assert.deepEqual(plan({ lreview: { status: 'installed' } }), ['auto', false, ''], 'unknown is not missing');
   assert.deepEqual(plan({ lreview: { status: 'installed', lensPlan: false }, lensPlan: 'one' }),
     ['all', true, 'This lreview always runs five lens reviewers. Update it to choose.']);
-  const select = /<select id="lensPlan"[^>]*>(.*?)<\/select>/.exec(other)[1];
+  // The hint describes the chosen option. Until the first state arrives the page shows that of the default.
+  const hint = state => settings(state)('lensPlan').hint, hints = ['auto', 'one', 'all'].map(lensPlan => hint({ lensPlan }));
+  assert.match(hints[0], /^One reviewer for a small change, up to five for a large one\./);
+  assert.match(hints[1], /^A single reviewer covers all five lenses\./);
+  assert.match(hints[2], /each get a reviewer, whatever the change\./);
+  assert.equal(hint({}), hints[0]);
+  assert.equal(hint({ lreview: { lensPlan: false }, lensPlan: 'one' }), hints[2], 'an older lreview runs five whatever was chosen');
+  assert.ok(agentTab.includes(`<p id="lensPlanHint" class="hint">${hints[0]}</p>`));
+  const select = /<select id="lensPlan"[^>]*>(.*?)<\/select>/.exec(agentTab)[1];
   assert.deepEqual([...select.matchAll(/value="(\w+)"/g)].map(match => match[1]), ['auto', 'one', 'all']);
 });
 
 test('the conflicts report can be chosen only while Claude Code is connected, and hovering says why', () => {
   const report = state => settings(state)('conflictReport');
-  const free = { value: undefined, disabled: false, focusable: false, dimmed: false, tip: '' };
+  const free = { value: undefined, disabled: false, focusable: false, dimmed: false, tip: '', hint: undefined };
   assert.deepEqual(report({ connections: claude('connected'), conflictReport: false }), { ...free, checked: false });
   assert.deepEqual(report({ connections: claude('connected'), conflictReport: true }), { ...free, checked: true });
   for (const status of ['disconnected', 'missing', 'unknown']) for (const chosen of [false, true]) {
-    assert.deepEqual(report({ connections: claude(status), conflictReport: chosen }), { value: undefined, checked: false, disabled: true, focusable: true, dimmed: true,
+    assert.deepEqual(report({ connections: claude(status), conflictReport: chosen }), { value: undefined, checked: false, disabled: true, focusable: true, dimmed: true, hint: undefined,
       tip: 'Claude Code is not connected. Sign in to it under Accounts.' }, `${status}, chosen before: ${chosen}`);
   }
   // Still being checked after a start: the choice shows, but cannot be changed yet.
