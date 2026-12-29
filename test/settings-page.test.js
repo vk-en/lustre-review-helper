@@ -70,6 +70,15 @@ test('the conflicts report can be chosen only while Claude Code is connected, an
   assert.match(other, /<p id="conflictReportHint" class="hint">[^<]*Works only with Claude Code for now\.<\/p>/);
 });
 
+test('the signature is set at the end of the Agent tab, connected agent or not', () => {
+  assert.equal(html.split('id="gerritBotSettings"').length, 2, 'in one place only');
+  const models = agentTab.slice(agentTab.indexOf('id="modelSettings"'), agentTab.indexOf('id="gerritBotSettings"'));
+  assert.ok(agentTab.includes('id="gerritBotSettings"') && agentTab.includes('id="gerritSignatureDetails"') && agentTab.includes('id="gerritBotSaved"'));
+  // The choice of a model hides while no agent is connected. The signature is outside of it.
+  const count = pattern => (models.match(pattern) || []).length;
+  assert.equal(count(/<div\b/g) + 1, count(/<\/div>/g), 'the block of the model is closed before the signature');
+});
+
 // The Claude Code account field of the Agent tab, on stand-ins for its controls.
 function accountField(state) {
   const controls = {};

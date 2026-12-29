@@ -386,8 +386,8 @@ Six folder tabs, each with a tooltip:
 | Tab | What is there |
 | --- | --- |
 | **Accounts** | Sign in to Codex, Claude Code and Augment, with each CLI's version; more Claude Code accounts (Beta), say a work and a personal one |
-| **Agent** | Agent, Claude Code account, model, reasoning, review depth (Full or Light) and lens reviewers |
-| **Utilities** | git, lreview, gerrit-cli and gerrit-dashboard: installed or not, versions, bot name, Gerrit connection |
+| **Agent** | Agent, Claude Code account, model, reasoning, review depth (Full or Light), lens reviewers, and the bot name that signs reviews |
+| **Utilities** | git, lreview, gerrit-cli and gerrit-dashboard: installed or not, versions, Gerrit connection |
 | **MCP** | Connect your agents for self-review, with examples |
 | **Other** | Commits to display, conflicts report, reset statistics, clear history |
 | **🌐** | The language of the panel |

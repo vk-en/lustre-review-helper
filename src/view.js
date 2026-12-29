@@ -94,13 +94,22 @@ function pageHtml(webview, vscode, extensionUri, l10n, language) {
       <label for="agent">Agent</label><select id="agent"><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="auggie">Augment (Auggie)</option></select>
       <div id="claudeAccountField" hidden><label for="claudeAccount">Claude Code account</label><select id="claudeAccount"></select>
       <p id="claudeAccountHint" class="hint"></p></div>
+      <hr class="settings-divider">
       <label for="model">Model</label><button id="model" class="secondary">Choose model…</button>
       <div class="row"><label class="field">Reasoning<select id="effort"><option value="">Default</option></select></label>
       <label class="field">Review depth<select id="mode"><option value="full">Full</option><option value="light">Light</option></select></label></div>
+      <hr class="settings-divider">
       <label for="lensPlan">Lens reviewers</label>
       <span id="lensPlanWrap" class="button-tip setting-tip wide"><select id="lensPlan" aria-describedby="lensPlanHint lensPlanTip"><option value="auto">Auto: 1 to 5</option><option value="one">One, with every lens</option><option value="all">Five, one per lens</option></select><span id="lensPlanTip" role="tooltip" hidden></span></span>
       <p id="lensPlanHint" class="hint">One reviewer for a small change, up to five for a large one. Usually fewer tokens than five.</p>
       </div>
+      <form id="gerritBotSettings">
+        <hr class="settings-divider">
+        <div class="connection-heading"><label for="gerritBotName">Bot name</label><span class="button-tip help-tip"><button type="button" class="agent-help secondary" aria-label="About bot name" aria-describedby="gerritBotHelp">?</button><span id="gerritBotHelp" role="tooltip">Signs reports and published comments as [Bot name], or [AI review] if empty. Enable the checkbox to append the reviewed model, its reasoning level (or Default), lenses if lens reviewers took part, and the lreview version. Changes apply to new reviews; saved reports keep their signature. This label does not change the Gerrit account.</span></span></div>
+        <div class="row"><input id="gerritBotName" type="text" maxlength="80" placeholder="e.g. Lustre Bot" autocomplete="off"><button id="gerritBotSave" type="submit" class="secondary apply">Save</button></div>
+        <label class="signature-details"><input id="gerritSignatureDetails" type="checkbox"><span>Include model, reasoning, lenses and version</span></label>
+        <p id="gerritBotSaved" class="hint" role="status"></p>
+      </form>
       </div>
       <div class="settings-page" data-page="utilities" hidden>
       <section class="connection-card prerequisite" aria-label="Git installation">
@@ -118,12 +127,6 @@ function pageHtml(webview, vscode, extensionUri, l10n, language) {
         <p class="hint">Required to read private changes and publish reviews on Gerrit.</p>
         <p id="gerritInstallation" class="connection-status">Checking installation…</p>
         <p id="gerritPath" class="hint"></p>
-        <form id="gerritBotSettings">
-          <div class="connection-heading"><label for="gerritBotName">Bot name</label><span class="button-tip help-tip"><button type="button" class="agent-help secondary" aria-label="About bot name" aria-describedby="gerritBotHelp">?</button><span id="gerritBotHelp" role="tooltip">Signs reports and published comments as [Bot name], or [AI review] if empty. Enable the checkbox to append the reviewed model, its reasoning level (or Default), lenses if lens reviewers took part, and the lreview version. Changes apply to new reviews; saved reports keep their signature. This label does not change the Gerrit account.</span></span></div>
-          <div class="row"><input id="gerritBotName" type="text" maxlength="80" placeholder="e.g. Lustre Bot" autocomplete="off"><button id="gerritBotSave" type="submit" class="secondary apply">Save</button></div>
-          <label class="signature-details"><input id="gerritSignatureDetails" type="checkbox"><span>Include model, reasoning, lenses and version</span></label>
-          <p id="gerritBotSaved" class="hint" role="status"></p>
-        </form>
         <div class="gerrit-config-row"><button id="gerritConfig" class="link">Open Gerrit CLI configuration</button><span class="button-tip help-tip"><button class="agent-help secondary" aria-label="About Gerrit configuration" aria-describedby="gerritConfigHelp">?</button><span id="gerritConfigHelp" role="tooltip">Opens the Gerrit CLI .env file for editing. Uses GERRIT_CLI_ENV_FILE, then the first existing file in ~/.config/gerrit-cli/.env, /etc/gerrit-cli/.env, /shared/support_files/.env or the selected repository's .env. If none exists, creates ~/.config/gerrit-cli/.env. Environment variables take precedence. Credentials stay in that file, not extension settings.</span></span></div>
         <p id="gerritConfigPath" class="hint"></p>
         <div class="connection-actions"><span id="gerritConnection" class="connection-status" role="status">Checking…</span><button id="gerritCheck" class="secondary auth-button">Check connection</button></div>

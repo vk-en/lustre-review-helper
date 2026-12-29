@@ -185,6 +185,7 @@ button.account-remove { width: auto; flex-shrink: 0; padding: 0; font-size: .9em
 .account-add button { width: auto; flex-shrink: 0; text-align: center; }
 .hint.account-same { color: var(--q-warn); }
 .settings-divider { border: 0; border-top: 1px solid var(--vscode-panel-border); margin: 18px 0 14px; }
+.settings-divider + label { margin-top: 0; }
 .mcp-connection { margin-top: 8px; }
 .mcp-connection .hint:empty { display: none; }
 .mcp-configured { color: #69b580; font-weight: 700; }
@@ -223,9 +224,12 @@ button.auth-button { width: auto; min-width: 80px; text-align: center; margin-le
 #lreviewPath, #gerritPath, #gerritConfigPath, #gerritBotSaved { overflow-wrap: anywhere; }
 .gerrit-config-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .gerrit-config-row > .link { min-width: 0; }
-#gerritBotSettings { margin-top: 12px; }
 #gerritBotSettings label { margin: 0; }
 #gerritBotSettings .connection-heading { margin-bottom: 6px; }
+/* Last on its page: opening down, the panel edge would cut it. */
+#gerritBotSettings .help-tip [role="tooltip"] { width: min(290px, calc(100vw - 50px)); max-width: none; top: auto; bottom: calc(100% + 5px); }
+/* While no agent is connected the page is too short for either: beside the button. */
+#agentEmpty:not([hidden]) ~ #gerritBotSettings .help-tip [role="tooltip"] { width: min(260px, calc(100vw - 95px)); top: 50%; right: calc(100% + 6px); bottom: auto; transform: translateY(-50%); }
 .history-toolbar { display: flex; align-items: center; gap: 8px; }
 .history-toolbar { justify-content: space-between; flex-wrap: wrap; margin: 4px 0 8px; }
 .history-toolbar label { margin: 0; }

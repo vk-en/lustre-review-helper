@@ -74,7 +74,7 @@ host. The existing lreview backend depends on POSIX process groups and
   in one line even when collapsed. Hover truncated text to read it in full.
   Its contents sit in six folder tabs drawn like Reports & History, each with
   a tooltip: **Accounts** (agent sign-in), **Agent** (agent, Claude Code account,
-  model, reasoning, depth and lens reviewers), **Utilities** (git, lreview, gerrit-cli with the bot name and
+  model, reasoning, depth, lens reviewers and bot name), **Utilities** (git, lreview, gerrit-cli with the
   Gerrit connection, gerrit-dashboard), **MCP** (self-review connections),
   **Other** (commits to display, conflicts report, Reset
   statistics, Clear history) and, as a translate icon only, **Language**. Refresh connections sits at the
@@ -112,7 +112,9 @@ host. The existing lreview backend depends on POSIX process groups and
   **Check connection** runs the read-only `gerrit check` command; it also runs
   once at startup and on Refresh connections, without blocking the panel.
   Connected confirms authentication only, not permission to publish to a project.
-  Older CLIs without `check` show an update hint. **Bot name** saves a signature
+  Older CLIs without `check` show an update hint.
+  **Bot name**, at the end of the Agent tab and there before any agent is
+  connected too, saves a signature
   for reports and Gerrit publishing: `[Bot name]`, or `[AI review]` if empty.
   **Include model, reasoning, lenses and version** is off by default and saves
   immediately. Enable it for `[Bot name - model - reasoning - lenses - v.0.7.1]`:
