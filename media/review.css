@@ -351,6 +351,10 @@ button.repository-picker svg { width: 14px; height: 14px; flex-shrink: 0; }
 :root { --q-ok: var(--vscode-testing-iconPassed, #73c991); --q-bad: var(--vscode-testing-iconFailed, #f14c4c);
   --q-warn: var(--vscode-editorWarning-foreground, #cca700); --q-link: var(--vscode-textLink-foreground, #3794ff); --q-ai: var(--vscode-charts-purple, #b180d7);
   --q-others: var(--vscode-terminal-ansiCyan, #29b8db); --q-orange: var(--vscode-charts-orange, #d18616); }
+/* Always light blue: the terminal's cyan is purple in themes such as Panda,
+   like the typos and nits next to a note. */
+:root { --q-note: #3dc3e4; }
+body.vscode-light, body.vscode-high-contrast-light { --q-note: #0a82a8; }
 /* charts.orange falls back to the find-match highlight, which themes such as
    Panda make translucent: keep the theme's hue, drop its transparency, and
    darken it a little on light themes so small text stays readable. */
@@ -580,7 +584,7 @@ button.rc-link:hover { background: color-mix(in srgb, currentColor 16%, transpar
 .kind-minor { --f: var(--q-warn); }
 .kind-suggestion { --f: var(--q-link); }
 .kind-typo, .kind-style, .kind-nit { --f: var(--q-ai); }
-.kind-note { --f: var(--q-others); }
+.kind-note { --f: var(--q-note); }
 .kind-other { --f: var(--vscode-descriptionForeground); }
 .qchip.find { color: var(--f); background: color-mix(in srgb, var(--f) 16%, transparent); }
 .rc-caption { font-size: 10.5px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--vscode-descriptionForeground); }

@@ -16,7 +16,8 @@ const cut = (from, to) => {
 test('findings are red for a defect, yellow for a minor one, purple for typo, style and nit, light blue for a note', () => {
   const color = kind => new RegExp(`(?:^|[\\s,])\\.kind-${kind}(?:,[^{]*)? \\{ --f: var\\(--([\\w-]+)`, 'm').exec(styles)?.[1];
   assert.deepEqual(kinds.map(kind => [kind, color(kind)]), [['defect', 'q-bad'], ['minor', 'q-warn'], ['suggestion', 'q-link'],
-    ['typo', 'q-ai'], ['style', 'q-ai'], ['nit', 'q-ai'], ['note', 'q-others'], ['other', 'vscode-descriptionForeground']]);
+    ['typo', 'q-ai'], ['style', 'q-ai'], ['nit', 'q-ai'], ['note', 'q-note'], ['other', 'vscode-descriptionForeground']]);
+  assert.match(styles, /:root \{ --q-note: #[0-9a-f]{6}; \}/, 'its own colour: a theme can make its cyan purple');
   // Each kind has its own words, in the card, the list and the tooltips.
   const text = Function('tn', `${cut('const FINDING_TEXT = {', '\n};')}\nreturn FINDING_TEXT;`)((n, one, other) => (n === 1 ? one : other).replace('{n}', n));
   assert.deepEqual(Object.keys(text), kinds);
