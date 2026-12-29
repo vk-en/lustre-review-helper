@@ -44,6 +44,9 @@ let shutdown;
 async function activate(context) {
   if (!vscode.workspace.isTrusted) return;
   const config = () => vscode.workspace.getConfiguration('lustreReview');
+  // Keep an existing workspace override; otherwise save a choice made in the panel for all projects.
+  const saveSetting = (key, value) => config().update(key, value, config().inspect(key)?.workspaceValue !== undefined ?
+    vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
   // The language of Lustre Review: chosen in AI Settings, or VS Code's when
   // it is one of ours, else English.
   const LANGUAGE_IDS = l10n.LANGUAGES.map(language => language.id);
@@ -77,17 +80,25 @@ async function activate(context) {
     try { return await executable('gerrit-dashboard', config().get('gerritDashboardPath'), [...new Set(candidates)]); }
     catch { throw new Error(t('gerrit-dashboard was not found. Install it or set Lustre Review: Gerrit Dashboard Path.')); }
   };
+  // Claude Code writes the conflicts report, so a signed-out one writes none.
+  const connectedClaude = async () => {
+    await connections.refresh('claude');
+    return connections.get('claude').status === 'connected' ? findClaude().catch(() => undefined) : undefined;
+  };
   const agentLabel = value => ({ codex: 'Codex', claude: 'Claude Code', auggie: 'Augment' })[value];
   const service = new ReviewService({ storage: path.join(storage, 'runs'),
     signature: run => reviewSignature(config().get('gerritBotName', ''), run, config().get('gerritSignatureDetails', false)),
     discoverModels: async agent => agent === 'auggie' ? listAuggieModels(await findAuggie()) :
       agent === 'claude' ? listClaudeModels(await findClaude()) : listModels(await findCodex()),
+    findConflicts: async (patch, repo, options) => (await readConflicts(await findGerritCli(), patch, repo, options)).summary,
     settings: async agent => {
       const lreview = await findLreview();
       // MCP clients start reviews without the checks of the Review tab.
       await checkLreview(lreviewStatus.status !== 'installed');
       if (lreviewStatus.status === 'outdated') throw new Error(updateLreview());
-      return { lreview,
+      const conflictReport = config().get('conflictReport', false) === true;
+      return { lreview, conflictReport,
+        ...(conflictReport ? { claude: await connectedClaude(), gerrit: await findGerritCli().catch(() => undefined) } : {}),
         [agent]: await (agent === 'auggie' ? findAuggie() : agent === 'claude' ? findClaude() : findCodex()), promptsDir: config().get('promptsDir'),
         jobs: config().get('jobs'), timeout: config().get('timeout'), mode: config().get('mode') };
     } });
@@ -608,6 +619,7 @@ async function activate(context) {
       authBusy: authActions.size > 0, lreview: lreviewStatus, git: gitState, diffScope, unreadCount: unread().length,
       gerrit: gerrit.get(gerritCwd()), gerritBotName: config().get('gerritBotName', ''),
       gerritSignatureDetails: config().get('gerritSignatureDetails', false) === true,
+      conflictReport: config().get('conflictReport', false) === true,
       language: languageInfo(), gerritPatches: gerritPatches.get(), patchesTab, patchesLayout: patchesLayout(), queue: queueView(),
       queueFilters, queueDefaults: QUEUE_DEFAULTS, gerritDashboard: dashboardStatus,
       reviewLogId: logReview?.id,
@@ -818,7 +830,9 @@ async function activate(context) {
   async function checkPatchConflicts(id, other) {
     const report = state().gerritRun;
     if (!report?.gerritPatch || report.id !== id || historyTab !== 'gerrit') return;
-    const previous = conflictScan?.id === id ? conflictScan : undefined;
+    // The conflicts found beside the review stand until a new check.
+    const saved = report.results?.[0]?.conflicts;
+    const previous = conflictScan?.id === id ? conflictScan : saved?.data ? { data: saved.data } : undefined;
     if (previous?.busy) return;
     const pair = previous?.data?.rows.find(item => item.number === other && item.kind === 'merge');
     if (other !== undefined && !pair) return;
@@ -1337,15 +1351,17 @@ async function activate(context) {
             if (!Number.isInteger(message.value) || message.value < 1 || message.value > 200) {
               throw new Error(t('Commits to display must be a whole number from 1 to 200.'));
             }
-            const settings = config();
-            // Keep an existing workspace override; otherwise save this UI preference for all projects.
-            const target = settings.inspect('commitLimit')?.workspaceValue !== undefined ?
-              vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
-            await settings.update('commitLimit', message.value, target);
+            await saveSetting('commitLimit', message.value);
             notice = '';
             await refresh();
             break;
           }
+          case 'conflictReport':
+            if (typeof message.value !== 'boolean') break;
+            if (message.value && connections.get('claude').status !== 'connected') throw new Error(t('Claude Code is not connected.'));
+            await saveSetting('conflictReport', message.value);
+            notice = ''; update();
+            break;
           case 'lenses':
             if (!activeRun() && !starting && mode === 'full' && typeof message.value === 'boolean') {
               lenses = message.value;

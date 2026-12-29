@@ -113,6 +113,9 @@ function reviewArguments(options, runDirectory) {
   if (options.effort) args.push('--effort', options.effort);
   // Full reviews now default to lenses, even with no TOML or env override.
   args.push(options.lenses && options.mode === 'full' ? '--lenses' : '--no-lenses');
+  // The report starts a Claude session of its own. lreview writes it unless
+  // told not to, and only for Gerrit changes.
+  args.push(options.conflictReport && options.gerritPatches?.length ? '--conflicts' : '--no-conflicts');
   if (options.promptsDir) args.push('--prompts-dir', options.promptsDir);
   // A re-review after fixing findings looks only at what changed since then.
   if (options.since && !options.gerritPatches?.length) args.push('--since', options.since);
@@ -205,6 +208,13 @@ async function finishedResult(run, key, slug, item) {
   }
 }
 
+// What became of the conflicts report; lreview's own error text stays in the log.
+function conflictReport(record) {
+  if (!['report', 'failed', 'error'].includes(record?.status)) return;
+  const text = record.status === 'report' && typeof record.report === 'string' ? record.report.trim() : '';
+  return { ...(text ? { text } : { failed: true }), costUsd: Number.isFinite(record.cost_usd) ? record.cost_usd : null };
+}
+
 const successful = result => ['clean', 'findings'].includes(result?.status);
 
 async function collectResults(directory, commits, patches = [], missingStatus = 'failed', saved = []) {
@@ -231,6 +241,9 @@ async function collectResults(directory, commits, patches = [], missingStatus = 
       ...(Object.hasOwn(entry, 'lenses') ? { lenses: typeof entry.lenses === 'string' ? entry.lenses : null } : {}),
       duration: entry.duration_s, message: '', comments: [] };
     if (previous && (previous.sha === sha || !previous.sha) && previous.markdown) result.markdown = previous.markdown;
+    if (previous?.sha === sha && previous.conflicts) result.conflicts = previous.conflicts;
+    const report = conflictReport(entry.conflicts);
+    if (report) result.conflictReport = report;
     if (entry.status === 'findings') {
       try { Object.assign(result, await readFindings(directory, entry)); }
       catch (error) {
@@ -265,12 +278,13 @@ async function removeArtifacts(directory, patterns) {
 }
 
 class ReviewService extends EventEmitter {
-  constructor({ storage, settings, discoverModels, signature = run => reviewSignature('', run), spawnProcess = spawn }) {
+  constructor({ storage, settings, discoverModels, findConflicts, signature = run => reviewSignature('', run), spawnProcess = spawn }) {
     super();
     this.storage = storage;
     this.settings = settings;
     this.signature = signature;
     this.discoverModels = discoverModels;
+    this.findConflicts = findConflicts;
     this.spawnProcess = spawnProcess;
     this.repositories = [];
     this.runs = new Map();
@@ -430,6 +444,15 @@ class ReviewService extends EventEmitter {
       const directory = path.join(this.storage, id);
       // Pin the CLI to the binary used for discovery, preserving sibling helpers.
       await createAgentLauncher(settings[agent], path.join(directory, 'bin'), agent);
+      // For the conflicts report lreview runs `claude` and `gerrit` from PATH,
+      // whichever agent reviews. settings.claude is missing when signed out.
+      const wantReport = settings.conflictReport === true && patches.length > 0;
+      const conflictReport = wantReport && !!settings.claude;
+      if (conflictReport) {
+        for (const tool of ['claude', 'gerrit']) {
+          if (tool !== agent && settings[tool]) await createAgentLauncher(settings[tool], path.join(directory, 'bin'), tool);
+        }
+      }
       const run = { id, repository: repo.id, repo: repo.path, commits, subjects, tickets: tickets(subjects.map(c => c.subject)),
         ...(patches.length ? {gerritPatches:patches, localCommits} : {}), ...(since ? { since } : {}),
         agent, model: model.id, modelName: model.name, effort, mode, lenses, status: 'running', startedAt: new Date().toISOString(),
@@ -458,7 +481,7 @@ class ReviewService extends EventEmitter {
       };
       let finish;
       const done = new Promise(resolve => { finish = resolve; });
-      const active = { child: undefined, done, finishing: false };
+      const active = { child: undefined, done, finishing: false, checks: new AbortController() };
       this.children.set(id, active);
       const telemetry = new LiveUsage(run, { claudeMetrics: metrics });
       let sampling;
@@ -471,6 +494,31 @@ class ReviewService extends EventEmitter {
       };
       const usageTimer = setInterval(sample, 1000);
       usageTimer.unref?.();
+      // The open changes each patch collides with, found beside the review.
+      // Git merges them for trial; no model runs.
+      const conflicts = new Map();
+      let reviewed = false;
+      const addConflicts = () => {
+        for (const result of run.results) {
+          const found = conflicts.get(resultKey(result));
+          if (found) result.conflicts = found;
+        }
+      };
+      // Once the reviews end, only a patch with a report still needs its conflicts.
+      const unchecked = () => patches.filter(patch => !conflicts.has(patch.id) &&
+        (!reviewed || successful(run.results.find(result => resultKey(result) === patch.id))));
+      const checkConflicts = async () => {
+        const { signal } = active.checks;
+        while (this.findConflicts && !signal.aborted && unchecked().length) {
+          const [patch] = unchecked(), found = { checkedAt: new Date().toISOString() };
+          try { found.data = await this.findConflicts(patch, repo.path, { signal }); }
+          catch (error) { found.error = error.message; }
+          if (signal.aborted) return;
+          conflicts.set(patch.id, found);
+          addConflicts();
+          this.emit('changed', id);
+        }
+      };
       // Each review's state, from lreview's log as it arrives.
       let checkpoints = Promise.resolve();
       const progress = new BatchProgress(run, Date.now, (key, slug, item) => {
@@ -478,6 +526,7 @@ class ReviewService extends EventEmitter {
           const result = await finishedResult(run, key, slug, item);
           if (!result) return;
           run.results = run.results.filter(r => resultKey(r) !== key).concat(result);
+          addConflicts();
           await this.persist(run);
           this.emit('report', id, key);
           this.emit('changed', id);
@@ -496,7 +545,10 @@ class ReviewService extends EventEmitter {
           await checkpoints;
           run.results = await collectResults(path.join(directory, 'artifacts'), commits, patches,
             run.status === 'cancelling' ? 'cancelled' : 'failed', run.results);
+          addConflicts();
         };
+        const checking = checkConflicts().catch(error => log(`Conflict check stopped: ${error.message}\n`));
+        if (wantReport && !conflictReport) log('No conflicts report: Claude Code is not connected.\n');
         try {
           run.exitCode = 0;
           await writeReviewConfig(settings.lreview, configFile, repo.path, processOptions.env, lenses);
@@ -507,7 +559,7 @@ class ReviewService extends EventEmitter {
           for (const batch of batches) {
             if (run.status === 'cancelling') break;
             log(`\nReviewing ${batch.gerritPatches ? `${batch.gerritPatches.length} Gerrit patch(es)` : `${batch.commits.length} local commit(s)`}…\n`);
-            const args = reviewArguments({ ...settings, ...batch, repo: repo.path, agent, model: model.id, effort, mode, lenses }, directory);
+            const args = reviewArguments({ ...settings, ...batch, repo: repo.path, agent, model: model.id, effort, mode, lenses, conflictReport }, directory);
             const code = await new Promise((resolve, reject) => {
               let spawnError;
               const child = this.spawnProcess(settings.lreview, args, processOptions);
@@ -535,6 +587,9 @@ class ReviewService extends EventEmitter {
           finalStatus = cancelled ? 'cancelled' : 'failed';
           run.error = error.message;
         } finally {
+          reviewed = true;
+          if (run.status === 'cancelling' || !unchecked().length) active.checks.abort();
+          await checking;
           clearInterval(usageTimer);
           await fs.unlink(configFile).catch(() => {});
           await sampling;
@@ -577,6 +632,7 @@ class ReviewService extends EventEmitter {
     if (active?.finishing) await active.done;
     else if (active && ACTIVE.has(run.status)) {
       run.status = 'cancelling';
+      active.checks.abort();
       // lreview handles SIGINT by terminating its agent process groups and
       // persisting partial results. SIGTERM would leave those groups alive.
       active.child?.kill('SIGINT');
@@ -686,6 +742,7 @@ class ReviewService extends EventEmitter {
       const run = this.runs.get(id);
       if (!process.finishing && ACTIVE.has(run.status)) {
         run.status = 'cancelling';
+        process.checks.abort();
         process.child?.kill('SIGINT');
       }
     }

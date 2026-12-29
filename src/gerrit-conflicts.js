@@ -47,7 +47,8 @@ function conflictReport(raw, patch, other) {
 
 async function readConflicts(binary, patch, repo, { other, signal, timeout = 300000 } = {}) {
   if (!positive(patch.number) || (other !== undefined && !positive(other))) throw new Error('Invalid Gerrit change number.');
-  const args = ['conflicts', `${origin}/${patch.number}`, '--repo', repo, '--full'];
+  // --all: every open change on the same files, not only those about to land.
+  const args = ['conflicts', `${origin}/${patch.number}`, '--repo', repo, '--full', '--all'];
   if (other !== undefined) args.push('--hunks-for', String(other));
   let stdout;
   try {

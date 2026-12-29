@@ -83,6 +83,13 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .auto-open-reports, .signature-details { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: .9em; font-weight: 400; cursor: pointer; }
 .auto-open-reports input, .signature-details input { width: 15px; height: 15px; padding: 0; margin: 0; flex-shrink: 0; accent-color: var(--vscode-button-background); cursor: pointer; }
 #gerritBotSettings .signature-details { margin-top: 10px; }
+/* A setting that cannot be used now says why on hover and on focus. */
+.setting-tip { display: block; width: fit-content; max-width: 100%; }
+.setting-tip .signature-details { margin: 0; }
+.setting-tip.off .signature-details { opacity: .6; }
+.setting-tip.off .signature-details, .setting-tip.off input { cursor: default; }
+.setting-tip + .hint { margin: 6px 0 0; }
+.button-tip [role="tooltip"][hidden] { display: none; }
 #review { min-width: 0; overflow-wrap: anywhere; }
 #cancel { width: auto; min-width: 84px; flex-shrink: 0; text-align: center; border: 3px solid #c44449; background: transparent; }
 #cancel:hover, #cancel:focus-visible { background: #b6323b; color: #fff; font-weight: 700; }
@@ -544,6 +551,9 @@ button.commit-gerrit:disabled { opacity: .45; }
 .rc-conflicts .hint, .conflict-pair { white-space: pre-line; overflow-wrap: anywhere; }
 .conflict-pair { display: grid; gap: 3px; padding-top: 6px; border-top: 1px solid var(--vscode-panel-border); }
 .conflict-pair .link { justify-self: start; }
+.rc-conflicts details { margin: 0; }
+.rc-conflicts details > .conflict-pair { margin-top: 6px; }
+.conflict-report { margin-top: 6px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rc-top { position: relative; }
 button.rc-link { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; padding: 0; display: grid; place-items: center; border-radius: 4px; background: transparent; color: var(--vscode-descriptionForeground); }
 button.rc-link svg { width: 14px; height: 14px; }

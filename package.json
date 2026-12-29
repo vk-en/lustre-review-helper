@@ -335,6 +335,11 @@
           "default": "full",
           "description": "%config.mode%"
         },
+        "lustreReview.conflictReport": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.conflictReport%"
+        },
         "lustreReview.claudePath": {
           "type": "string",
           "default": "",

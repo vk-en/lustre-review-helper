@@ -29,7 +29,7 @@ function extensionCodexPaths(extensionPath) {
 }
 
 async function createAgentLauncher(binary, directory, agent = 'codex') {
-  if (!['codex', 'claude', 'auggie'].includes(agent)) throw new Error('Unsupported review agent.');
+  if (!['codex', 'claude', 'auggie', 'gerrit'].includes(agent)) throw new Error('Unsupported review tool.');
   // Codex discovers sibling executables (e.g. codex-code-mode-host) using
   // its executable location. A symlink in the run directory breaks that
   // lookup. exec the real installation path, preserving argv and signals.

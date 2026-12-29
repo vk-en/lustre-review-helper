@@ -325,6 +325,21 @@ on('gerritBotSettings', 'submit', event => {
 });
 on('gerritBotName', 'input', () => { $('gerritBotSave').disabled = $('gerritBotName').value.trim() === (state.gerritBotName || ''); });
 on('gerritSignatureDetails', 'change', () => send('gerritSignatureDetails', { value: $('gerritSignatureDetails').checked }));
+on('conflictReport', 'change', () => send('conflictReport', { value: $('conflictReport').checked }));
+// Off with a reason: a disabled control takes no focus, so its wrapper does.
+function settingBlocked(id, reason) {
+  $(id).disabled = !!reason;
+  $(`${id}Tip`).textContent = reason; $(`${id}Tip`).hidden = !reason;
+  $(`${id}Wrap`).classList.toggle('off', !!reason);
+  $(`${id}Wrap`).tabIndex = reason ? 0 : -1;
+}
+function renderReviewSettings() {
+  const claude = state.connections?.find(entry => entry.agent === 'claude')?.status;
+  settingBlocked('conflictReport', claude === 'connected' ? '' : !claude || claude === 'checking' ? t('Checking the agent connection…') :
+    t('Claude Code is not connected. Sign in to it under Accounts.'));
+  // Without Claude Code no report is written, whatever was chosen before.
+  $('conflictReport').checked = !!state.conflictReport && (!claude || ['connected', 'checking'].includes(claude));
+}
 // What an installation check found: installed with its version, missing, or still checking.
 const installedText = (entry, version = entry.version) => entry.installed ? `✓ ${t('Installed')}${version ? ` · ${version}` : ''}` :
   entry.status === 'outdated' ? `✕ ${t('Version {version} is too old · requires {minimum} or newer', { version: entry.version, minimum: entry.minimum })}` :
@@ -1556,8 +1571,19 @@ function linkChip(link) {
     default: return chip(link?.reason === 'changeId' ? t('No Change-Id') : t('Not on Gerrit'), 'muted', 'link');
   }
 }
+// Blocks the user opened stay open when the card is drawn again.
+const unfolded = new Set();
+function foldable(key, text) {
+  const node = element('details');
+  node.open = unfolded.has(key);
+  node.addEventListener('toggle', () => { if (node.open) unfolded.add(key); else unfolded.delete(key); });
+  node.append(element('summary', text));
+  return node;
+}
 function patchConflicts(run) {
   const section = element('section', undefined, 'rc-sec rc-conflicts'), scan = run.conflictScan;
+  // Found beside the review, until a new check of the current patchset.
+  const saved = run.results?.[0]?.conflicts, report = run.results?.[0]?.conflictReport;
   const actions = element('div', undefined, 'row');
   const check = element('button', scan?.busy ? t('Checking conflicts…') : t('Check current patchset for conflicts'), 'secondary');
   check.disabled = !!scan?.busy;
@@ -1570,9 +1596,18 @@ function patchConflicts(run) {
   }
   section.append(actions);
   if (scan?.error) section.append(element('p', scan.error, 'hint error'));
-  const data = scan?.data;
-  if (!data) return section;
-  section.append(element('span', t('PS {ps} · {branch} · checked {tried} of {candidates} candidates', data), 'rc-caption'));
+  else if (!scan && saved?.error) section.append(element('p', saved.error, 'hint'));
+  if (report?.text) {
+    const details = foldable(`${run.id}:report`, [t('Conflicts report by Claude Code'), known(report.costUsd) && price(report.costUsd)].filter(Boolean).join(' · '));
+    details.append(element('div', report.text, 'conflict-report'));
+    section.append(details);
+  } else if (report?.failed) section.append(element('p', t('Claude Code could not write the conflicts report. See the review log.'), 'hint error'));
+  const data = scan ? scan.data : saved?.data;
+  if (data) conflictList(section, run, data, { busy: scan?.busy, checkedAt: data === saved?.data ? saved.checkedAt : undefined });
+  return section;
+}
+function conflictList(section, run, data, { busy, checkedAt }) {
+  section.append(element('span', [t('PS {ps} · {branch} · checked {tried} of {candidates} candidates', data), shortDate(checkedAt)].filter(Boolean).join(' · '), 'rc-caption'));
   if (data.needsRebase) {
     section.append(element('p', [t('Rebase required before checking other changes.'), ...data.files].join('\n'), 'hint'));
   } else if (!data.next && !data.rows.some(item => item.kind !== 'watch')) {
@@ -1582,6 +1617,9 @@ function patchConflicts(run) {
     ...data.next.files].join('\n'), 'hint'));
   if (data.errors.length) section.append(element('p', t('Could not check {changes}.', { changes: data.errors.map(n => `#${n}`).join(', ') }), 'hint error'));
   const landing = value => value === 'conflict' ? t('Merge conflict') : value === 'clean' ? t('Clean merge') : value;
+  // A clean merge that edits the same function is worth a look, not a conflict.
+  const watched = data.rows.filter(item => item.kind === 'watch');
+  const folded = foldable(`${run.id}:watch`, `${t('Same function edited')} · ${watched.length}`);
   for (const item of data.rows) {
     const card = element('div', undefined, 'conflict-pair');
     card.append(element('strong', [`#${item.number}`, item.ps ? `PS ${item.ps}` : '', item.subject].filter(Boolean).join(' · ')));
@@ -1593,13 +1631,13 @@ function patchConflicts(run) {
     if (item.notes.length) card.append(element('span', item.notes.join('\n')));
     if (item.kind === 'merge') {
       const details = element('button', t('Show conflict hunks'), 'link');
-      details.disabled = !!scan.busy;
+      details.disabled = !!busy;
       details.addEventListener('click', () => send('checkConflicts', { id: run.id, other: item.number }));
       card.append(details);
     }
-    section.append(card);
+    (item.kind === 'watch' ? folded : section).append(card);
   }
-  return section;
+  if (watched.length) section.append(folded);
 }
 
 function renderHistoryStats(run, id = 'historyStats') {
@@ -2308,6 +2346,7 @@ function renderHistory() {
   else { $('publicationStatus').hidden = true; $('sharedPublication').hidden = true; $('otherAiReviews').hidden = true; }
   fitTabs();
   const details = JSON.stringify([gerrit, shown?.id, shown?.status, shown?.error, shown?.summary, shown?.gerritPatch, shown?.gerritState, shown?.conflictScan,
+    shown?.results?.[0]?.conflicts, shown?.results?.[0]?.conflictReport,
     shown?.results?.[0]?.comments?.map(comment => [comment.file, comment.message?.slice(0, 20)]), shown?.signature, shown?.since]);
   if (details !== displayedDetails) { renderResults(shown); renderHistoryStats(shown); displayedDetails = details; }
 }
@@ -2342,6 +2381,7 @@ window.addEventListener('message', event => {
   $('lensOption').hidden = state.mode !== 'full' || !!state.busy;
   $('lenses').checked = !!state.lenses;
   if (document.activeElement !== $('commitLimit')) $('commitLimit').value = state.commitLimit ?? 30;
+  renderReviewSettings();
   const connection = state.connections?.find(entry => entry.agent === state.agent);
   const blocked = state.busy ? t('A review is already running or being prepared. Wait for it to finish or cancel it.') :
     state.authBusy ? t('Wait for agent sign-in or sign-out to finish.') :

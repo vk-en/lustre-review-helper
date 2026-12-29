@@ -35,6 +35,7 @@
   "config.jobs": "Höchstzahl gleichzeitiger Commit-Reviews in einem Stapel.",
   "config.timeout": "Zeitlimit in Sekunden pro Commit.",
   "config.mode": "Auszuführendes Lustre-Review-Protokoll.",
+  "config.conflictReport": "Claude Code schreiben lassen, wie sich die Konflikte eines geprüften Gerrit-Patches mit anderen offenen Änderungen lösen lassen, unabhängig vom prüfenden Agenten. Der Bericht wird mit dem Review veröffentlicht. Erfordert Claude Code.",
   "config.claudePath": "Absoluter Pfad zu Claude Code. Leer: die Binärdatei der installierten Claude-Code-Erweiterung verwenden, dann den PATH.",
   "config.auggiePath": "Absoluter Pfad zur offiziellen Auggie CLI. Erfordert auggie auth login. Leer: im PATH und in ~/.local/bin suchen."
 }

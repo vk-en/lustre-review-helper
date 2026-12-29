@@ -76,8 +76,8 @@ host. The existing lreview backend depends on POSIX process groups and
   a tooltip: **Accounts** (agent sign-in), **Agent** (agent, model, reasoning
   and depth), **Utilities** (git, lreview, gerrit-cli with the bot name and
   Gerrit connection, gerrit-dashboard), **MCP** (self-review connections),
-  **Other** (commits to display, Reset statistics, Clear history) and, as a
-  translate icon only, **Language**. Refresh connections sits at the
+  **Other** (commits to display, conflicts report, Reset statistics, Clear
+  history) and, as a translate icon only, **Language**. Refresh connections sits at the
   bottom of the Accounts tab; its tooltip opens upward so the pane edge never
   cuts it. Under the MCP tab an **Examples** block lists plain-language requests for a
   connected agent: review the last commit, fix the findings of the branch's
@@ -286,6 +286,15 @@ host. The existing lreview backend depends on POSIX process groups and
   checkbox to save tokens. Light reviews always run without lenses.
   MCP callers can request lenses with `lenses: true` on `start_review`.
   Omitting this argument keeps them off for MCP runs.
+  **Write a conflicts report**, under AI Settings → Other, is off by default.
+  When it is on and a Gerrit patch conflicts with other open changes, lreview
+  starts a separate Claude Code session that writes how to resolve them. It does
+  so for reviews by Codex and Augment too, on Claude's default model, and for
+  reviews by Claude Code on the review's model. The report is on the review's
+  card, in its Markdown report and in the message published to Gerrit. Its cost
+  is shown on the card and is not part of the review's own cost. The checkbox
+  needs a connected Claude Code; without one it is disabled and says why, and
+  reviews run without the report. MCP reviews follow the same setting.
   A square log icon, Start review and (during reviews) Cancel share a row
   below the statistics card, in that order.
   **Open reports in new tabs when finished**, between the card and buttons,
@@ -421,12 +430,16 @@ host. The existing lreview backend depends on POSIX process groups and
   reported/estimated cost, model, Reasoning, Full/Light depth and nonzero finding
   categories. For a Gerrit review it also shows the change owner, the reviewed
   patchset as **PS** and the target branch. Owner and branch are remembered from
-  the Gerrit patches list. For an open change, **Check current patchset for
-  conflicts** runs `gerrit conflicts` in its project clone. The card identifies the
-  patchset and branch tested, collisions in either landing order, duplicate test
-  numbers or fail_loc values, and functions edited on both sides. **Show conflict
+  the Gerrit patches list. Each review of a Gerrit patch also lists the open
+  changes it conflicts with. While the review runs, `gerrit conflicts --all`
+  merges them for trial in the project clone; no model is used. The card
+  identifies the patchset and branch tested, when they were checked, collisions
+  in either landing order, duplicate test numbers or fail_loc values, and,
+  folded, functions edited on both sides. **Check current patchset for
+  conflicts** runs the check again. **Show conflict
   hunks** fetches the marked regions for the selected pair in a read-only editor.
   The check reads Gerrit and fetches Git objects. It requires Git 2.40 or newer.
+  A failed check does not fail the review.
   Older reviews show only the saved patchset when owner and branch are missing.
   There is no total Findings counter, animation, account limits or
   log button here. Every selected patch has its own history entry, statistics,
@@ -838,6 +851,7 @@ language lacks one, has one nothing uses, or changes a `{placeholder}`.
 | `lustreReview.gerritPatchesLayout` | `list` | `list`, `cards` or `groups` |
 | `lustreReview.promptsDir` | lreview's own discovery | A review-prompts checkout |
 | `lustreReview.commitLimit` | `30` | Commits listed (1 to 200) |
+| `lustreReview.conflictReport` | off | Have Claude Code write a conflicts report for Gerrit patches |
 | `lustreReview.jobs` | `2` | Reviews run at the same time in a batch |
 | `lustreReview.timeout` | `7200` | Seconds per commit |
 | `lustreReview.mode` | `full` | `full` (deep dive) or `light` |

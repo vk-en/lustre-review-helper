@@ -256,6 +256,9 @@ Every review, kept per repository, in two tabs: **Local** and **Gerrit**.
 - **General information** of the chosen review: its change on Gerrit with CI
   and votes, findings by kind, and the **files with findings**. If a newer
   patchset changed one of those files, it says so in orange.
+- **Conflicts** of a Gerrit patch with other open changes, found beside every
+  review without using a model. Turn on **Write a conflicts report** in
+  AI Settings → Other and Claude Code also writes how to resolve them.
 
 </td>
 </tr>
@@ -378,7 +381,7 @@ Six folder tabs, each with a tooltip:
 | **Agent** | Agent, model, reasoning and review depth (Full or Light) |
 | **Utilities** | git, lreview, gerrit-cli and gerrit-dashboard: installed or not, versions, bot name, Gerrit connection |
 | **MCP** | Connect your agents for self-review, with examples |
-| **Other** | Commits to display, reset statistics, clear history |
+| **Other** | Commits to display, conflicts report, reset statistics, clear history |
 | **🌐** | The language of the panel |
 
 A yellow dot marks a tab that needs attention, and a review that cannot start

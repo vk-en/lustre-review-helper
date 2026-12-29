@@ -35,6 +35,7 @@
   "config.jobs": "1 つのバッチで同時に実行するコミットレビューの最大数。",
   "config.timeout": "コミットごとのタイムアウト（秒）。",
   "config.mode": "実行する Lustre のレビュープロトコル。",
+  "config.conflictReport": "レビューした Gerrit パッチと他の未マージの変更との競合をどう解消するかを、どのエージェントがレビューしても Claude Code に書かせます。レポートはレビューと一緒に公開されます。Claude Code が必要です。",
   "config.claudePath": "Claude Code の絶対パス。空の場合はインストール済みの Claude Code 拡張機能のバイナリ、次に PATH を使います。",
   "config.auggiePath": "公式 Auggie CLI の絶対パス。auggie auth login が必要です。空の場合は PATH と ~/.local/bin を検索します。"
 }

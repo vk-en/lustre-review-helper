@@ -508,3 +508,99 @@ test('flat findings are visible and a positive summary needs matching comments',
   await fs.writeFile(entryFile, JSON.stringify({ one: { ...entry, findings: 0 } }));
   assert.equal((await collectResults(dir, [sha]))[0].comments[0].unresolved, false);
 });
+
+test('conflicts are found beside each Gerrit review, and Claude reports on them only when allowed', async t => {
+  const { repo, second, service } = await setup(t);
+  const other = { ...remotePatch, number: 64087, url: 'https://review.whamcloud.com/64087/2' };
+  const checked = [], settings = await service.settings();
+  service.findConflicts = async (patch, directory, { signal }) => {
+    checked.push([patch.number, directory, signal.aborted]);
+    if (patch.number === 64087) throw new Error('Conflict check timed out.');
+    return { number: patch.number, rows: [{ number: 5, kind: 'merge' }] };
+  };
+  const review = async (extra, input) => {
+    service.settings = async () => ({ ...settings, ...extra });
+    await fs.rm(path.join(repo.directory, 'invocations.jsonl'), { force: true });
+    const { id } = await service.start(input);
+    await until(() => !['running', 'cancelling'].includes(service.get(id).status));
+    const calls = (await fs.readFile(path.join(repo.directory, 'invocations.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+    const tools = await fs.readdir(path.join(service.get(id).directory, 'bin'));
+    return { run: service.get(id), flags: calls.map(args => args.filter(arg => /conflicts$/.test(arg)).join()), tools: tools.sort() };
+  };
+  const mixed = { commits: [second], gerritPatches: [remotePatch, other] }, tools = { claude: process.execPath, gerrit: process.execPath };
+
+  const listed = await review({}, mixed);
+  assert.deepEqual([listed.flags, listed.tools], [['--no-conflicts', '--no-conflicts'], ['codex']]);
+  assert.equal(listed.run.status, 'completed', 'a failed check does not fail the review');
+  assert.deepEqual(checked, [[64086, repo.directory, false], [64087, repo.directory, false]], 'local commits have no open changes to check');
+  const [local, found, broken] = listed.run.results;
+  assert.equal(local.conflicts, undefined);
+  assert.deepEqual(found.conflicts.data.rows, [{ number: 5, kind: 'merge' }]);
+  assert.equal(broken.conflicts.error, 'Conflict check timed out.');
+  const saved = JSON.parse(await fs.readFile(path.join(listed.run.directory, 'run.json'), 'utf8'));
+  assert.deepEqual(saved.results.map(result => result.conflicts), listed.run.results.map(result => result.conflicts), 'they are saved with the review');
+
+  const reported = await review({ conflictReport: true, ...tools }, mixed);
+  assert.deepEqual([reported.flags, reported.tools], [['--no-conflicts', '--conflicts'], ['claude', 'codex', 'gerrit']]);
+  assert.doesNotMatch(reported.run.log, /No conflicts report/);
+  // Signed out: settings has no claude.
+  const refused = await review({ conflictReport: true, gerrit: process.execPath }, mixed);
+  assert.deepEqual([refused.flags, refused.tools], [['--no-conflicts', '--no-conflicts'], ['codex']]);
+  assert.match(refused.run.log, /No conflicts report: Claude Code is not connected/);
+  // Nothing to report on, so nothing to explain either.
+  const localOnly = await review({ conflictReport: true, ...tools }, { commits: [second] });
+  assert.deepEqual([localOnly.flags, localOnly.tools], [['--no-conflicts'], ['codex']]);
+  assert.doesNotMatch(localOnly.run.log, /No conflicts report/);
+});
+
+test('a review waits for its conflicts, but not when it failed or is cancelled', async t => {
+  const slow = service => {
+    const state = { started: 0 };
+    service.findConflicts = (patch, directory, { signal }) => new Promise((resolve, reject) => {
+      state.started++; state.finish = () => resolve({ rows: [] });
+      signal.addEventListener('abort', () => { state.aborted = true; reject(new Error('stopped')); });
+    });
+    return state;
+  };
+  const done = await setup(t), wait = slow(done.service);
+  const run = await done.service.start({ gerritPatches: [remotePatch] });
+  await until(() => done.service.get(run.id).results.length === 1);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(done.service.get(run.id).status, 'running');
+  wait.finish();
+  await until(() => done.service.get(run.id).status === 'completed');
+  assert.deepEqual(done.service.get(run.id).results[0].conflicts.data, { rows: [] });
+
+  // Cancelled while only the conflicts are left: the finished review stays.
+  const again = await done.service.start({ gerritPatches: [remotePatch] });
+  await until(() => done.service.get(again.id).results.length === 1);
+  await done.service.cancel(again.id);
+  await until(() => done.service.get(again.id).status === 'cancelled');
+  assert.equal(wait.aborted, true);
+  assert.equal(done.service.get(again.id).results[0].status, 'findings');
+  assert.equal(done.service.get(again.id).results[0].conflicts, undefined);
+
+  const failed = await setup(t, 'gerrit-fail'), unused = slow(failed.service);
+  const lost = await failed.service.start({ gerritPatches: [remotePatch, { ...remotePatch, number: 64087, url: 'https://review.whamcloud.com/64087/2' }] });
+  await until(() => failed.service.get(lost.id).status === 'failed');
+  assert.deepEqual([unused.started, unused.aborted], [1, true], 'a review without a result needs no conflicts');
+});
+
+test('the conflicts report of lreview is kept without its error text', async t => {
+  const directory = await temporary(t), sha = 'a'.repeat(40);
+  const patches = [{ id: 'gerrit:64086:2', number: 64086, patchset: 2, project: 'fs/lustre-release' }];
+  const collect = async (conflicts, saved) => {
+    await fs.writeFile(path.join(directory, 'summary.json'), JSON.stringify({ 64086: { sha, local: false, number: 64086, patchset: 2,
+      repository: 'fs/lustre-release', status: 'clean', conflicts } }));
+    return (await collectResults(directory, ['gerrit:64086:2'], patches, 'failed', saved))[0];
+  };
+  assert.deepEqual((await collect({ status: 'report', report: ' Move the hunk.\n', cost_usd: 0.07 })).conflictReport, { text: 'Move the hunk.', costUsd: 0.07 });
+  // Its text can quote what a tool printed; the log has it.
+  assert.deepEqual((await collect({ status: 'failed', report: null, error: 'advisor: SECRET', cost_usd: null })).conflictReport, { failed: true, costUsd: null });
+  assert.deepEqual((await collect({ status: 'error', error: 'gerrit conflicts exited 1: SECRET' })).conflictReport, { failed: true, costUsd: null });
+  assert.deepEqual((await collect({ status: 'report', report: '' })).conflictReport, { failed: true, costUsd: null });
+  for (const record of [null, undefined, { status: 'clean', collisions: [] }]) assert.equal((await collect(record)).conflictReport, undefined);
+  const conflicts = { checkedAt: '2026-12-29T00:00:00.000Z', data: { rows: [] } };
+  const kept = await collect(null, [{ target: 'gerrit:64086:2', sha, status: 'clean', conflicts }]);
+  assert.deepEqual(kept.conflicts, conflicts, 'reading the results again keeps what was found beside the review');
+});

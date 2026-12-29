@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const { existsSync } = require('node:fs');
 const path = require('node:path');
 const { ReviewService } = require('../src/service');
 const { startBridge, bridgeRequest } = require('../src/bridge');
@@ -115,6 +116,102 @@ for (const agent of ['codex', 'claude', 'auggie']) for (const lenses of [false, 
   assert.equal(await fs.readFile(path.join(repo.directory, 'file.c'), 'utf8'), 'keep my local changes\n');
   assert.equal(repo.git('worktree', 'list', '--porcelain').split('\n').filter(l => l.startsWith('worktree ')).length, 1);
   assert.equal((await bridgeRequest(connection, 'list_reviews', {}))[0].id, run.id);
+});
+
+// Installed lreview with Gerrit, gerrit-cli and the agents replaced. Without
+// `claude` on PATH it used to find the conflicts and then fail to report them.
+for (const [agent, wanted] of [['auggie', 'on'], ['auggie', 'off'], ['auggie', 'signed out'], ['codex', 'on'], ['codex', 'off'], ['codex', 'signed out'],
+  ['claude', 'on'], ['claude', 'off']]) test(`installed lreview, ${agent} review of a conflicting Gerrit patch, conflicts report ${wanted}`, {
+  skip: !process.env.LREVIEW_TEST_EXECUTABLE && 'Set LREVIEW_TEST_EXECUTABLE to an installed lreview.',
+}, async t => {
+  let service;
+  t.after(() => service?.dispose());
+  const repo = await repository(t), prompts = await testPrompts(repo);
+  await repo.commit('first\n', 'LU-1: first');
+  const sha = await repo.commit('second\n', 'LU-2: second');
+  const origin = 'https://review.whamcloud.com', project = 'fs/lustre-release';
+  repo.git('update-ref', 'refs/changes/01/101/1', sha);
+  repo.git('remote', 'add', 'origin', `${origin}/${project}`);
+  const tools = path.join(repo.directory, 'tools'), python = path.join(repo.directory, 'python');
+  await fs.mkdir(tools); await fs.mkdir(python);
+  await fs.writeFile(path.join(python, 'sitecustomize.py'), `
+import os
+try:
+    from gerrit_cli import client
+except ImportError:
+    client = None
+if client:
+    os.environ.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="url.${repo.directory}.insteadOf", GIT_CONFIG_VALUE_0="${origin}/${project}")
+    class Rest:
+        kwargs = {}
+        def get(self, *args, **kwargs):
+            return {}
+    class Offline(client.GerritCommentsClient):
+        def __init__(self, url=None, **kwargs):
+            self.url, self.rest = url, Rest()
+        def get_change_detail(self, number, *args, **kwargs):
+            return {"project": "${project}", "subject": "LU-2: second", "branch": "master", "status": "NEW",
+                    "current_revision": "${sha}", "revisions": {"${sha}": {"_number": 1, "ref": "refs/changes/01/101/1"}}}
+    client.GerritCommentsClient = Offline
+`);
+  const calls = path.join(repo.directory, 'claude-calls');
+  const gerrit = await script(tools, 'gerrit', `
+    if (process.argv[2] !== 'conflicts') process.exit(2);
+    console.log(JSON.stringify({ change: 101, patchset: 1, branch: 'master', status: 'ok', silent_only: [], watch: [], errors: [],
+      counts: { candidates: 1, tried: 1 }, conflicts: [{ cn: 202, subject: 'Other change', files: ['file.c'], landing: 'conflict/conflict' }] }));
+  `);
+  const reviewer = `
+    const cp = require('child_process'), fs = require('fs');
+    const sha = cp.execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    fs.writeFileSync('gerrit-review.json', JSON.stringify({ message: 'Verified', comments: { 'file.c': [{ line: 1, message: 'A finding' }] } }));
+    fs.writeFileSync('review-metadata.json', JSON.stringify({ author: 'Test', sha, subject: 'LU-2: second', 'issues-found': 1, 'issue-severity-score': 'low', 'issue-severity-explanation': 'Test' }));
+    console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } }));
+  `;
+  // One client reviews as Claude Code and writes the report, as the real one does.
+  const claude = await script(tools, 'claude', `
+    if (process.cwd().includes('kreview_conflicts_')) {
+      require('fs').appendFileSync(${JSON.stringify(calls)}, 'report\\n');
+      require('child_process').execFileSync('gerrit', ['conflicts', '101']);
+      require('fs').writeFileSync('landing-conflicts.md', 'Move the hunk below change 202.');
+      console.log(JSON.stringify({ type: 'result', total_cost_usd: 0.07, usage: { input_tokens: 9, output_tokens: 3 } }));
+    } else { ${reviewer} }
+  `);
+  const binary = agent === 'claude' ? claude : await script(tools, agent, reviewer);
+  // Neither tool is on PATH; a real claude of this machine must not run either.
+  const environment = { PYTHONPATH: python, PATH: (process.env.PATH || '').split(path.delimiter).filter(folder =>
+    !['claude', 'gerrit'].some(name => existsSync(path.join(folder, name)))).join(path.delimiter) };
+  const before = Object.fromEntries(Object.keys(environment).map(key => [key, process.env[key]]));
+  Object.assign(process.env, environment);
+  t.after(() => { for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value; });
+  service = new ReviewService({ storage: path.join(repo.directory, 'runs'),
+    findConflicts: async patch => ({ number: patch.number, rows: [{ number: 202, kind: 'merge' }] }),
+    settings: async () => ({ lreview: process.env.LREVIEW_TEST_EXECUTABLE, promptsDir: prompts, jobs: 1, timeout: 60, mode: 'light',
+      conflictReport: wanted !== 'off', gerrit, ...(wanted === 'on' ? { claude } : {}), [agent]: binary }),
+    discoverModels: async () => [{ id: agent === 'codex' ? 'gpt-6.1-sol' : 'opus', name: 'Test', isDefault: true, efforts: ['medium'] }] });
+  await service.initialize();
+  service.setRepositories([repo.directory]);
+  const run = await service.start({ agent, effort: 'medium', gerritPatches: [{ number: 101, patchset: 1, project, revision: sha, subject: 'LU-2: second', url: `${origin}/c/${project}/+/101/1` }] });
+  await until(() => !['running', 'cancelling'].includes(service.get(run.id).status), 30000);
+  const done = service.get(run.id), [result] = done.results;
+  assert.equal(done.status, 'completed', `${done.error}\n${done.log}`);
+  assert.equal(result.comments[0].message, 'A finding');
+  // The conflicts are listed whatever the setting says.
+  assert.deepEqual(result.conflicts.data.rows.map(row => row.number), [202]);
+  const started = await fs.readFile(calls, 'utf8').catch(() => '');
+  const [report] = await service.reportFiles(run.id), text = await fs.readFile(report, 'utf8');
+  if (wanted === 'on') {
+    assert.equal(started, 'report\n', 'one Claude session writes the report');
+    assert.deepEqual(result.conflictReport, { text: 'Move the hunk below change 202.', costUsd: 0.07 }, done.log);
+    assert.match(text, /## Landing conflicts[\s\S]*Move the hunk below change 202\./);
+    // The record lreview post reads for the Gerrit message.
+    const summary = JSON.parse(await fs.readFile(path.join(done.directory, 'artifacts', 'summary.json'), 'utf8'));
+    assert.equal(Object.values(summary)[0].conflicts.status, 'report');
+  } else {
+    assert.equal(started, '', 'no Claude session without permission');
+    assert.equal(result.conflictReport, undefined);
+    assert.doesNotMatch(text, /Landing conflicts/);
+    assert.equal(/No conflicts report: Claude Code is not connected/.test(done.log), wanted === 'signed out');
+  }
 });
 
 test('installed lreview keeps four openable reviews when the fifth worker reaches its limit', {

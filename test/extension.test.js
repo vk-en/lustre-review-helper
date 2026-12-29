@@ -24,10 +24,10 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
     if(process.argv[2]==='--version'){console.log('gerrit 0.2.24');process.exit(0);}
     if(process.argv[2]==='conflicts') {
       const fs = require('fs'), path = require('path'), args = process.argv.slice(3);
-      const expected = ['https://review.whamcloud.com/64086', '--repo', __dirname, '--full'];
-      if(JSON.stringify(args.slice(0,4))!==JSON.stringify(expected) || process.env.GERRIT_URL!=='https://review.whamcloud.com') process.exit(4);
-      const hunks = args.length > 4;
-      if(hunks && args.slice(4).join(' ')!=='--hunks-for 64099') process.exit(4);
+      const expected = ['https://review.whamcloud.com/64086', '--repo', __dirname, '--full', '--all'];
+      if(JSON.stringify(args.slice(0,5))!==JSON.stringify(expected) || process.env.GERRIT_URL!=='https://review.whamcloud.com') process.exit(4);
+      const hunks = args.length > 5;
+      if(hunks && args.slice(5).join(' ')!=='--hunks-for 64099') process.exit(4);
       fs.appendFileSync(path.join(__dirname,'conflict-calls'), JSON.stringify(args)+'\\n');
       const ps = fs.existsSync(path.join(__dirname,'changed-candidate')) ? 2 : 1;
       const other = {cn:64099,ps,commit:String(ps).repeat(40),subject:'Overlapping change',files:['file.c'],
@@ -89,7 +89,7 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   await script(claudeDirectory, 'claude', `
     if(process.argv[2]==='--version') { console.log('2.1.301 (Claude Code)'); process.exit(0); }
     if(process.argv[2]==='mcp') { console.log('Added stdio MCP server'); process.exit(0); }
-    if(process.argv[2]==='auth') { console.log(JSON.stringify({loggedIn:true})); process.exit(0); }
+    if(process.argv[2]==='auth') { console.log(JSON.stringify({loggedIn:!require('fs').existsSync(require('path').join(__dirname,'signed-out'))})); process.exit(0); }
     require('readline').createInterface({input:process.stdin}).on('line', line => {
       const m=JSON.parse(line);
       const response=m.request.subtype==='get_usage'?{rate_limits:{five_hour:{utilization:10,resets_at:'2099-01-01T00:00:00Z'}}}:{models:[
@@ -172,7 +172,10 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
       const sha=require('child_process').execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),markdown='markdown/64086_ps2.md';
       fs.writeFileSync(path.join(dest,markdown),'# Gerrit review completed');
       const mode=args[args.indexOf('--mode')+1];
-      summary['64086'+(mode==='light'?'-light':'')]={sha,local:false,number:64086,patchset:2,repository:'fs/lustre-release',base_url:'https://review.whamcloud.com',mode,status:'clean',markdown,tokens:1500,cost_usd:0.2};
+      summary['64086'+(mode==='light'?'-light':'')]={sha,local:false,number:64086,patchset:2,repository:'fs/lustre-release',base_url:'https://review.whamcloud.com',mode,status:'clean',markdown,tokens:1500,cost_usd:0.2,
+        conflicts:args.includes('--conflicts')?{status:'report',collisions:['conflict 64099'],report:'Move the hunk.',cost_usd:0.07}:null};
+      const bin=process.env.PATH.split(path.delimiter)[0];
+      fs.appendFileSync(path.join(__dirname,'gerrit-reviews.jsonl'),JSON.stringify([args.filter(a=>/^--(no-)?conflicts$/.test(a)).join(' '),...['claude','gerrit'].map(name=>fs.existsSync(path.join(bin,name)))])+'\\n');
     }
     fs.writeFileSync(path.join(dest,'summary.json'),JSON.stringify(summary));
     console.log('run started');
@@ -832,6 +835,16 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.equal(messages.at(-1).lenses,true);
   await receive({type:'publishGerrit',id:draftId});
   assert.equal(messages.at(-1).gerritRun.publication.status, 'drafted');
+  // Until the user asks for a report, lreview gets no permission to start Claude for it.
+  const gerritReviews = async () => (await fs.readFile(path.join(repo.directory,'gerrit-reviews.jsonl'),'utf8')).trim().split('\n').map(JSON.parse);
+  assert.equal(messages.at(-1).conflictReport,false,'the report is off by default');
+  assert.deepEqual(await gerritReviews(),[['--no-conflicts',true,false]]);
+  assert.deepEqual(reset.getReview(draftId).results[0].conflicts.data.rows.map(row=>row.number),[64099,64100],'found conflicts are listed without it');
+  assert.equal(reset.getReview(draftId).results[0].conflictReport,undefined);
+  await receive({type:'conflictReport',value:'true'});
+  assert.equal(settings.conflictReport,undefined,'only boolean checkbox values are accepted');
+  await receive({type:'conflictReport',value:true});
+  assert.deepEqual([settings.conflictReport,messages.at(-1).conflictReport],[true,true]);
   const draftRow = messages.at(-1).gerritHistory.find(row => row.runId === draftId);
   assert.deepEqual([draftRow.gerrit.drafted, draftRow.gerrit.published], [true, false]);
   assert.ok(messages.at(-1).queue.waiting.some(item => item.number === 64086), 'a private draft leaves the change in Waiting Review');
@@ -901,15 +914,26 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   await receive({type:'section',value:'history'});
   await until(()=>messages.at(-1).gerritRun?.gerritState?.changed);
   const conflictCalls = () => fs.readFile(path.join(repo.directory,'conflict-calls'),'utf8');
-  await assert.rejects(conflictCalls(), {code:'ENOENT'}, 'opening the card does not run trial merges');
-  await receive({type:'checkConflicts',id:remoteId});
+  const conflictCount = async () => (await conflictCalls()).trim().split('\n').length;
+  assert.deepEqual((await gerritReviews()).at(-1),['--conflicts',true,true]);
+  assert.equal(await conflictCount(),2,'each review checks its patch once, and opening the card does not check it again');
   const scan = () => messages.at(-1).gerritRun.conflictScan;
+  const [remoteResult] = messages.at(-1).gerritRun.results;
+  assert.equal(scan(),undefined);
+  assert.deepEqual(remoteResult.conflicts.data.rows.map(row=>[row.number,row.kind]),[[64099,'merge'],[64100,'duplicate']]);
+  assert.ok(Date.parse(remoteResult.conflicts.checkedAt));
+  assert.deepEqual(JSON.parse(JSON.stringify(remoteResult.conflictReport)),{text:'Move the hunk.',costUsd:.07});
+  // Hunks open right from the conflicts the review found.
+  await receive({type:'checkConflicts',id:remoteId,other:64099});
+  assert.match(shown.at(-1).document.path,/Gerrit-64086-PS3-64099-PS1\.diff$/);
+  assert.equal(scan().error,undefined);
+  await receive({type:'checkConflicts',id:remoteId});
   assert.deepEqual([scan().data.ps,scan().data.tried,scan().data.candidates],[3,2,3],'the checked PS can differ from the one reviewed');
   assert.deepEqual(scan().data.rows.map(item=>[item.number,item.kind]),[[64099,'merge'],[64100,'duplicate']]);
   assert.deepEqual(scan().data.rows[1].notes,['sanity.sh · duplicate-test · test_312','obd_support.h · duplicate-value · 0x1234']);
   assert.deepEqual([scan().data.rows[0].first,scan().data.rows[0].second],['clean','conflict']);
   await receive({type:'checkConflicts',id:remoteId,other:77777});
-  assert.equal((await conflictCalls()).trim().split('\n').length,1,'only listed collisions can request hunks');
+  assert.equal(await conflictCount(),4,'only listed collisions can request hunks');
   await receive({type:'checkConflicts',id:remoteId,other:64099});
   const hunkDoc = shown.at(-1).document;
   assert.match(hunkDoc.path,/Gerrit-64086-PS3-64099-PS1\.diff$/);
@@ -1091,4 +1115,35 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.equal(messages.at(-1).statsRun, undefined, 'leaving Review clears the batch');
   await until(() => latest.getReview(partial.id).commits.length === 1);
   assert.deepEqual(errors, []);
+  // The report with another agent: Claude Code and gerrit are put on lreview's PATH.
+  await until(()=>messages.at(-1).busy===false);
+  const patch = {number:64086,patchset:2,project:'fs/lustre-release',url:'https://review.whamcloud.com/64086/2',subject:'LU-12345: Gerrit patch'};
+  const reviewAs = async agent => {
+    const {id} = await latest.startReview({agent,gerritPatches:[patch],source:'mcp'});
+    await until(()=>latest.getReview(id).status==='completed');
+    return latest.getReview(id);
+  };
+  assert.equal(settings.conflictReport,true);
+  assert.equal((await reviewAs('auggie')).results[0].conflictReport.text,'Move the hunk.');
+  assert.deepEqual((await gerritReviews()).at(-1),['--conflicts',true,true]);
+  // Signed out of Claude Code: the choice is kept but starts nothing, and cannot be made.
+  await fs.writeFile(path.join(claudeDirectory,'signed-out'),'');
+  await receive({type:'connections'});
+  const claudeStatus = () => messages.at(-1).connections.find(entry=>entry.agent==='claude').status;
+  await until(()=>claudeStatus()==='disconnected');
+  const signedOut = await reviewAs('auggie');
+  assert.deepEqual((await gerritReviews()).at(-1),['--no-conflicts',false,false]);
+  assert.match(signedOut.log,/No conflicts report: Claude Code is not connected/);
+  assert.equal(signedOut.results[0].conflicts.data.rows.length,2,'the conflicts are still listed');
+  errors.length=0;
+  await receive({type:'conflictReport',value:false});
+  assert.equal(settings.conflictReport,false,'it can always be turned off');
+  await receive({type:'conflictReport',value:true});
+  assert.match(errors.pop(),/Claude Code is not connected/);
+  assert.equal(settings.conflictReport,false);
+  await fs.unlink(path.join(claudeDirectory,'signed-out'));
+  await receive({type:'connections'});
+  await until(()=>claudeStatus()==='connected');
+  await receive({type:'conflictReport',value:true});
+  assert.equal(settings.conflictReport,true);
 });
