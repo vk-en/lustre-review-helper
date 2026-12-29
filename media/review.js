@@ -1721,6 +1721,12 @@ function foldable(key, text) {
   node.append(element('summary', text));
   return node;
 }
+// Conflicts are those of an open change: a Gerrit review's own, or a local
+// commit's while Gerrit holds this very commit as the current patchset.
+function hasOpenChange(run) {
+  const live = run.gerritState || {};
+  return (!!run.gerritPatch || live.link?.state === 'current') && !['MERGED', 'ABANDONED'].includes(live.status);
+}
 function patchConflicts(run) {
   const section = element('section', undefined, 'rc-sec rc-conflicts'), scan = run.conflictScan;
   // Found beside the review, until a new check of the current patchset.
@@ -1860,7 +1866,7 @@ function renderHistoryStats(run, id = 'historyStats') {
   }
   if (rows.childNodes.length) top.append(rows);
   panel.append(top);
-  if (patch && !['MERGED', 'ABANDONED'].includes(live.status)) panel.append(patchConflicts(run));
+  if (hasOpenChange(run)) panel.append(patchConflicts(run));
 
   if (files.length) {
     const section = element('div', undefined, 'rc-sec');

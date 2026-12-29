@@ -262,7 +262,8 @@ Every review, kept per repository, in two tabs: **Local** and **Gerrit**.
   problems come from the original change (**Upstream**), from the **Backport**
   itself, or from both. *No findings* means that the review found nothing at all.
 - **Conflicts** of a Gerrit patch with other open changes, found beside every
-  review without using a model. Turn on **Write a conflicts report** in
+  review without using a model, or on request for a local commit that is on
+  Gerrit as it is. Turn on **Write a conflicts report** in
   AI Settings → Other and Claude Code also writes how to resolve them.
 
 </td>

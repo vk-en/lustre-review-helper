@@ -937,9 +937,18 @@ async function activate(context) {
     await showSnapshot(`Gerrit-${patch.number}-PS${patch.patchset}-${target.id}.txt`, content);
   });
 
+  const shownReport = () => { const { gerritRun, run } = state(); return historyTab === 'gerrit' ? gerritRun : run; };
+  // The change whose conflicts the card of a report can check. A local commit
+  // has one while Gerrit holds this very commit as the current patchset: the
+  // conflicts of another version say nothing about the reviewed one.
+  const reportChange = report => {
+    if (report.gerritPatch) return report.gerritPatch;
+    const { link } = report.gerritState;
+    return link.state === 'current' ? { number: link.number, project: projectInfo.project } : undefined;
+  };
   async function checkPatchConflicts(id, other) {
-    const report = state().gerritRun;
-    if (!report?.gerritPatch || report.id !== id || historyTab !== 'gerrit') return;
+    const report = shownReport(), patch = report?.id === id ? reportChange(report) : undefined;
+    if (!patch) return;
     // The conflicts found beside the review stand until a new check.
     const saved = report.results?.[0]?.conflicts;
     const previous = conflictScan?.id === id ? conflictScan : saved?.data ? { data: saved.data } : undefined;
@@ -953,9 +962,14 @@ async function activate(context) {
     conflictScan = scan;
     update();
     try {
-      const patch = report.gerritPatch;
       const { summary, hunks } = await readConflicts(await findGerritCli(), patch, report.repo, { other, signal: request.signal });
       if (request.signal.aborted) return;
+      // The link of a local commit can be some minutes old.
+      if (!report.gerritPatch && summary.revision !== report.reportSha) {
+        scan.data = undefined;
+        scan.error = t('Gerrit now has another version of this commit: PS {ps}.', { ps: summary.ps });
+        return;
+      }
       scan.data = summary;
       if (!pair) return;
       const fresh = summary.rows.find(item => item.number === other && item.kind === 'merge');
@@ -964,7 +978,7 @@ async function activate(context) {
         scan.error = t('The branch or patchsets changed. Select a conflict from the updated results.');
       } else if (!hunks) {
         scan.error = t('Gerrit CLI returned no text hunks for this pair.');
-      } else if (section === 'history' && historyTab === 'gerrit' && state().gerritRun?.id === id) {
+      } else if (section === 'history' && shownReport()?.id === id) {
         await showSnapshot(`Gerrit-${patch.number}-PS${summary.ps}-${other}-PS${fresh.ps}.diff`, hunks);
       }
     } catch (error) {

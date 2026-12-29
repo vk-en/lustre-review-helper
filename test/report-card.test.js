@@ -29,6 +29,16 @@ test('the card of a backport says whose problems it found; another review has no
   assert.deepEqual(['upstream', 'both', 'backport', undefined].map(sourceChip), ['Upstream', 'Upstream / Backport', 'Backport', undefined]);
 });
 
+test('conflicts are offered for an open change: a Gerrit review, or a local commit that Gerrit holds as it is', () => {
+  const hasOpenChange = Function(`${cut('function hasOpenChange(', '\n}\n')}\nreturn hasOpenChange;`)();
+  const patch = status => ({ gerritPatch: { number: 1 }, gerritState: { kind: 'gerrit', status } });
+  const local = (state, status) => ({ gerritState: { kind: 'local', link: { state }, status } });
+  assert.deepEqual([patch(), patch('NEW'), patch('MERGED'), patch('ABANDONED')].map(hasOpenChange), [true, true, false, false]);
+  assert.deepEqual([local('current'), local('current', 'NEW'), local('current', 'MERGED')].map(hasOpenChange), [true, true, false]);
+  assert.deepEqual(['outdated', 'merged', 'abandoned', 'none', 'unknown', 'checking'].map(state => hasOpenChange(local(state))), Array(6).fill(false));
+  assert.equal(hasOpenChange({}), false);
+});
+
 test('files with inherited problems are listed like the others', () => {
   const findingFiles = Function(`${cut('const FINDING_ORDER =', ';\n')}${cut('const commitFile =', ';\n')}${cut('const findingKind =', ';\n')}${cut('function findingFiles(', '\n}\n')}\nreturn findingFiles;`)();
   assert.deepEqual(findingFiles({ results: [{ comments: [{ file: 'COMMIT_MSG', message: '(minor) No Fixes: tag.' },

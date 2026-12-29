@@ -30,7 +30,7 @@ async function setup(t) {
 
   const stateFile = path.join(repo.directory, 'gerrit-state.json'), callFile = path.join(repo.directory, 'gerrit-calls');
   const gerritPath = await script(repo.directory, 'gerrit', `
-    const fs=require('fs'),args=process.argv.slice(2),{offline,changes}=JSON.parse(fs.readFileSync(${JSON.stringify(stateFile)},'utf8'));
+    const fs=require('fs'),args=process.argv.slice(2),{offline,changes,conflicts}=JSON.parse(fs.readFileSync(${JSON.stringify(stateFile)},'utf8'));
     if(args[0]==='--version'){console.log('gerrit 0.2.45');process.exit(0);}
     if(args[0]==='check'){console.log(JSON.stringify({status:'connected',authenticated:true}));process.exit(0);}
     fs.appendFileSync(${JSON.stringify(callFile)},args.join(' ')+'\\n');
@@ -39,9 +39,10 @@ async function setup(t) {
       const query=args.at(-1),found=changes.filter(c=>query.split(' OR ').includes('change:'+c.number)||query==='change:'+c.changeId+' project:'+${JSON.stringify(PROJECT)});
       console.log(JSON.stringify({changes:found.map(c=>({number:c.number,project:${JSON.stringify(PROJECT)},branch:c.branch,status:c.status,updated:c.closed,...(c.status==='MERGED'?{submitted:c.closed}:{})}))}));process.exit(0);
     }
+    if(args[0]==='conflicts'){console.log(JSON.stringify(conflicts));process.exit(0);}
     const c=args[0]==='info'&&changes.find(c=>args[1]==='https://review.whamcloud.com/'+c.number);
     if(!c)process.exit(4);
-    console.log(JSON.stringify({change_number:c.number,change_id:c.changeId,project:${JSON.stringify(PROJECT)},branch:c.branch,status:c.status,current_patchset:1,current_revision:'e'.repeat(40)}));
+    console.log(JSON.stringify({change_number:c.number,change_id:c.changeId,project:${JSON.stringify(PROJECT)},branch:c.branch,status:c.status,current_patchset:1,current_revision:c.revision||'e'.repeat(40)}));
   `);
   const gerrit = async state => fs.writeFile(stateFile, JSON.stringify(state));
   const calls = async () => (await fs.readFile(callFile, 'utf8').catch(() => '')).split('\n').filter(Boolean);
@@ -61,7 +62,7 @@ async function setup(t) {
   };
   const kept = async () => (await fs.readdir(runs)).map(run => names.get(run)).sort();
 
-  const activate = () => extension(t, { directory: repo.directory, root, head: start, settings: { gerritPath } });
+  const activate = shown => extension(t, { directory: repo.directory, root, head: start, settings: { gerritPath }, shown });
   return { start, commit, gerrit, calls, review, kept, activate };
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 400));
@@ -129,6 +130,52 @@ test('a Gerrit check that fails is repeated soon, and the newest answer counts',
   await until(() => last().gerritRun?.gerritState?.status === 'MERGED');
   minute(); await until(async () => !(await kept()).length);
   assert.equal(await searches(), before, 'no search was needed');
+  assert.deepEqual(errors, []);
+  await stop();
+});
+
+test('the conflicts of a local commit are checked while Gerrit holds this very commit', async t => {
+  const { start, commit, gerrit, calls, review, activate } = await setup(t);
+  const same = commit(start, 'LU-6 pushed', 6), amended = commit(start, 'LU-7 amended', 7), closed = commit(start, 'LU-8 abandoned', 8);
+  const runs = {};
+  for (const [name, sha] of Object.entries({ same, amended, closed })) runs[name] = await review(name, { sha });
+  const change = (number, digit, status, revision) => ({ number, changeId: id(digit), branch: 'b9_0', status, revision, closed: gerritDate(Date.now()) });
+  const other = { cn: 300, ps: 1, commit: 'c'.repeat(40), subject: 'Other change', files: ['file.c'], landing: { target_first: 'conflict', candidate_first: 'conflict' },
+    hunks: { landing: { 'file.c': [{ line: 1, kind: 'edit-edit', order: 'candidate_first', text: '<<<<<<<' }] } } };
+  const conflicts = { change: 106, project: PROJECT, branch: 'b9_0', patchset: 1, commit: same, tip: 'b'.repeat(40), status: 'ok',
+    counts: { tried: 1, candidates: 2 }, conflicts: [other], watch: [], silent_only: [], errors: [] };
+  const changes = [change(106, 6, 'NEW', same), change(107, 7, 'NEW', 'd'.repeat(40)), change(108, 8, 'ABANDONED', closed)];
+  await gerrit({ changes, conflicts });
+  const shown = [], { errors, stop, receive, last } = await activate(shown);
+  const checks = async () => (await calls()).filter(line => line.startsWith('conflicts'));
+  await receive({ type: 'section', value: 'history' });
+  const open = async (name, state) => {
+    const { id: report } = await until(() => last().history?.find(entry => entry.id.startsWith(runs[name])));
+    await receive({ type: 'history', id: report });
+    await until(() => last().run?.gerritState?.link?.state === state);
+    return report;
+  };
+
+  for (const [name, state] of [['amended', 'outdated'], ['closed', 'abandoned']]) {
+    await receive({ type: 'checkConflicts', id: await open(name, state) });
+    assert.equal(last().run.conflictScan, undefined, state);
+  }
+  assert.deepEqual(await checks(), [], 'another version of a commit has other conflicts');
+
+  const report = await open('same', 'current');
+  assert.deepEqual(await checks(), [], 'only on request');
+  await receive({ type: 'checkConflicts', id: report });
+  assert.match((await checks()).join('\n'), /^conflicts https:\/\/review\.whamcloud\.com\/106 --repo \S+ --full --all$/);
+  const { data, error } = last().run.conflictScan;
+  assert.deepEqual([error, data.number, data.ps, data.rows.map(row => row.number)], [undefined, 106, 1, [300]]);
+  await receive({ type: 'checkConflicts', id: report, other: 300 });
+  assert.match(shown.at(-1), /Gerrit-106-PS1-300-PS1\.diff$/);
+
+  // A new patchset, which the link does not know yet.
+  await gerrit({ changes, conflicts: { ...conflicts, patchset: 2, commit: 'd'.repeat(40) } });
+  await receive({ type: 'checkConflicts', id: report });
+  assert.equal(last().run.conflictScan.data, undefined);
+  assert.match(last().run.conflictScan.error, /another version of this commit: PS 2/);
   assert.deepEqual(errors, []);
   await stop();
 });

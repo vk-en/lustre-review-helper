@@ -3,6 +3,7 @@
  "Conflict check timed out.": "競合チェックがタイムアウトしました。",
  "Conflict check failed. Check gerrit-cli, Git 2.40 or newer, and access to the project remote.": "競合チェックに失敗しました。gerrit-cli、Git 2.40 以降、およびプロジェクトのリモートへのアクセスを確認してください。",
  "The branch or patchsets changed. Select a conflict from the updated results.": "ブランチまたはパッチセットが変わりました。更新された結果から競合を選択してください。",
+ "Gerrit now has another version of this commit: PS {ps}.": "Gerrit には現在、このコミットの別のバージョンがあります: PS {ps}。",
  "Gerrit CLI returned no text hunks for this pair.": "Gerrit CLI はこの組み合わせの競合箇所のテキストを返しませんでした。",
  "Checking conflicts…": "競合を確認中…",
  "Check current patchset for conflicts": "現在のパッチセットの競合を確認",

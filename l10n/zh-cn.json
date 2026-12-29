@@ -3,6 +3,7 @@
  "Conflict check timed out.": "冲突检查超时。",
  "Conflict check failed. Check gerrit-cli, Git 2.40 or newer, and access to the project remote.": "冲突检查失败。请确认 gerrit-cli、Git 2.40 或更高版本以及项目远程仓库的访问权限。",
  "The branch or patchsets changed. Select a conflict from the updated results.": "分支或补丁集已更改。请从更新后的结果中选择冲突。",
+ "Gerrit now has another version of this commit: PS {ps}.": "Gerrit 上现在是此提交的另一个版本：PS {ps}。",
  "Gerrit CLI returned no text hunks for this pair.": "Gerrit CLI 未返回这对变更的文本冲突块。",
  "Checking conflicts…": "正在检查冲突…",
  "Check current patchset for conflicts": "检查当前补丁集的冲突",

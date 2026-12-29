@@ -54,8 +54,9 @@ async function until(fn, timeout = 8000) {
 }
 
 // The whole extension over a repository, with its clock and long timers in the
-// hands of the test. Programs it is not given count as not installed.
-async function extension(t, { directory, root, head, settings: chosen = {}, saved = new Map() }) {
+// hands of the test. Programs it is not given count as not installed. The
+// editor opens no documents unless the test passes a list for them, as shown.
+async function extension(t, { directory, root, head, settings: chosen = {}, saved = new Map(), shown }) {
   const now = Date.now, clock = { ahead: 0 };
   Date.now = () => now() + clock.ahead;
   t.after(() => { Date.now = now; });
@@ -66,17 +67,20 @@ async function extension(t, { directory, root, head, settings: chosen = {}, save
   let provider, receive;
   const vscode = {
     workspace: { isTrusted: true, workspaceFolders: [{ uri: uri(root) }], getConfiguration: () => ({ get: (key, fallback) => settings[key] ?? fallback, inspect: () => ({}), update: async () => {} }),
+      ...(shown ? { openTextDocument: async target => ({ uri: target, lineCount: 1 }) } : {}),
       registerTextDocumentContentProvider: disposable, onDidCloseTextDocument: disposable, onDidChangeWorkspaceFolders: disposable, onDidChangeConfiguration: disposable },
     StatusBarAlignment: { Left: 1 }, CommentMode: { Preview: 1 }, CommentThreadCollapsibleState: { Expanded: 1 }, ConfigurationTarget: { Global: 1, Workspace: 2 },
     env: { language: 'en' },
     window: { createStatusBarItem: () => ({ show: noop, dispose: noop }), onDidChangeWindowState: disposable, onDidCloseTerminal: disposable,
       createOutputChannel: () => ({ appendLine: line => log.push(line), append: noop, clear: noop, show: noop, dispose: noop }),
+      showTextDocument: async document => shown.push(document.uri.path),
       showErrorMessage: message => errors.push(message), registerWebviewViewProvider: (name, value) => { provider = value; return disposable(); } },
     commands: { registerCommand: (id, fn) => { commands.set(id, fn); return disposable(); }, executeCommand: async (id, ...args) => commands.get(id)?.(...args) },
     comments: { createCommentController: () => ({ createCommentThread: () => ({ dispose: noop }), dispose: noop }) },
     extensions: { getExtension: name => name === 'vscode.git' ? { activate: async () => ({ getAPI: () => ({ repositories: [{ rootUri: uri(root),
       state: { HEAD: { commit: head, name: 'work' }, onDidChange: disposable } }], onDidOpenRepository: disposable, onDidCloseRepository: disposable }) }) } : undefined },
-    Uri: { parse: value => value, file: uri, joinPath: (base, ...parts) => uri(path.join(base.fsPath, ...parts)), from: parts => ({ ...parts }) },
+    Position: class {}, Range: class {},
+    Uri: { parse: value => value, file: uri, joinPath: (base, ...parts) => uri(path.join(base.fsPath, ...parts)), from: parts => ({ ...parts, toString: () => JSON.stringify(parts) }) },
   };
   const extensionPath = path.resolve(__dirname, '..'), file = path.join(extensionPath, 'src/extension.js'), nativeRequire = createRequire(file), module = { exports: {} };
   vm.runInNewContext(await fs.readFile(file, 'utf8'), { module, require: name => name === 'vscode' ? vscode : nativeRequire(name),

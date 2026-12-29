@@ -3,6 +3,7 @@
  "Conflict check timed out.": "Время проверки конфликтов истекло.",
  "Conflict check failed. Check gerrit-cli, Git 2.40 or newer, and access to the project remote.": "Проверка конфликтов не удалась. Проверьте gerrit-cli, версию Git (2.40 или новее) и доступ к удалённому репозиторию проекта.",
  "The branch or patchsets changed. Select a conflict from the updated results.": "Ветка или патчсеты изменились. Выберите конфликт в обновлённом списке.",
+ "Gerrit now has another version of this commit: PS {ps}.": "Теперь в Gerrit другая версия этого коммита: PS {ps}.",
  "Gerrit CLI returned no text hunks for this pair.": "Gerrit CLI не вернул текстовых фрагментов для этой пары патчей.",
  "Checking conflicts…": "Проверка конфликтов…",
  "Check current patchset for conflicts": "Проверить текущий патчсет на конфликты",

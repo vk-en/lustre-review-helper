@@ -471,7 +471,10 @@ host. The existing lreview backend depends on POSIX process groups and
   identifies the patchset and branch tested, when they were checked, collisions
   in either landing order, duplicate test numbers or fail_loc values, and,
   folded, functions edited on both sides. **Check current patchset for
-  conflicts** runs the check again. **Show conflict
+  conflicts** runs the check again. It uses no model and writes no report. The
+  card of a local commit has this button too while its change is open and the
+  current patchset is this very commit. Nothing is checked there until it is
+  clicked, and the result is not saved with the review. **Show conflict
   hunks** fetches the marked regions for the selected pair in a read-only editor.
   The check reads Gerrit and fetches Git objects. It requires Git 2.40 or newer.
   A failed check does not fail the review.
