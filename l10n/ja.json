@@ -485,6 +485,7 @@
  "Choose a Gerrit review.": "Gerrit のレビューを選んでください。",
  "Already published by another review as {signature}.": "別のレビューによって {signature} として公開済みです。",
  "Already published by another review.": "別のレビューによって公開済みです。",
+ "Update lreview to {version} or newer.": "lreview を {version} 以降に更新してください。",
  "Install lreview in AI Settings.": "AI 設定で lreview をインストールしてください。",
  "Install gerrit-cli in AI Settings.": "AI 設定で gerrit-cli をインストールしてください。",
  "Lock Publish to Gerrit": "Gerrit への公開をロック",

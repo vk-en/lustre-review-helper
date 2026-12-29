@@ -488,6 +488,7 @@
  "Choose a Gerrit review.": "Выберите обзор Gerrit.",
  "Already published by another review as {signature}.": "Уже опубликовано другим обзором как {signature}.",
  "Already published by another review.": "Уже опубликовано другим обзором.",
+ "Update lreview to {version} or newer.": "Обновите lreview до версии {version} или новее.",
  "Install lreview in AI Settings.": "Установите lreview в настройках ИИ.",
  "Install gerrit-cli in AI Settings.": "Установите gerrit-cli в настройках ИИ.",
  "Lock Publish to Gerrit": "Заблокировать публикацию в Gerrit",

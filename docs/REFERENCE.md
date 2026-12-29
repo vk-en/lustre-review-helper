@@ -30,7 +30,7 @@ use for self-review.
    then on PATH. Only the agent you select needs to be installed.
    For **Augment**, install the official [Auggie CLI](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli)
    (`npm install -g @augmentcode/auggie`) and run `auggie auth login`.
-   Use a current `lreview` with both `--lenses` and `--no-lenses` in `lreview run --help`.
+   `lreview` must be 0.7.1 or newer (`lreview --version`).
    An Augment IDE login alone does not configure this CLI integration.
 
 3. Install **Lustre Review Helper** from the Visual Studio Marketplace: search
@@ -86,12 +86,15 @@ host. The existing lreview backend depends on POSIX process groups and
   in its tooltip: a missing or outdated utility, no signed-in agent, no
   model. When the panel is narrow the tabs read Acc and Util, then tighten,
   then show icons. The chosen tab is remembered; a review that cannot start
-  opens the tab that holds the fix (Utilities for a missing lreview,
+  opens the tab that holds the fix (Utilities for a missing or old lreview,
   Accounts for an agent that is not signed in).
   **Utilities** lists **git**, **lreview**, **gerrit-cli** and **gerrit-dashboard**; **Accounts** has
   connection cards for all three agents. **?** opens the official setup guide; its immediate
   tooltip displays the destination URL. The **lreview** card shows installation
   status, executable path, and version when `lreview --version` provides it.
+  lreview 0.7.1 or newer is required. This is the version of the `lreview`
+  package, not of the toolkit release. With an older one the card turns red,
+  and reviews cannot start from Review or MCP until it is updated.
   Its **?** always links to GitHub, including when lreview is installed.
   The **git** card shows the version and PATH location of `git`, the one every
   Git call of the extension and lreview runs. Git 2.24 or newer is required

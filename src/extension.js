@@ -14,7 +14,7 @@ const { startBridge } = require('./bridge');
 const { reviewHtml } = require('./view');
 const { finished, title: reviewTitle, summarize, findings: findingCounts, reports: patchReports } = require('./history');
 const { resultKey } = require('./review-targets');
-const { lreviewVersion, gitStatus: readGitStatus, GIT_URL } = require('./prerequisites');
+const { lreviewStatus: readLreviewStatus, gitStatus: readGitStatus, GIT_URL } = require('./prerequisites');
 const { ReviewDiff, SCHEME: DIFF_SCHEME } = require('./review-diff');
 const { readComments, readThread, forPatchset } = require('./gerrit-comments');
 const { readConflicts } = require('./gerrit-conflicts');
@@ -82,11 +82,15 @@ async function activate(context) {
     signature: run => reviewSignature(config().get('gerritBotName', ''), run, config().get('gerritSignatureDetails', false)),
     discoverModels: async agent => agent === 'auggie' ? listAuggieModels(await findAuggie()) :
       agent === 'claude' ? listClaudeModels(await findClaude()) : listModels(await findCodex()),
-    settings: async agent => ({
-      lreview: await findLreview(),
-      [agent]: await (agent === 'auggie' ? findAuggie() : agent === 'claude' ? findClaude() : findCodex()), promptsDir: config().get('promptsDir'),
-      jobs: config().get('jobs'), timeout: config().get('timeout'), mode: config().get('mode'),
-    }) });
+    settings: async agent => {
+      const lreview = await findLreview();
+      // MCP clients start reviews without the checks of the Review tab.
+      await checkLreview(lreviewStatus.status !== 'installed');
+      if (lreviewStatus.status === 'outdated') throw new Error(updateLreview());
+      return { lreview,
+        [agent]: await (agent === 'auggie' ? findAuggie() : agent === 'claude' ? findClaude() : findCodex()), promptsDir: config().get('promptsDir'),
+        jobs: config().get('jobs'), timeout: config().get('timeout'), mode: config().get('mode') };
+    } });
   await service.initialize();
   await context.workspaceState.update('gerritPatches', undefined);
   const statistics = new GlobalStatistics({ file: path.join(context.globalStorageUri.fsPath, 'usage-statistics.json'),
@@ -112,6 +116,7 @@ async function activate(context) {
   let currentReview = context.workspaceState.get('currentReview');
   let lreviewStatus = { status: 'checking', installed: false };
   let lreviewCheckedAt = 0, lreviewPending;
+  const updateLreview = () => t('Update lreview to {version} or newer.', { version: lreviewStatus.minimum });
   async function checkLreview(force = false) {
     if (disposed) return;
     if (lreviewPending) { await lreviewPending; if (!force) return; }
@@ -120,8 +125,7 @@ async function activate(context) {
       try {
         const binary = await findLreview();
         if (!(await fs.stat(binary)).isFile()) throw new Error('Not an executable file.');
-        lreviewStatus = { status: 'installed', installed: true, path: binary }; update();
-        lreviewStatus.version = await lreviewVersion(binary);
+        lreviewStatus = await readLreviewStatus(binary);
       } catch { lreviewStatus = { status: 'missing', installed: false }; }
       lreviewCheckedAt = Date.now(); update();
     })();
@@ -740,7 +744,7 @@ async function activate(context) {
       if (!checked().length && !gerritPatches.get().items.length) throw new Error(t('Select at least one local commit or add a Gerrit patch.'));
       if (gerritPatches.get().pending) throw new Error(t('Wait for the Gerrit patch details to finish loading.'));
       await checkLreview(true);
-      if (!lreviewStatus.installed) { await setSection('settings', true, 'utilities'); throw new Error(t('Install lreview or set Lustre Review: Lreview Path in VS Code settings before reviewing.')); }
+      if (!lreviewStatus.installed) { await setSection('settings', true, 'utilities'); throw new Error(lreviewStatus.status === 'outdated' ? updateLreview() : t('Install lreview or set Lustre Review: Lreview Path in VS Code settings before reviewing.')); }
       if (connections.get(agent).status !== 'connected') { await setSection('settings', true, 'accounts'); throw new Error(t('Connect an agent in AI Settings first.')); }
       await setSection('review', true);
       if (!model) await chooseModel();

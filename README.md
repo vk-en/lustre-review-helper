@@ -150,7 +150,8 @@ This installs `lreview`, `gerrit-cli`, `gerrit-dashboard` and the review prompts
 | **Claude Code** | the Claude Code VS Code extension or CLI | `claude auth login`, or **Sign in** |
 | **Augment** | the [Auggie CLI](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli): `npm install -g @augmentcode/auggie` | `auggie auth login`, or **Sign in** |
 
-Use a recent `lreview` with `--lenses` and `--no-lenses` in `lreview run --help`.
+Reviews need `lreview` 0.7.1 or newer. Check it with `lreview --version`; to
+update, run `git pull` and `./install.sh --venv` in the clone.
 
 **4. Review.** Open your Lustre checkout, trust the workspace, and click the
 **Lustre Review Helper** icon in the Activity Bar. Tick a commit and press

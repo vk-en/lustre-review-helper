@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { lreviewVersion, cliVersion, gitVersion, gitStatus } = require('../src/prerequisites');
+const { lreviewStatus, cliVersion, gitVersion, gitStatus } = require('../src/prerequisites');
 const { temporary, script } = require('./helpers');
 
 test('lreview version probes run only --version and tolerate old, missing and stalled clients', async t => {
@@ -10,12 +10,12 @@ test('lreview version probes run only --version and tolerate old, missing and st
     if(process.argv.slice(2).join(' ')!=='--version') process.exit(9);
     console.log('lreview 0.2.7');
   `);
-  assert.equal(await lreviewVersion(cli), '0.2.7');
+  assert.equal(await cliVersion(cli), '0.2.7');
   const old = await script(directory, 'old', 'console.log("unrecognized argument --version"); process.exit(2);');
-  assert.equal(await lreviewVersion(old), undefined);
-  assert.equal(await lreviewVersion(directory + '/missing'), undefined);
+  assert.equal(await cliVersion(old), undefined);
+  assert.equal(await cliVersion(directory + '/missing'), undefined);
   const stalled = await script(directory, 'stalled', 'setInterval(()=>{},1000);');
-  assert.equal(await lreviewVersion(stalled, {timeout:50}), undefined);
+  assert.equal(await cliVersion(stalled, {timeout:50}), undefined);
 });
 
 test('agent version probes return only versions, tolerate unsupported output and honor cancellation', async t => {
@@ -37,6 +37,15 @@ test('agent version probes return only versions, tolerate unsupported output and
   const pending = cliVersion(stalled, {signal:controller.signal});
   controller.abort();
   assert.equal(await pending, undefined);
+});
+
+test('lreview needs 0.7.1, by its package version, and an unreadable version is not called old', async () => {
+  const status = async found => (await lreviewStatus('/bin/lreview', { version: async () => found })).status;
+  for (const version of ['0.7.1', '0.7.1_g628c1df', '0.10.0', '1.0.0']) assert.equal(await status(version), 'installed', version);
+  for (const version of ['0.2.71', '0.6.9', '0.6.12_g628c1df', '0.7.0', '0.7.0_g628c1df']) assert.equal(await status(version), 'outdated', version);
+  assert.deepEqual(await lreviewStatus('/bin/lreview', { version: async () => '0.2.71' }),
+    { status: 'outdated', installed: false, version: '0.2.71', minimum: '0.7.1', path: '/bin/lreview' });
+  assert.equal(await status(undefined), 'installed');
 });
 
 test('Git status reports the version, PATH location and the 2.24 minimum', async t => {

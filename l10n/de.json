@@ -486,6 +486,7 @@
  "Choose a Gerrit review.": "Wählen Sie ein Gerrit-Review.",
  "Already published by another review as {signature}.": "Bereits von einem anderen Review als {signature} veröffentlicht.",
  "Already published by another review.": "Bereits von einem anderen Review veröffentlicht.",
+ "Update lreview to {version} or newer.": "Aktualisieren Sie lreview auf {version} oder neuer.",
  "Install lreview in AI Settings.": "Installieren Sie lreview in den KI-Einstellungen.",
  "Install gerrit-cli in AI Settings.": "Installieren Sie gerrit-cli in den KI-Einstellungen.",
  "Lock Publish to Gerrit": "Veröffentlichen in Gerrit sperren",

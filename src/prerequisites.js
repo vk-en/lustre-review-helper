@@ -19,8 +19,11 @@ function cliVersion(binary, { timeout = 5000, signal } = {}) {
 // review diffs and lreview worktrees need nothing newer.
 const GIT_MINIMUM = '2.24';
 const GIT_URL = 'https://git-scm.com/downloads';
+// lreview's package version, not the toolkit's release tag: v1.0.1 holds lreview 0.2.71.
+const LREVIEW_MINIMUM = '0.7.1';
 const atLeast = (version, minimum) => {
-  const [a, b] = [version, minimum].map(value => value.split('.').map(Number));
+  // A checkout adds its commit: 0.7.1_g628c1df.
+  const [a, b] = [version, minimum].map(value => value.match(/^[\d.]+/)[0].split('.').map(Number));
   for (let i = 0; i < b.length; i++) if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i];
   return true;
 };
@@ -28,6 +31,13 @@ const atLeast = (version, minimum) => {
 function gitVersion({ binary = 'git', timeout = 5000 } = {}) {
   return new Promise(resolve => execFile(binary, ['--version'], { timeout, killSignal: 'SIGKILL', maxBuffer: 16384 },
     (error, stdout) => resolve(!error && String(stdout).trim().match(/^git version (\d+\.\d+(?:\.\d+)?)/)?.[1] || undefined)));
+}
+
+// A version that cannot be read is not known to be old, so it blocks nothing.
+async function lreviewStatus(binary, { version = cliVersion } = {}) {
+  const found = await version(binary);
+  const current = !found || atLeast(found, LREVIEW_MINIMUM);
+  return { status: current ? 'installed' : 'outdated', installed: current, version: found, minimum: LREVIEW_MINIMUM, path: binary };
 }
 
 // Git runs from PATH, as for every other Git call in the extension and lreview.
@@ -42,4 +52,4 @@ async function gitStatus({ version = gitVersion, pathEnv = process.env.PATH } = 
   return { status: current ? 'installed' : 'outdated', installed: current, version: found, minimum: GIT_MINIMUM, path: location };
 }
 
-module.exports = { lreviewVersion: cliVersion, cliVersion, gitVersion, gitStatus, GIT_MINIMUM, GIT_URL };
+module.exports = { lreviewStatus, cliVersion, gitVersion, gitStatus, GIT_MINIMUM, GIT_URL, LREVIEW_MINIMUM };

@@ -485,6 +485,7 @@
  "Choose a Gerrit review.": "请选择一次 Gerrit 审查。",
  "Already published by another review as {signature}.": "已由另一次审查以 {signature} 发布。",
  "Already published by another review.": "已由另一次审查发布。",
+ "Update lreview to {version} or newer.": "请将 lreview 更新到 {version} 或更高版本。",
  "Install lreview in AI Settings.": "请在 AI 设置中安装 lreview。",
  "Install gerrit-cli in AI Settings.": "请在 AI 设置中安装 gerrit-cli。",
  "Lock Publish to Gerrit": "锁定“发布到 Gerrit”",

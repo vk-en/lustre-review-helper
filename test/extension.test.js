@@ -131,7 +131,7 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
     } else process.exit(2);
   `);
   const lreview = await script(repo.directory, 'lreview', `
-    if(process.argv.includes('--version')) { console.log('lreview 0.2.7'); process.exit(0); }
+    if(process.argv.includes('--version')) { console.log('lreview 0.7.1_g628c1df'); process.exit(0); }
     const fs=require('fs'),path=require('path'),args=process.argv.slice(2);
     const dest=args[args.indexOf('--results-dir')+1];
     const summaryFile=path.join(dest,'summary.json'),summary=fs.existsSync(summaryFile)?JSON.parse(fs.readFileSync(summaryFile,'utf8')):{};
@@ -277,7 +277,7 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   repo.git('switch', '-qc', 'review/same-commit');
   gitRepository.state.HEAD.name = 'review/same-commit'; branchChanged();
   await until(() => messages.at(-1).branch === 'review/same-commit');
-  await until(() => messages.at(-1).lreview.version === '0.2.7');
+  await until(() => messages.at(-1).lreview.version === '0.7.1_g628c1df');
   await until(() => messages.at(-1).gerrit.status === 'connected');
   assert.equal(messages.at(-1).gerrit.version, '0.2.24');
   assert.equal(messages.at(-1).gerrit.configFile, gerritConfig);
@@ -595,6 +595,17 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.equal(messages.at(-1).settingsTab, 'other');
   await receive({type:'lreviewDownload'});
   assert.equal(external.at(-1), 'https://github.com/lustre-tools/llm_code_and_review_tools');
+  settings.lreviewPath = await script(repo.directory, 'old-lreview', `
+    if(process.argv.includes('--version')) console.log('lreview 0.6.9'); else process.exit(3);
+  `);
+  configurationListener({affectsConfiguration:key=>key==='lustreReview' || key==='lustreReview.lreviewPath'});
+  await until(() => messages.at(-1).lreview.status === 'outdated');
+  assert.deepEqual([messages.at(-1).lreview.installed, messages.at(-1).lreview.version, messages.at(-1).lreview.minimum], [false, '0.6.9', '0.7.1']);
+  await receive({type:'run'});
+  assert.equal(messages.at(-1).settingsTab, 'utilities', 'an old lreview opens the Utilities tab');
+  assert.match(errors.pop(), /Update lreview to 0\.7\.1/);
+  await assert.rejects(api.startReview({agent:'claude',commits:['HEAD'],source:'mcp'}), /Update lreview to 0\.7\.1/);
+  assert.equal(messages.at(-1).busy, false);
   settings.lreviewPath = originalLreview;
   configurationListener({affectsConfiguration:key=>key==='lustreReview' || key==='lustreReview.lreviewPath'});
   await until(() => messages.at(-1).lreview.installed);

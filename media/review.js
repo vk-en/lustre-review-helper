@@ -327,7 +327,9 @@ on('gerritBotName', 'input', () => { $('gerritBotSave').disabled = $('gerritBotN
 on('gerritSignatureDetails', 'change', () => send('gerritSignatureDetails', { value: $('gerritSignatureDetails').checked }));
 // What an installation check found: installed with its version, missing, or still checking.
 const installedText = (entry, version = entry.version) => entry.installed ? `✓ ${t('Installed')}${version ? ` · ${version}` : ''}` :
+  entry.status === 'outdated' ? `✕ ${t('Version {version} is too old · requires {minimum} or newer', { version: entry.version, minimum: entry.minimum })}` :
   entry.status === 'missing' ? `✕ ${t('Not installed')}` : t('Checking installation…');
+const installedTone = entry => entry.installed ? 'connected' : ['missing', 'outdated'].includes(entry.status) ? 'missing' : 'checking';
 function renderGerrit() {
   const entry = state.gerrit || {};
   $('gerritInstallation').textContent = installedText(entry);
@@ -353,9 +355,8 @@ function renderGerrit() {
 }
 function renderGit() {
   const entry = state.git || {};
-  $('gitInstallation').textContent = entry.status === 'outdated' ? `✕ ${t('Version {version} is too old · requires {minimum} or newer', { version: entry.version, minimum: entry.minimum })}` :
-    installedText(entry);
-  $('gitInstallation').className = `connection-status connection-${entry.installed ? 'connected' : ['missing', 'outdated'].includes(entry.status) ? 'missing' : 'checking'}`;
+  $('gitInstallation').textContent = installedText(entry);
+  $('gitInstallation').className = `connection-status connection-${installedTone(entry)}`;
   $('gitPath').textContent = entry.path || (entry.status === 'missing' ? t('Install Git and make sure it is on PATH, then refresh connections.') : '');
   $('gitDownload').hidden = !['missing', 'outdated'].includes(entry.status);
 }
@@ -364,9 +365,9 @@ function renderConnections() {
   renderGit();
   const prerequisite = state.lreview || {};
   $('lreviewStatus').textContent = installedText(prerequisite);
-  $('lreviewStatus').className = `connection-status connection-${prerequisite.installed ? 'connected' : prerequisite.status === 'missing' ? 'missing' : 'checking'}`;
+  $('lreviewStatus').className = `connection-status connection-${installedTone(prerequisite)}`;
   $('lreviewPath').textContent = prerequisite.path || (prerequisite.status === 'missing' ? t('Required for reviews. Install lreview or set its executable path in VS Code settings.') : '');
-  $('lreviewDownload').hidden = prerequisite.status !== 'missing';
+  $('lreviewDownload').hidden = !['missing', 'outdated'].includes(prerequisite.status);
   const entries = state.connections || [];
   const connected = entries.filter(entry => entry.status === 'connected');
   $('modelSettings').hidden = !connected.length;
@@ -1704,6 +1705,7 @@ function renderPublish() {
   const shared = publication?.status !== 'posted' ? run?.sharedPublication : undefined;
   const status = shared ? 'posted' : publication?.status;
   const blocked = !run ? t('Choose a Gerrit review.') : shared ? (shared.signature ? t('Already published by another review as {signature}.', { signature: shared.signature }) : t('Already published by another review.')) :
+    state.lreview?.status === 'outdated' ? t('Update lreview to {version} or newer.', { version: state.lreview.minimum }) :
     !state.lreview?.installed ? t('Install lreview in AI Settings.') :
     !state.gerrit?.installed ? t('Install gerrit-cli in AI Settings.') :
     !['ready', 'error'].includes(status) ? publication?.message || t('Checking saved review…') : '';
@@ -2315,6 +2317,7 @@ window.addEventListener('message', event => {
     state.authBusy ? t('Wait for agent sign-in or sign-out to finish.') :
     !state.repository ? t('Open a Git repository to review commits.') :
     !state.lreview || state.lreview.status === 'checking' ? t('Checking lreview installation…') :
+    state.lreview.status === 'outdated' ? t('Update lreview to {version} or newer.', { version: state.lreview.minimum }) :
     !state.lreview.installed ? t('Install lreview or configure Lustre Review: Lreview Path in VS Code settings.') :
     state.gerritPatches?.pending ? t('Wait for the Gerrit patch details to finish loading.') :
     !state.selected && !state.gerritPatches?.items?.length ? t('Select at least one local commit or add a Gerrit patch.') :
