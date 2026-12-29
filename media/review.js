@@ -887,7 +887,12 @@ function workerRows(item, elapsed) {
   const row = (label, usage, time, status) => {
     const line = element('div', undefined, 'worker-row' + (status ? ` state-${status}` : ' worker-total'));
     const mark = element('span', undefined, 'worker-state');
-    if (status === 'running') mark.append(element('i', undefined, 'batch-dot'));
+    if (status === 'running') {
+      // The rows are new every second: the ring turns on from where it was.
+      const ring = element('i', undefined, 'batch-dot');
+      ring.style.animationDelay = `-${Date.now() % 1000}ms`;
+      mark.append(ring);
+    }
     else if (status) mark.textContent = { queued: '○', waiting: 'Ⅱ', completed: '✓', failed: '×', stopped: '–' }[status];
     const name = element('span', label, 'worker-name');
     line.title = status ? `${label} · ${names[status]}` : label;

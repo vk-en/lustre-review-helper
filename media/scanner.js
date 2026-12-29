@@ -1,22 +1,37 @@
 /* Dot drawing of an eye that scans files of machine code while a review
    runs, drawn locally: no images, fonts, network, or model usage. The scene
    is drawn into one small canvas per layer, read back as coverage, and every
-   cell of a 156 × 38 grid becomes a dot. */
+   cell of the grid becomes a dot. The dots keep their size: a narrow panel
+   shows fewer files beside the eye, not a smaller eye. */
 'use strict';
 const scanner = (() => {
   const canvas = document.getElementById('scanner');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const W = 156, H = 38, TAU = Math.PI * 2;
+  // Columns follow the width of the panel, see layout().
+  const FULL = 156, DOT = 2.5, H = 38, TAU = Math.PI * 2;
+  let W = 0, CX = 0;
   // Back to front: the topmost layer with something in a cell draws its dot.
   const LAYERS = ['rain', 'belt', 'beam', 'file', 'code', 'lit', 'minor', 'defect', 'flash', 'check', 'scan', 'ray', 'eye', 'iris', 'glint'];
   const L = Object.fromEntries(LAYERS.map((name, i) => [name, i]));
-  const layer = LAYERS.map(() => {
-    const c = document.createElement('canvas'); c.width = W; c.height = H;
-    const x = c.getContext('2d', { willReadFrequently: true });
-    x.fillStyle = x.strokeStyle = '#fff'; x.lineCap = 'round'; x.lineJoin = 'round';
-    return x;
-  });
-  const cov = LAYERS.map(() => new Float32Array(W * H));
+  const layer = LAYERS.map(() => document.createElement('canvas').getContext('2d', { willReadFrequently: true }));
+  let cov;
+  // Every dot takes the same whole number of screen pixels, about 2.5 px of the
+  // page or more on a wide panel: fractions of a pixel blur the drawing.
+  // The eye stays in the middle; at the edges a column may be cut.
+  function layout(width, density) {
+    const cell = Math.max(Math.round(DOT * density), Math.floor(width / FULL));
+    const columns = 2 * Math.ceil(width / cell / 2);
+    return { cell, columns, left: Math.round((width - columns * cell) / 2) };
+  }
+  function setColumns(columns) {
+    if (columns === W) return;
+    W = columns; CX = W / 2;
+    for (const x of layer) {
+      x.canvas.width = W; x.canvas.height = H;
+      x.fillStyle = x.strokeStyle = '#fff'; x.lineCap = 'round'; x.lineJoin = 'round';
+    }
+    cov = LAYERS.map(() => new Float32Array(W * H));
+  }
   const palette = (name, bg, grid, colors) => ({ name, bg, grid, colors: LAYERS.map(n => colors[n] || null) });
   // Night for dark themes, day for light ones, both a little green.
   const PAL = {
@@ -38,7 +53,7 @@ const scanner = (() => {
   // One cycle: the laser crosses the file under the eye, a short pause, the
   // belt brings the next one.
   const SCAN = 2.4, HOLD = .6, MOVE = 1.1, CYCLE = SCAN + HOLD + MOVE;
-  const SLOT = 32, FW = 23, FH = 20, FY = 15.5, CX = 78, CY = 7;
+  const SLOT = 32, FW = 23, FH = 20, FY = 15.5, CY = 7;
   const LINES = 8, LINE0 = FY + 3.5;
   const SCAN_TOP = LINE0 - 1, SCAN_BOTTOM = LINE0 + 2 * (LINES - 1) + 1;
   // data-loop="N" repeats N files so that N cycles loop without a seam, for
@@ -69,7 +84,7 @@ const scanner = (() => {
   const RAIN = Array.from({ length: 26 }, (_, i) => {
     const R = rng(i * 31 + 5), len = 3 + Math.floor(R() * 5), span = H + len;
     const speed = 3 + R() * 6;
-    return { x: Math.floor(R() * W), y: R() * H, len, v: loop ? Math.max(1, Math.round(speed * PERIOD / span)) * span / PERIOD : speed };
+    return { x: R(), y: R() * H, len, v: loop ? Math.max(1, Math.round(speed * PERIOD / span)) * span / PERIOD : speed };
   });
   const DRIFT = wave(.8), FLICKER = wave(3);
 
@@ -87,7 +102,7 @@ const scanner = (() => {
       for (let k = 0; k < drop.len; k++) {
         const y = Math.floor(head) - k;
         if (y < 0 || y >= H) continue;
-        rain.globalAlpha = k === 0 ? .55 : .45 - k * .07; rain.fillRect(drop.x, y, 1, 1);
+        rain.globalAlpha = k === 0 ? .55 : .45 - k * .07; rain.fillRect(Math.floor(drop.x * W), y, 1, 1);
       }
     }
     rain.globalAlpha = 1;
@@ -100,7 +115,7 @@ const scanner = (() => {
     belt.globalAlpha = 1;
 
     // Files on the belt: the one under the eye, those done to its left, those waiting to its right.
-    for (let k = -3; k <= 3; k++) {
+    for (let k = -5; k <= 5; k++) {
       const n = cycle + k, fx = CX - FW / 2 + k * SLOT - move * SLOT;
       if (fx > W + 2 || fx + FW < -2) continue;
       const f = file(n), done = k < 0 || (k === 0 && !scanning), here = k === 0;
@@ -179,30 +194,36 @@ const scanner = (() => {
 
   // Every cell becomes a dot, sized by how much of it its top layer covers.
   let background, backgroundKey;
-  function backdropImage(w, h, pal) {
+  function backdropImage(w, h, pal, { cell, left }) {
     const key = `${pal.name}:${w}:${h}`;
     if (key === backgroundKey) return background;
     background = document.createElement('canvas'); background.width = w; background.height = h;
-    const c = background.getContext('2d'), grad = c.createLinearGradient(0, 0, 0, h), cw = w / W;
+    const c = background.getContext('2d'), grad = c.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, pal.bg[0]); grad.addColorStop(1, pal.bg[1]); c.fillStyle = grad; c.fillRect(0, 0, w, h);
     c.fillStyle = pal.grid;
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { c.beginPath(); c.arc((x + .5) * cw, (y + .5) * cw, cw * .13, 0, TAU); c.fill(); }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { c.beginPath(); c.arc(left + (x + .5) * cell, (y + .5) * cell, cell * .13, 0, TAU); c.fill(); }
     backgroundKey = key;
     return background;
   }
-  function render() {
-    const cssWidth = canvas.clientWidth;
-    if (!cssWidth) return;
-    const pal = theme(), dpr = Math.min(2, window.devicePixelRatio || 1), w = Math.round(cssWidth * dpr), h = Math.round(w * H / W);
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    const c = canvas.getContext('2d'), cw = w / W;
-    c.drawImage(backdropImage(w, h, pal), 0, 0);
+  function fit() {
+    const density = Math.min(2, window.devicePixelRatio || 1), w = Math.round(canvas.clientWidth * density);
+    const place = layout(w, density), h = H * place.cell;
+    setColumns(place.columns);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w; canvas.height = h; canvas.style.height = `${h / density}px`;
+    }
+    return place;
+  }
+  function render(place) {
+    const pal = theme(), { cell, left } = place;
+    const c = canvas.getContext('2d');
+    c.drawImage(backdropImage(canvas.width, canvas.height, pal, place), 0, 0);
     for (let i = 0; i < W * H; i++) {
       for (let l = LAYERS.length - 1; l >= 0; l--) {
         const k = cov[l][i];
         if (!pal.colors[l] || k <= .1) continue;
         c.fillStyle = pal.colors[l]; c.beginPath();
-        c.arc((i % W + .5) * cw, (((i / W) | 0) + .5) * cw, cw * .46 * (.38 + .62 * Math.min(1, k)), 0, TAU); c.fill();
+        c.arc(left + (i % W + .5) * cell, (((i / W) | 0) + .5) * cell, cell * .46 * (.38 + .62 * Math.min(1, k)), 0, TAU); c.fill();
         break;
       }
     }
@@ -210,7 +231,7 @@ const scanner = (() => {
 
   let active = false, t = 0, frame, last, drawn = 0;
   // With reduced motion: one still frame, the laser halfway down a file.
-  const draw = () => { if (!canvas.clientWidth) return; scene(reducedMotion.matches ? SCAN * .55 : t); render(); };
+  const draw = () => { if (!canvas.clientWidth) return; const place = fit(); scene(reducedMotion.matches ? SCAN * .55 : t); render(place); };
   const running = () => active && !canvas.hidden && canvas.offsetParent !== null && !document.hidden && !reducedMotion.matches;
   function tick(now) {
     frame = undefined;
