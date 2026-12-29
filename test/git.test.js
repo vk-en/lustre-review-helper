@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { repository } = require('./helpers');
-const { listCommits, currentBranch, resolveCommit, readFileAtCommit, safeGitPath, branchBase, mergedCommits, landedCommits } = require('../src/git');
+const { listCommits, currentBranch, resolveCommit, readFileAtCommit, safeGitPath, branchBase, mergedCommits, landedCommits, holdingBranches } = require('../src/git');
 
 test('recent commits are bounded, newest first, and preserve unusual subjects', async t => {
   const repo = await repository(t);
@@ -67,6 +67,30 @@ test('listed commits carry their Change-Id trailer when they have one', async t 
   assert.equal(first.changeId, 'I0123456789abcdef0123456789abcdef01234567');
   assert.equal(first.subject, 'LU-1 llite: first');
   assert.equal(Object.hasOwn(second, 'changeId'), false);
+});
+
+test('the branches a commit can be meant for are those that hold its starting point', async t => {
+  const repo = await repository(t);
+  const base = await repo.commit('one\n', 'LU-1 base');
+  assert.equal((await holdingBranches(repo.directory, [base])).size, 0, 'no remote, no branches');
+  repo.git('remote', 'add', 'gerrit', 'https://example.invalid/first.git');
+  const tree = repo.git('rev-parse', `${base}^{tree}`);
+  const commit = (parent, subject) => repo.git('commit-tree', tree, '-p', parent, '-m', subject);
+  const remote = (name, sha) => repo.git('update-ref', `refs/remotes/${name}`, sha);
+  const fork = commit(base, 'LU-2 shared'), hotfix = commit(fork, 'LU-3 hotfix only');
+  remote('gerrit/elsewhere', fork);
+  assert.deepEqual((await holdingBranches(repo.directory, [fork])).get(fork), ['elsewhere'], 'without origin, the only remote');
+  repo.git('remote', 'add', 'origin', 'https://example.invalid/origin.git');
+  remote('origin/b_es6_0', commit(fork, 'LU-4 later')); remote('origin/b_es6_0.ddn267.1', fork);
+  remote('origin/b_es6_0_hotfix', hotfix); remote('origin/b_es5_2', base);
+  repo.git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/b_es6_0');
+  const topic = commit(commit(fork, 'LU-9 series, first'), 'LU-9 series, second'), fix = commit(hotfix, 'LU-10 hotfix');
+  const orphan = repo.git('commit-tree', tree, '-m', 'LU-11 unrelated'), gone = 'f'.repeat(40);
+  const found = await holdingBranches(repo.directory, [topic, fix, fork, orphan, gone, topic]);
+  assert.deepEqual(found.get(topic), ['b_es6_0', 'b_es6_0.ddn267.1', 'b_es6_0_hotfix'], 'not b_es5_2, which ends before the topic starts');
+  assert.deepEqual(found.get(fix), ['b_es6_0_hotfix']);
+  assert.deepEqual(found.get(fork), found.get(topic), 'a commit already on them');
+  assert.deepEqual([found.has(orphan), found.has(gone)], [false, false]);
 });
 
 test('a reviewed commit landed when its own base branch has it or its Change-Id; an amended version or a backport has not', async t => {

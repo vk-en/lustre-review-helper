@@ -41,6 +41,15 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
       if(process.argv.slice(3).join(' ')!=='https://review.whamcloud.com/64086 2 3'||process.env.GERRIT_URL!=='https://review.whamcloud.com')process.exit(4);
       console.log(JSON.stringify({files:[{path:'file.c',status:'M'}]}));process.exit(0);
     }
+    // One Change-Id on two branches: info takes only the number of a change.
+    const ported=[[70001,'master'],[70002,'b2_15']].map(([number,branch])=>({number,branch,project:'fs/lustre-release',status:'NEW'}));
+    if(process.argv[2]==='search'&&process.argv.at(-1)==='change:I'+'7'.repeat(40)+' project:fs/lustre-release') {
+      console.log(JSON.stringify({changes:ported}));process.exit(0);
+    }
+    if(process.argv[2]==='info'&&process.argv[3].includes('I'+'7'.repeat(40)))process.exit(4);
+    for(const change of ported) if(process.argv[2]==='info'&&process.argv[3]==='https://review.whamcloud.com/'+change.number) {
+      console.log(JSON.stringify({change_number:change.number,change_id:'I'+'7'.repeat(40),project:change.project,branch:change.branch,status:'NEW',current_patchset:4,current_revision:'e'.repeat(40)}));process.exit(0);
+    }
     if(process.argv[2]==='info'&&require('fs').existsSync(require('path').join(__dirname,'newer-patchset'))) {
       console.log(JSON.stringify({change_number:64086,project:'fs/lustre-release',branch:'master',subject:'LU-12345: Gerrit patch',owner:'Gerrit Author',status:'NEW',current_patchset:3,patchsets:[{number:2},{number:3}],mergeable:false,
         jenkins_build:{status:'SUCCESS'},ci:{maloo_vote:-1},reviewers:[{name:'Other Reviewer',approvals:{'Code-Review':'+1'}}]}));process.exit(0);
@@ -1183,4 +1192,13 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   await until(()=>claudeStatus()==='connected');
   await receive({type:'conflictReport',value:true});
   assert.equal(settings.conflictReport,true);
+  // A port shares its Change-Id with a change on another branch: its own is the one on its branch.
+  repo.git('update-ref','refs/remotes/origin/b2_15',repo.git('commit-tree',`${rootSha}^{tree}`,'-m','LU-1: another branch'));
+  const ported=await repo.commit('ported\n',`LU-7: ported\n\nChange-Id: I${'7'.repeat(40)}`);
+  await receive({type:'refresh'});
+  const link=()=>messages.at(-1).commits.find(commit=>commit.sha===ported)?.gerrit;
+  await until(()=>['outdated','current','none'].includes(link()?.state));
+  assert.deepEqual([link().state,link().number,link().branch,link().ps],['outdated',70001,'master',4]);
+  await receive({type:'openCommitChange',repository:messages.at(-1).repositoryId,sha:ported});
+  assert.equal(external.at(-1),'https://review.whamcloud.com/c/fs/lustre-release/+/70001');
 });

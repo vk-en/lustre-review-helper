@@ -167,15 +167,19 @@ host. The existing lreview backend depends on POSIX process groups and
   editor, as Reports & History opens a review: the commit message first, then
   every changed file against the parent, read from Git without a checkout.
   After the date a link icon shows the commit's change on Gerrit, found by its
-  Change-Id (the base branch first): green when the change's current patchset
+  Change-Id in this Gerrit project. A backport shares its Change-Id with the
+  original and with ports to other branches, so of several changes the one with
+  this very commit counts, else the one on a branch that holds the point the
+  commit was made from. A port not uploaded for its branch yet has no change,
+  whatever the other branches have. The icon is green when the change's current patchset
   is this very commit, orange when it differs (amended locally, or Gerrit has
   another version), blue once merged, grey when there is no Change-Id or no
-  such change. When the commit is the change's current patchset but Gerrit
+  such change, or when Gerrit gave no clear answer (the hover details say which). When the commit is the change's current patchset but Gerrit
   cannot merge it (Merge Conflict), one link of the chain turns red, and the
   hover details add a Merge conflict chip with a hint to rebase onto the
   latest branch and upload a new patchset. That needs gerrit-cli 0.2.45 or
   newer, whose `gerrit info` reports `mergeable`; an older one shows no
-  conflict. Clicking the icon opens the change. Lookups use `gerrit info`, run in
+  conflict. Clicking the icon opens the change. Lookups use `gerrit search` and `gerrit info`, run in
   the background, are shared by all windows and checked again every five
   minutes; merged changes are final. Hovering a commit shows its details in
   color: subject, short hash, whether it is merged, its Gerrit state, author,

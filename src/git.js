@@ -126,6 +126,29 @@ async function commitBase(repo, sha, remote) {
   return { base: distance.sort((a, b) => a.count - b.count || a.ref.localeCompare(b.ref))[0].ref };
 }
 
+// The remote branches each commit can be meant for: those that hold the point
+// where it joins the remote, by name without the remote. A topic branch made
+// from origin/b_es6_0 gives b_es6_0, and any snapshot of it that has that point.
+async function holdingBranches(repo, shas) {
+  const found = new Map(), remotes = (await git(repo, ['remote'])).split('\n').filter(Boolean);
+  const remote = remotes.includes('origin') ? 'origin' : remotes[0];
+  if (!remote) return found;
+  const root = `refs/remotes/${remote}/`, queue = [...new Set(shas)];
+  const next = async () => {
+    for (let sha = queue.shift(); sha; sha = queue.shift()) {
+      try {
+        const lines = (await git(repo, ['rev-list', '--boundary', '--max-count=2000', sha, '--not', `--remotes=${remote}`, '--'])).split('\n').filter(Boolean);
+        const fork = lines.length ? lines.find(line => line.startsWith('-'))?.slice(1) : sha;
+        if (!fork) continue;
+        const refs = (await git(repo, ['for-each-ref', '--format=%(refname)', '--contains', fork, root])).split('\n');
+        found.set(sha, refs.filter(ref => ref.startsWith(root)).map(ref => ref.slice(root.length)).filter(name => name !== 'HEAD'));
+      } catch { /* The commit is gone from this clone. */ }
+    }
+  };
+  await Promise.all([next(), next(), next(), next()]);
+  return found;
+}
+
 // Reviewed commits whose work landed: the commit itself is on a branch of the
 // Gerrit remote, or its Change-Id is on the branch it was based on, after a
 // rebase or cherry-pick on submit. Each commit is checked against its own
@@ -154,4 +177,4 @@ async function landedCommits(repo, commits) {
   return { landed, bases };
 }
 
-module.exports = { git, repositoryRoot, currentBranch, resolveCommit, listCommits, safeGitPath, readFileAtCommit, branchBase, mergedCommits, landedCommits, commitBase };
+module.exports = { git, repositoryRoot, currentBranch, resolveCommit, listCommits, safeGitPath, readFileAtCommit, branchBase, mergedCommits, landedCommits, commitBase, holdingBranches };

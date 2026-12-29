@@ -9,7 +9,7 @@ const { extensionClaudePaths, listModels: listClaudeModels, readLimits: readClau
 const { AccountLimits } = require('./limits');
 const { AGENTS, AgentConnections } = require('./auth');
 const { listModels: listAuggieModels } = require('./auggie');
-const { repositoryRoot, currentBranch, git, mergedCommits, landedCommits } = require('./git');
+const { repositoryRoot, currentBranch, git, mergedCommits, landedCommits, holdingBranches } = require('./git');
 const { startBridge } = require('./bridge');
 const { reviewHtml } = require('./view');
 const { finished, title: reviewTitle, summarize, findings: findingCounts, reports: patchReports } = require('./history');
@@ -241,10 +241,24 @@ async function activate(context) {
   // The Gerrit change of each local commit, for the link icon in Local commits.
   const links = new GerritLinks({ file: path.join(context.globalStorageUri.fsPath, 'gerrit-links.json'), findGerrit: findGerritCli, changed: () => update() });
   await links.load().catch(error => output.appendLine(`Gerrit links: ${error.message}`));
-  const baseBranch = () => mergedBase?.includes('/') ? mergedBase.slice(mergedBase.indexOf('/') + 1) : mergedBase;
+  // The branches a commit can be meant for tell its change from the changes on
+  // other branches with the same Change-Id. A fetch may add some: asked again after ten minutes.
+  const heldBy = new Map();
+  const locate = async (repo, commits) => {
+    const todo = commits.map(commit => commit.sha).filter(sha => !(Date.now() - heldBy.get(`${repo}\n${sha}`)?.at < 600000));
+    if (!todo.length) return;
+    const found = await holdingBranches(repo, todo).catch(() => new Map());
+    for (const sha of todo) heldBy.set(`${repo}\n${sha}`, { at: Date.now(), branches: found.get(sha) });
+  };
+  const located = (repo, commit) => ({ ...commit, branches: heldBy.get(`${repo}\n${commit.sha}`)?.branches });
+  const linkOf = commit => links.view(projectInfo?.project, located(selectedRepository?.path, commit));
+  const checkCommits = async (project, repo, commits) => {
+    await locate(repo, commits);
+    if (!disposed) await links.check(project, commits.map(commit => located(repo, commit)), repo);
+  };
   const checkLinks = () => {
     if (!projectInfo?.project || !selectedRepository) return;
-    void links.check(projectInfo.project, baseBranch(), shown(), selectedRepository.path).catch(error => output.appendLine(`Gerrit links: ${error.message}`));
+    void checkCommits(projectInfo.project, selectedRepository.path, shown()).catch(error => output.appendLine(`Gerrit links: ${error.message}`));
   };
   let patchesTab = PATCHES_TABS.includes(context.workspaceState.get('patchesTab')) ? context.workspaceState.get('patchesTab') : 'url';
   let queueFilters = queueFilterState(context.workspaceState.get('queueFilters'));
@@ -320,8 +334,8 @@ async function activate(context) {
         if (!localChangeIds.has(sha)) localChangeIds.set(sha, (await commitInfo(cwd, sha)).changeId || null);
         const changeId = localChangeIds.get(sha);
         if (changeId && projectInfo?.project) {
-          await links.check(projectInfo.project, baseBranch(), [{ sha, changeId }], cwd);
-          number = links.view(projectInfo.project, { sha, changeId }).number;
+          await checkCommits(projectInfo.project, cwd, [{ sha, changeId }]);
+          number = linkOf({ sha, changeId }).number;
         }
       }
       if (number) {
@@ -350,7 +364,7 @@ async function activate(context) {
     }
     const sha = report.reportSha, changeId = localChangeIds.get(sha);
     if (changeId === undefined) return { kind: 'local', sha, link: { state: 'checking' } };
-    const link = changeId ? links.view(projectInfo?.project, { sha, changeId }) : { state: 'none', reason: 'changeId' };
+    const link = linkOf({ sha, changeId });
     const details = link.number ? changeInfo.get(link.number) : undefined;
     return { kind: 'local', sha, link, ...(details ? { current: details.ps, status: details.status, ...ci(undefined, details) } : {}) };
   };
@@ -489,7 +503,7 @@ async function activate(context) {
         ...(elsewhere ? { publishedElsewhere: true } : {}) } };
     }
     const sha = report.reportSha, changeId = localChangeIds.get(sha) || undefined;
-    const view = changeId && projectInfo?.project ? links.view(projectInfo.project, { sha, changeId }) : { state: 'none' };
+    const view = linkOf({ sha, changeId });
     // For a commit Gerrit has as is: whether an AI review of that patchset is published.
     const published = view.state === 'current' && view.number && view.ps ? !!registry.find(projectInfo.project, view.number, view.ps) : undefined;
     return { ...row, local: { sha, ...(changeId ? { changeId } : {}), ...(branchMembers.shas.has(sha) ? { onBranch: branchMembers.shas.get(sha) } : {}),
@@ -562,8 +576,9 @@ async function activate(context) {
       // A change that landed or was abandoned counts only on the branch the
       // commit is based on: a backport keeps the Change-Id of a change landed elsewhere.
       const project = repo.id === selectedRepository?.id ? projectInfo?.project : undefined;
+      if (project) await locate(repo.path, local.map(sha => ({ sha })));
       if (project) for (const sha of local) {
-        const changeId = localChangeIds.get(sha), view = changeId ? links.view(project, { sha, changeId }) : undefined;
+        const changeId = localChangeIds.get(sha), view = changeId ? links.view(project, located(repo.path, { sha, changeId })) : undefined;
         const base = checked.bases.get(sha), branch = base?.slice(base.indexOf('/') + 1);
         if (view && ['merged', 'abandoned'].includes(view.state) && branch && view.branch === branch) linkStates.set(sha, view.state);
       }
@@ -611,7 +626,7 @@ async function activate(context) {
     const review = active || (latest?.repository === selectedRepository?.id ? latest : undefined);
     const logReview = review || (entries[0] && service.runs.get(entries[0].runId));
     return { type: 'state', repository: selectedRepository?.path, repositoryId: selectedRepository?.id, branch,
-      section, commits: shown().map(c => ({ ...c, selected: selected.has(c.sha), merged: merged.has(c.sha), gerrit: links.view(projectInfo?.project, c) })),
+      section, commits: shown().map(c => ({ ...c, selected: selected.has(c.sha), merged: merged.has(c.sha), gerrit: linkOf(c) })),
       totalCommits: commits.length, mergedCount: commits.filter(c => merged.has(c.sha)).length, mergedBase, hideMerged,
       selectedCommits: shown().filter(c => selected.has(c.sha)), selected: checked().length, agent, model, effort, mode, lenses: useLenses(), notice, loadingModels,
       commitLimit: config().get('commitLimit', 30), autoOpenReports,
@@ -966,8 +981,8 @@ async function activate(context) {
       try { target = await agentProject(repositoryId); } catch { return commits; }
       const { repo, project } = target;
       // Fresh links, as Local commits shows them; a slow Gerrit leaves the last known ones.
-      await Promise.race([links.check(project, repo.id === selectedRepository?.id ? baseBranch() : undefined, commits, repo.path), pause(15000)]).catch(() => {});
-      return commits.map(commit => commit.changeId ? { ...commit, gerrit: agentLink(project, links.view(project, commit)) } : commit);
+      await Promise.race([checkCommits(project, repo.path, commits), pause(15000)]).catch(() => {});
+      return commits.map(commit => commit.changeId ? { ...commit, gerrit: agentLink(project, links.view(project, located(repo.path, commit))) } : commit);
     },
     gerritQueue: async ({ repository, refresh = false } = {}) => {
       const { repo, project } = await agentProject(repository);
@@ -1311,7 +1326,7 @@ async function activate(context) {
           }
           case 'openCommitChange': {
             const commit = message.repository === selectedRepository?.id ? shown().find(entry => entry.sha === message.sha) : undefined;
-            const link = commit && links.view(projectInfo?.project, commit);
+            const link = commit && linkOf(commit);
             if (link?.number) await vscode.env.openExternal(vscode.Uri.parse(`${GERRIT_ORIGIN}/c/${projectInfo.project}/+/${link.number}`));
             break;
           }

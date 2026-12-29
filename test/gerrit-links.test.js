@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { temporary, script } = require('./helpers');
-const { GerritLinks, entryFrom, changeDetails, readPatchsetFiles, searchChanges, FRESH } = require('../src/gerrit-links');
+const { GerritLinks, findChanges, ownChange, entryFrom, changeDetails, readPatchsetFiles, searchChanges, FRESH } = require('../src/gerrit-links');
 
 const PROJECT = 'ex/lustre-release';
 const id = digit => `I${digit.repeat(40)}`;
@@ -14,88 +14,135 @@ test('a local commit links to its change: same commit, another version, merged, 
   const root = await temporary(t);
   const file = path.join(root, 'global', 'gerrit-links.json');
   let clock = 1_000_000;
-  const reads = [];
-  const changes = {
-    [`${PROJECT}~b_es6_0~${id('1')}`]: { change_number: 101, change_id: id('1'), project: PROJECT, branch: 'b_es6_0', status: 'NEW', current_patchset: 3, current_revision: sha('a'), mergeable: false },
-    [id('2')]: { change_number: 102, change_id: id('2'), project: PROJECT, branch: 'master', status: 'NEW', current_patchset: 5, current_revision: sha('f') },
-    [`${PROJECT}~b_es6_0~${id('3')}`]: { change_number: 103, change_id: id('3'), project: PROJECT, branch: 'b_es6_0', status: 'MERGED', current_patchset: 2, current_revision: sha('e'), mergeable: false },
-    [`${PROJECT}~b_es6_0~${id('4')}`]: { change_number: 104, change_id: id('4'), project: PROJECT, status: 'ABANDONED', current_patchset: 1 },
-    [`${PROJECT}~b_es6_0~${id('6')}`]: { change_number: 106, change_id: id('6'), project: 'other/project', status: 'NEW' },
-  };
+  const calls = [];
+  const change = (number, digit, extra) => ({ change_number: number, change_id: id(digit), project: PROJECT, branch: 'b_es6_0', status: 'NEW', ...extra });
+  const changes = [
+    change(101, '1', { current_patchset: 3, current_revision: sha('a'), mergeable: false }),
+    change(102, '2', { current_patchset: 5, current_revision: sha('f') }),
+    change(103, '3', { status: 'MERGED', current_patchset: 2, current_revision: sha('e'), mergeable: false }),
+    change(104, '4', { status: 'ABANDONED', current_patchset: 1 }),
+    change(106, '6', { branch: 'b_es7_0' }),
+  ];
   let offline = false;
-  const read = async (binary, key) => {
-    reads.push(key);
-    if (offline) throw new Error('Could not read the Gerrit change.');
-    if (changes[key]) return changes[key];
-    throw Object.assign(new Error('Could not read the Gerrit change.'), { missing: true });
+  const search = async (binary, project, changeId) => {
+    calls.push(`search ${changeId[1]}`);
+    if (offline) throw new Error('Could not search Gerrit.');
+    return changes.filter(entry => entry.project === project && entry.change_id === changeId).map(entry => ({ number: entry.change_number, status: entry.status }));
   };
-  const options = { file, findGerrit: async () => '/bin/gerrit', read, now: () => clock };
+  const read = async (binary, url) => {
+    const number = Number(url.split('/').at(-1));
+    calls.push(`info ${number}`);
+    return changes.find(entry => entry.change_number === number);
+  };
+  const options = { file, findGerrit: async () => '/bin/gerrit', search, read, now: () => clock };
   const links = new GerritLinks(options);
+  const branches = ['b_es6_0'];
   const commits = [
-    { sha: sha('a'), changeId: id('1') }, { sha: sha('b'), changeId: id('2') }, { sha: sha('c'), changeId: id('3') },
-    { sha: sha('d'), changeId: id('4') }, { sha: sha('5'), changeId: id('5') }, { sha: sha('6'), changeId: id('6') }, { sha: sha('7') },
+    { sha: sha('a'), changeId: id('1'), branches }, { sha: sha('b'), changeId: id('2'), branches }, { sha: sha('c'), changeId: id('3'), branches },
+    { sha: sha('d'), changeId: id('4'), branches }, { sha: sha('5'), changeId: id('5'), branches }, { sha: sha('6'), changeId: id('6'), branches }, { sha: sha('7') },
   ];
   assert.deepEqual(links.view(undefined, commits[0]), { state: 'none', reason: 'project' });
   assert.deepEqual(links.view(PROJECT, commits[6]), { state: 'none', reason: 'changeId' });
   assert.deepEqual(links.view(PROJECT, commits[0]), { state: 'unknown' });
-  const pending = links.check(PROJECT, 'b_es6_0', commits, root);
+  const pending = links.check(PROJECT, commits, root);
   assert.equal(links.view(PROJECT, commits[0]).state, 'checking');
   await pending;
   assert.deepEqual(commits.map(commit => links.view(PROJECT, commit).state), ['current', 'outdated', 'merged', 'abandoned', 'none', 'none', 'none']);
-  assert.deepEqual(links.view(PROJECT, commits[1]), { state: 'outdated', number: 102, ps: 5, revision: sha('f'), branch: 'master' },
-    'a change on another branch is found by its Change-Id alone');
-  assert.equal(links.view(PROJECT, commits[5]).reason, 'missing', 'a change of another project does not count');
+  assert.deepEqual(links.view(PROJECT, commits[1]), { state: 'outdated', number: 102, ps: 5, revision: sha('f'), branch: 'b_es6_0' });
+  assert.equal(links.view(PROJECT, commits[5]).reason, 'missing', 'the change is on another branch: this port is not on Gerrit yet');
+  assert.equal(links.view(PROJECT, { ...commits[5], branches: undefined }).number, 106, 'while the branch is not known, the only change is taken');
   assert.deepEqual(links.view(PROJECT, commits[0]), { state: 'current', number: 101, ps: 3, revision: sha('a'), branch: 'b_es6_0', conflict: true },
     'the same commit as on Gerrit, which Gerrit cannot merge');
   assert.equal(links.view(PROJECT, commits[2]).conflict, undefined, 'a merged change has no conflict');
-  assert.equal(reads.length, 9, 'the base branch first, then the Change-Id alone when not found there');
+  assert.equal(calls.length, 11, 'one search for each Change-Id and one read for each change');
 
   // Shared with other windows; merged changes are never read again, the rest after a while.
   const other = new GerritLinks(options);
   await other.load();
   assert.equal(other.view(PROJECT, commits[2]).number, 103);
-  reads.length = 0;
-  await links.check(PROJECT, 'b_es6_0', commits, root);
-  assert.equal(reads.length, 0, 'fresh results are not read again');
+  calls.length = 0;
+  await links.check(PROJECT, commits, root);
+  assert.equal(calls.length, 0, 'fresh results are not read again');
+  clock += FRESH;
+  await links.check(PROJECT, commits, root);
+  assert.deepEqual(calls.sort(), ['info 101', 'info 102', 'info 106', 'search 1', 'search 2', 'search 4', 'search 5', 'search 6'],
+    'a merged change is final, and an abandoned one is only searched for');
   clock += FRESH;
   offline = true;
-  await links.check(PROJECT, 'b_es6_0', commits, root);
-  assert.ok(!reads.some(key => key.endsWith(id('3'))), 'a merged change is final');
+  await links.check(PROJECT, commits, root);
   assert.equal(links.view(PROJECT, commits[0]).state, 'current', 'a failed lookup keeps the last known state');
-  const unseen = { sha: sha('8'), changeId: id('8') };
-  await links.check(PROJECT, 'b_es6_0', [unseen], root);
+  const unseen = { sha: sha('8'), changeId: id('8'), branches };
+  await links.check(PROJECT, [unseen], root);
   assert.equal(links.view(PROJECT, unseen).state, 'unknown', 'a commit never found yet is unknown while Gerrit cannot be read');
   await other.reload();
   assert.equal(other.view(PROJECT, unseen).state, 'unknown', 'a failed lookup is not saved');
-  offline = false; clock += FRESH; reads.length = 0;
-  await links.check(PROJECT, 'b_es6_0', commits.slice(0, 1), root);
-  assert.equal(links.view(PROJECT, commits[0]).state, 'current', 'it is retried later');
+  offline = false; clock += FRESH;
+  await links.check(PROJECT, [unseen], root);
+  assert.equal(links.view(PROJECT, unseen).reason, 'missing', 'it is retried later');
 
-  // An open change saved by an older version, without the merge conflict
-  // flag, is read again at once; the same entry from this version is not.
+  // An older version took a Change-Id on several branches for a missing change.
   const older = JSON.parse(await fs.readFile(file, 'utf8'));
-  for (const value of Object.values(older.changes)) delete value.format;
+  older.changes[`${PROJECT}\n${id('1')}`] = { missing: true, checkedAt: clock, format: 2 };
+  // A tampered file is checked on load.
+  const valid = { changes: [{ number: 1, status: 'NEW' }], checkedAt: 1, format: 3 };
+  older.changes[`../x\n${id('1')}`] = valid;
+  older.changes[`${PROJECT}\nnot-an-id`] = valid;
+  older.changes[`${PROJECT}\n${id('9')}`] = { ...valid, changes: [{ number: -1, status: 'NEW' }] };
   await fs.writeFile(file, JSON.stringify(older));
   const upgraded = new GerritLinks(options);
   await upgraded.load();
-  reads.length = 0;
-  await upgraded.check(PROJECT, 'b_es6_0', commits.slice(0, 3), root);
-  assert.deepEqual(reads, [`${PROJECT}~b_es6_0~${id('1')}`, `${PROJECT}~b_es6_0~${id('2')}`, id('2')], 'open changes only; merged ones are final');
-  assert.equal(upgraded.view(PROJECT, commits[0]).conflict, true);
-  reads.length = 0;
-  await upgraded.check(PROJECT, 'b_es6_0', commits.slice(0, 3), root);
-  assert.deepEqual(reads, [], 'entries of this version stay fresh');
-
-  // A tampered file is checked on load.
-  const saved = JSON.parse(await fs.readFile(file, 'utf8'));
-  saved.changes[`../x\n${id('1')}`] = { number: 1, status: 'NEW', checkedAt: 1 };
-  saved.changes[`${PROJECT}\nnot-an-id`] = { number: 1, status: 'NEW', checkedAt: 1 };
-  saved.changes[`${PROJECT}\n${id('9')}`] = { number: -1, status: 'NEW', checkedAt: 1 };
-  await fs.writeFile(file, JSON.stringify(saved));
-  const tampered = new GerritLinks(options);
-  await tampered.load();
-  assert.equal(tampered.entries.size, 6);
+  assert.deepEqual([...upgraded.entries.keys()].map(key => key.split('\n')[1][1]).sort(), ['2', '3', '4', '5', '6', '8']);
+  assert.equal(upgraded.view(PROJECT, commits[0]).state, 'unknown');
+  await upgraded.check(PROJECT, commits.slice(0, 1), root);
+  assert.equal(upgraded.view(PROJECT, commits[0]).state, 'current', 'what an older version saved is looked up again at once');
   assert.equal(entryFrom({ change_number: 5, change_id: id('1'), project: 'other' }, id('1'), PROJECT), undefined);
+});
+
+test('a backport finds its own change although the original and other branches share its Change-Id', async t => {
+  const root = await temporary(t), change = id('1');
+  // As gerrit-cli 0.7.5 answers: `info` refuses the Change-Id, also with its project and branch.
+  const binary = await script(root, 'gerrit', `
+    const fs=require('fs'),path=require('path'),args=process.argv.slice(2);
+    if(process.env.GERRIT_URL!=='https://review.whamcloud.com')process.exit(9);
+    fs.appendFileSync(path.join(__dirname,'calls'),args.join(' ')+'\\n');
+    const changes=[[68687,'fs/lustre-release','master','NEW','a',6],[68905,'ex/lustre-release','b_es6_0','NEW','b',2],[68906,'ex/lustre-release','b_es7_0','MERGED','c',4],[68907,'ex/lustre-release','b_es7_0-beta','NEW','d',1]]
+      .map(([number,project,branch,status,digit,ps])=>({number,project,branch,status,digit,ps}));
+    if(args[0]==='info'&&args[1].includes('${change}')){console.log(JSON.stringify({code:'INVALID_INPUT',message:'Change-Id matches 4 changes. Pass the change number.'}));process.exit(4);}
+    if(args[0]==='info'){const c=changes.find(c=>args[1]==='https://review.whamcloud.com/'+c.number);
+      console.log(JSON.stringify({change_number:c.number,change_id:'${change}',project:c.project,branch:c.branch,status:c.status,current_patchset:c.ps,current_revision:c.digit.repeat(40)}));process.exit(0);}
+    if(args[0]!=='search'||args[1]!=='--limit')process.exit(9);
+    const [,wanted,project]=/^change:(\\S+) project:(\\S+)$/.exec(args[3]);
+    console.log(JSON.stringify({changes:wanted==='${change}'?changes.filter(c=>c.project===project).map(({number,project,branch,status})=>({number,project,branch,status})):[]}));
+  `);
+  const links = new GerritLinks({ file: path.join(root, 'links.json'), findGerrit: async () => binary });
+  const commit = (digit, ...branches) => ({ sha: sha(digit), changeId: change, branches });
+  await links.check(PROJECT, [commit('b', 'b_es6_0')], root);
+  assert.deepEqual(links.view(PROJECT, commit('b', 'b_es6_0')), { state: 'current', number: 68905, ps: 2, revision: sha('b'), branch: 'b_es6_0' });
+  const view = (...args) => { const { state, number } = links.view(PROJECT, commit(...args)); return [state, number]; };
+  assert.deepEqual(view('9', 'b_es6_0', 'b_es6_0.ddn267.1'), ['outdated', 68905], 'amended locally');
+  assert.deepEqual(view('9', 'b_es7_0', 'b_es7_0-next'), ['merged', 68906], 'the port to another branch has its own change');
+  assert.deepEqual(view('9', 'b_es7_0-beta', 'b_es7_0'), ['outdated', 68907], 'of two possible branches, the one with an open change');
+  assert.deepEqual(view('c', 'b_es7_0-beta', 'b_es7_0'), ['merged', 68906], 'the very same commit decides');
+  assert.deepEqual(view('9', 'b_es5_2'), ['none', undefined], 'not uploaded for this branch');
+  assert.deepEqual(view('b'), ['current', 68905], 'the same commit needs no branch');
+  assert.deepEqual(view('9'), ['unknown', undefined], 'several changes and no branch: unknown, not missing');
+  const calls = (await fs.readFile(path.join(root, 'calls'), 'utf8')).trim().split('\n');
+  assert.deepEqual(calls, [`search --limit 20 change:${change} project:${PROJECT}`, ...[68905, 68906, 68907].map(number => `info https://review.whamcloud.com/${number}`)]);
+
+  const refused = await script(root, 'refused', "console.log('GERRIT_PASS=secret');process.exit(4);");
+  const failing = new GerritLinks({ file: path.join(root, 'other.json'), findGerrit: async () => refused });
+  await failing.check(PROJECT, [commit('b', 'b_es6_0')], root);
+  assert.equal(failing.view(PROJECT, commit('b', 'b_es6_0')).state, 'unknown', 'an error is not taken for a missing change');
+  await assert.rejects(findChanges(refused, PROJECT, change, root), error => !error.message.includes('secret'));
+});
+
+test('the own change does not depend on the order of the answer: a branch before its snapshot, then the newest', () => {
+  const list = [{ number: 5, branch: 'b_es6_0', status: 'NEW' }, { number: 9, branch: 'b_es6_0-next', status: 'NEW' },
+    { number: 7, branch: 'b_es6_0', status: 'ABANDONED' }, { number: 6, branch: 'b_es6_0', status: 'NEW' }, { number: 99, branch: 'b_es60', status: 'NEW' }];
+  for (const changes of [list, [...list].reverse()]) {
+    assert.equal(ownChange(changes, { sha: sha('1'), branches: ['b_es6_0', 'b_es6_0-next'] }).number, 6);
+  }
+  assert.equal(ownChange([], { sha: sha('1') }), undefined);
 });
 
 test('report details come from gerrit info and the files a newer patchset changed from gerrit diff', async t => {

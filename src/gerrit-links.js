@@ -15,21 +15,54 @@ const PROJECT = /^[\w.-]+(?:\/[\w.-]+)*$/;
 const validProject = name => typeof name === 'string' && name.length <= 200 && PROJECT.test(name) && !name.split('/').some(part => part === '.' || part === '..');
 const FRESH = 5 * 60 * 1000;
 const LIMIT = 3000;
+// More changes with one Change-Id in one project than that is no backport.
+const CHANGES = 20;
 const STATUSES = ['NEW', 'MERGED', 'ABANDONED'];
-// Entries written by this version carry it. An open change saved by an older
-// window, without the merge conflict flag, is read again at once.
-const FORMAT = 2;
+// Entries written by this version carry it. Older ones are looked up again:
+// they called a change missing when its Change-Id was on several branches.
+const FORMAT = 3;
 
 function readChange(binary, id, cwd, { timeout = 30000 } = {}) {
   return new Promise((resolve, reject) => {
     execFile(binary, ['info', id], { cwd, timeout, killSignal: 'SIGKILL', maxBuffer: 2 * 1024 * 1024,
       env: { ...process.env, GERRIT_URL: ORIGIN, NO_COLOR: '1' } }, (error, stdout) => {
-      // Not found and invalid input mean no such change; anything else is unknown.
       // Never forward raw output: it can contain credentials.
-      if (error) { reject(Object.assign(new Error('Could not read the Gerrit change.'), { missing: [3, 4].includes(error.code) })); return; }
+      if (error) { reject(new Error('Could not read the Gerrit change.')); return; }
       try { resolve(JSON.parse(stdout)); } catch { reject(new Error('Gerrit CLI returned invalid change details.')); }
     });
   });
+}
+
+// The changes with a Change-Id in one project, one per branch. `gerrit info`
+// is no help here: it takes project~branch~Change-Id, but looks only at the
+// Change-Id and refuses one that a backport shares with its original.
+function findChanges(binary, project, changeId, cwd, { timeout = 30000 } = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(binary, ['search', '--limit', String(CHANGES), `change:${changeId} project:${project}`], { cwd, timeout, killSignal: 'SIGKILL', maxBuffer: 2 * 1024 * 1024,
+      env: { ...process.env, GERRIT_URL: ORIGIN, NO_COLOR: '1' } }, (error, stdout) => {
+      // Never forward raw output: it can contain credentials.
+      if (error) { reject(new Error('Could not search Gerrit.')); return; }
+      let data;
+      try { data = JSON.parse(stdout); } catch { /* Refused below. */ }
+      if (!Array.isArray(data?.changes)) { reject(new Error('Gerrit CLI returned an invalid search result.')); return; }
+      resolve(data.changes.filter(change => change?.project === project).map(change => ({ number: Number(change.number), status: change.status })));
+    });
+  });
+}
+
+// Which of the changes with a commit's Change-Id is the commit's own: the one
+// that holds this very commit, else the one on a branch the commit can be meant
+// for. Between several of those an open one, then not a snapshot of the other
+// branch (b_es7_0-beta), then the newest. undefined: none. null: cannot tell.
+const snapshot = (name, of) => name !== of && !!name?.startsWith(of) && /^[^A-Za-z0-9]/.test(name.slice(of.length));
+function ownChange(changes, commit) {
+  const branches = commit.branches?.length ? commit.branches : undefined;
+  const same = change => change.revision === commit.sha, meant = change => !!branches?.includes(change.branch);
+  const found = changes.filter(change => same(change) || !branches || meant(change));
+  if (!branches && found.length > 1 && !found.some(same)) return null;
+  const rank = change => [same(change), meant(change), change.status === 'NEW', !branches?.some(other => snapshot(change.branch, other)), change.number].map(Number);
+  return found.map(change => ({ change, rank: rank(change) }))
+    .sort((a, b) => { const i = a.rank.findIndex((value, at) => value !== b.rank[at]); return i < 0 ? 0 : b.rank[i] - a.rank[i]; })[0]?.change;
 }
 
 function entryFrom(data, changeId, project) {
@@ -42,16 +75,17 @@ function entryFrom(data, changeId, project) {
     ...(typeof data.mergeable === 'boolean' ? { mergeable: data.mergeable } : {}) };
 }
 
+function cleanChange(change) {
+  if (!Number.isSafeInteger(change?.number) || change.number < 1 || !STATUSES.includes(change.status)) return undefined;
+  return { number: change.number, status: change.status, ...(Number.isSafeInteger(change.ps) && change.ps > 0 ? { ps: change.ps } : {}),
+    ...(SHA.test(change.revision || '') ? { revision: change.revision } : {}),
+    ...(typeof change.branch === 'string' && change.branch.length <= 200 && !/[\x00-\x1f\x7f]/.test(change.branch) ? { branch: change.branch } : {}),
+    ...(typeof change.mergeable === 'boolean' ? { mergeable: change.mergeable } : {}) };
+}
 function clean(entry) {
-  if (!entry || typeof entry !== 'object' || !Number.isFinite(entry.checkedAt)) return undefined;
-  const format = entry.format === FORMAT ? { format: FORMAT } : {};
-  if (entry.missing === true) return { missing: true, checkedAt: entry.checkedAt, ...format };
-  if (!Number.isSafeInteger(entry.number) || entry.number < 1 || !STATUSES.includes(entry.status)) return undefined;
-  return { number: entry.number, status: entry.status, ...(Number.isSafeInteger(entry.ps) && entry.ps > 0 ? { ps: entry.ps } : {}),
-    ...(SHA.test(entry.revision || '') ? { revision: entry.revision } : {}),
-    ...(typeof entry.branch === 'string' && entry.branch.length <= 200 && !/[\x00-\x1f\x7f]/.test(entry.branch) ? { branch: entry.branch } : {}),
-    ...(typeof entry.mergeable === 'boolean' ? { mergeable: entry.mergeable } : {}),
-    checkedAt: entry.checkedAt, ...format };
+  if (!Number.isFinite(entry?.checkedAt) || entry.format !== FORMAT || !Array.isArray(entry.changes) || entry.changes.length > CHANGES) return undefined;
+  const changes = entry.changes.map(cleanChange);
+  return changes.every(Boolean) ? { changes, checkedAt: entry.checkedAt, format: FORMAT } : undefined;
 }
 
 async function mapLimit(items, limit, fn) {
@@ -62,8 +96,8 @@ async function mapLimit(items, limit, fn) {
 }
 
 class GerritLinks {
-  constructor({ file, findGerrit, changed = () => {}, read = readChange, now = Date.now }) {
-    Object.assign(this, { file, findGerrit, changed, read, now });
+  constructor({ file, findGerrit, changed = () => {}, search = findChanges, read = readChange, now = Date.now }) {
+    Object.assign(this, { file, findGerrit, changed, search, read, now });
     this.entries = new Map();
     this.pending = new Set();
     this.version = undefined;
@@ -94,17 +128,20 @@ class GerritLinks {
     return true;
   }
 
-  // What the link icon of one commit shows.
+  // What the link icon of one commit shows. commit.branches: the branches it can
+  // be meant for (holdingBranches), when known.
   view(project, commit) {
     if (!project) return { state: 'none', reason: 'project' };
     if (!commit.changeId) return { state: 'none', reason: 'changeId' };
     const key = this.key(project, commit.changeId), entry = this.entries.get(key);
     if (!entry || entry.error) return { state: this.pending.has(key) ? 'checking' : 'unknown' };
-    if (entry.missing) return { state: 'none', reason: 'missing' };
-    const state = entry.status === 'MERGED' ? 'merged' : entry.status === 'ABANDONED' ? 'abandoned' :
-      entry.revision === commit.sha ? 'current' : 'outdated';
-    return { state, number: entry.number, ...(entry.ps ? { ps: entry.ps } : {}), ...(entry.revision ? { revision: entry.revision } : {}),
-      ...(entry.branch ? { branch: entry.branch } : {}), ...(entry.status === 'NEW' && entry.mergeable === false ? { conflict: true } : {}) };
+    const change = ownChange(entry.changes, commit);
+    if (change === null) return { state: 'unknown' };
+    if (!change) return { state: 'none', reason: 'missing' };
+    const state = change.status === 'MERGED' ? 'merged' : change.status === 'ABANDONED' ? 'abandoned' :
+      change.revision === commit.sha ? 'current' : 'outdated';
+    return { state, number: change.number, ...(change.ps ? { ps: change.ps } : {}), ...(change.revision ? { revision: change.revision } : {}),
+      ...(change.branch ? { branch: change.branch } : {}), ...(change.status === 'NEW' && change.mergeable === false ? { conflict: true } : {}) };
   }
 
   stale(project, commit) {
@@ -112,13 +149,25 @@ class GerritLinks {
     const key = this.key(project, commit.changeId), entry = this.entries.get(key);
     if (this.pending.has(key)) return false;
     if (!entry) return true;
-    if (entry.status === 'MERGED') return false;
-    return this.now() - entry.checkedAt >= FRESH || (entry.status === 'NEW' && entry.format !== FORMAT);
+    if (!entry.error && ownChange(entry.changes, commit)?.status === 'MERGED') return false;
+    return this.now() - entry.checkedAt >= FRESH;
+  }
+
+  // Every change with the Change-Id, with its patchset and commit. A closed one
+  // is read once.
+  async lookup(binary, project, changeId, cwd) {
+    const known = this.entries.get(this.key(project, changeId))?.changes || [], changes = [];
+    for (const { number, status } of await this.search(binary, project, changeId, cwd)) {
+      const old = known.find(change => change.number === number && change.status === status && status !== 'NEW');
+      const change = old || entryFrom(await this.read(binary, `${ORIGIN}/${number}`, cwd), changeId, project);
+      if (change?.number !== number) throw new Error('Gerrit CLI returned another change.');
+      changes.push(change);
+    }
+    return changes;
   }
 
   // Looks up the commits not known yet, or known as open or missing for a while.
-  // The branch the work is based on comes first: one Change-Id may be on several branches.
-  async check(project, branch, commits, cwd) {
+  async check(project, commits, cwd) {
     if (!validProject(project)) return;
     const todo = [...new Map(commits.filter(commit => this.stale(project, commit)).map(commit => [commit.changeId, commit])).values()];
     if (!todo.length) return;
@@ -130,14 +179,9 @@ class GerritLinks {
       await mapLimit(todo, 4, async commit => {
         const key = this.key(project, commit.changeId), checkedAt = this.now();
         let entry;
-        try {
-          for (const id of [...(branch ? [`${project}~${branch}~${commit.changeId}`] : []), commit.changeId]) {
-            try { entry = entryFrom(await this.read(binary, id, cwd), commit.changeId, project); }
-            catch (error) { if (!error.missing) throw error; }
-            if (entry) break;
-          }
-          entry = entry ? { ...entry, checkedAt, format: FORMAT } : { missing: true, checkedAt, format: FORMAT };
-        } catch { entry = { error: true, checkedAt }; }
+        // Only an answer without changes means that Gerrit has none.
+        try { entry = { changes: await this.lookup(binary, project, commit.changeId, cwd), checkedAt, format: FORMAT }; }
+        catch { entry = { error: true, checkedAt }; }
         this.entries.set(key, entry);
         this.pending.delete(key);
       });
@@ -230,4 +274,4 @@ function searchChanges(binary, numbers, cwd, { timeout = 60000 } = {}) {
   });
 }
 
-module.exports = { GerritLinks, readChange, entryFrom, changeDetails, readPatchsetFiles, searchChanges, FRESH };
+module.exports = { GerritLinks, readChange, findChanges, ownChange, entryFrom, changeDetails, readPatchsetFiles, searchChanges, FRESH };
