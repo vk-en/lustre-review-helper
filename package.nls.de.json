@@ -22,7 +22,7 @@
   "config.language": "Sprache des Bereichs von Lustre Review Helper und seiner Meldungen. Auch unter KI-Einstellungen → Sprache.",
   "config.gerritPath": "Absoluter Pfad zur ausführbaren Datei der Gerrit CLI (gerrit oder gerrit-cli). Leer: neben lreview suchen, dann im PATH.",
   "config.gerritBotName": "Bot-Name in den Signaturen von Berichten und Gerrit-Kommentaren. Leer verwendet AI review. Dies ist weder ein Konto noch ein Zugangsdatum.",
-  "config.gerritSignatureDetails": "Das geprüfte Modell und die Reasoning-Stufe an die Bot-Signatur anhängen. Gilt für neue Reviews; gespeicherte Berichte behalten ihre ursprüngliche Signatur.",
+  "config.gerritSignatureDetails": "Das Modell, seine Reasoning-Stufe, lenses bei Spezialprüfern und die lreview-Version an die Bot-Signatur anhängen. Gilt für neue Reviews; gespeicherte Berichte behalten ihre ursprüngliche Signatur.",
   "config.gerritDashboardPath": "Absoluter Pfad zu gerrit-dashboard, das die Änderungen auflistet, bei denen Sie Reviewer sind. Leer: neben lreview und gerrit-cli suchen, dann im PATH und in ~/.local/bin.",
   "config.gerritPatchesLayout": "Wie „Wartet auf Review“ und „In Arbeit“ Änderungen anzeigen.",
   "config.gerritPatchesLayout.list": "Zwei Zeilen pro Änderung, die Art der Änderung als farbiger Rand.",

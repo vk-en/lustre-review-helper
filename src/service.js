@@ -467,7 +467,8 @@ class ReviewService extends EventEmitter {
       const run = { id, repository: repo.id, repo: repo.path, commits, subjects, tickets: tickets(subjects.map(c => c.subject)),
         ...(patches.length ? {gerritPatches:patches, localCommits} : {}), ...(since ? { since } : {}),
         agent, ...(account && agent === 'claude' ? { account } : {}), ...(account && agent !== 'claude' && conflictReport ? { conflictAccount: account } : {}),
-        model: model.id, modelName: model.name, effort, mode, lenses, status: 'running', startedAt: new Date().toISOString(),
+        model: model.id, modelName: model.name, effort, mode, lenses,
+        ...(settings.lreviewVersion ? { lreviewVersion: settings.lreviewVersion } : {}), status: 'running', startedAt: new Date().toISOString(),
         source: input.source === 'mcp' ? 'mcp' : 'vscode', results: [], log: '',
         directory };
       preparedRun = run;

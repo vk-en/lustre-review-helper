@@ -114,9 +114,11 @@ host. The existing lreview backend depends on POSIX process groups and
   Connected confirms authentication only, not permission to publish to a project.
   Older CLIs without `check` show an update hint. **Bot name** saves a signature
   for reports and Gerrit publishing: `[Bot name]`, or `[AI review]` if empty.
-  **Include model and reasoning in signature** is off by default and saves
-  immediately. Enable it for `[Bot name - model - reasoning]`, using Default
-  when no reasoning level is selected. The preview shows the selected model.
+  **Include model, reasoning, lenses and version** is off by default and saves
+  immediately. Enable it for `[Bot name - model - reasoning - lenses - v.0.7.1]`:
+  Default when no reasoning level is selected, `lenses` only for a lens review,
+  and the version of lreview that ran it. The preview shows what the next
+  review would be signed with.
   These settings apply to new reviews and do not change the Gerrit account.
   New reports include this signature under Overall assessment.
   **Open Gerrit CLI configuration** opens the CLI's own file, honoring
@@ -570,7 +572,8 @@ host. The existing lreview backend depends on POSIX process groups and
   Successful publication is remembered in the manifest and cannot be repeated
   by another click. Incomplete results cannot be published. A timeout or interrupted
   publication is marked uncertain and requires checking Gerrit before any manual retry.
-  The configured signature, optionally including the reviewed model and reasoning, is
+  The configured signature, optionally including the reviewed model, reasoning, lenses
+  and lreview version, is
   captured when a review starts and inserted first under **Overall assessment**
   in its Markdown report, as plain text (reports signed in bold by earlier
   versions are converted when opened). The same signature prefixes published comments.
@@ -907,7 +910,7 @@ language lacks one, has one nothing uses, or changes a `{placeholder}`.
 | `lustreReview.gerritPath` | beside lreview, then `PATH` | Path to gerrit-cli |
 | `lustreReview.gerritDashboardPath` | beside lreview and gerrit-cli | Path to gerrit-dashboard |
 | `lustreReview.gerritBotName` | empty: `AI review` | Name in signatures of reports and comments |
-| `lustreReview.gerritSignatureDetails` | off | Add model and reasoning to the signature |
+| `lustreReview.gerritSignatureDetails` | off | Add model, reasoning, lenses and lreview version to the signature |
 | `lustreReview.gerritPatchesLayout` | `list` | `list`, `cards` or `groups` |
 | `lustreReview.promptsDir` | lreview's own discovery | A review-prompts checkout |
 | `lustreReview.commitLimit` | `30` | Commits listed (1 to 200) |

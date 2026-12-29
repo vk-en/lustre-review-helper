@@ -22,7 +22,7 @@
   "config.language": "Idioma del panel de Lustre Review Helper y de sus mensajes. También en Ajustes de IA → Idioma.",
   "config.gerritPath": "Ruta absoluta al ejecutable de Gerrit CLI (gerrit o gerrit-cli). Vacío: buscar junto a lreview y después en el PATH.",
   "config.gerritBotName": "Nombre del bot en las firmas de informes y comentarios de Gerrit. Vacío usa AI review. No es una cuenta ni una credencial.",
-  "config.gerritSignatureDetails": "Añadir el modelo revisado y el nivel de razonamiento a la firma del bot. Se aplica a revisiones nuevas; los informes guardados conservan su firma original.",
+  "config.gerritSignatureDetails": "Añadir a la firma del bot el modelo, su nivel de razonamiento, lenses si participaron revisores especializados y la versión de lreview. Se aplica a revisiones nuevas; los informes guardados conservan su firma original.",
   "config.gerritDashboardPath": "Ruta absoluta a gerrit-dashboard, que lista los cambios en los que usted es revisor. Vacío: buscar junto a lreview y gerrit-cli, después en el PATH y en ~/.local/bin.",
   "config.gerritPatchesLayout": "Cómo muestran los cambios «Esperan revisión» y «En curso».",
   "config.gerritPatchesLayout.list": "Dos líneas por cambio, con el tipo de cambio como borde de color.",

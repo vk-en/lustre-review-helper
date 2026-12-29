@@ -106,7 +106,7 @@ async function activate(context) {
       const account = claudeAccountId;
       if (account && agent === 'claude' && await claudeAccounts.check(account) !== 'connected') throw new Error(accountProblem(account));
       const claude = conflictReport ? await connectedClaude(account) : undefined;
-      return { lreview, conflictReport, lensPlan: lensPlan(),
+      return { lreview, lreviewVersion: lreviewStatus.version, conflictReport, lensPlan: lensPlan(),
         ...(account && (agent === 'claude' || claude) ? { account: { id: account, name: claudeAccounts.get(account).name, base: claudeAccounts.environment(account), environment: claudeAccounts.launcherEnvironment(account) } } : {}),
         ...(conflictReport ? { claude, gerrit: await findGerritCli().catch(() => undefined) } : {}),
         [agent]: await (agent === 'auggie' ? findAuggie() : agent === 'claude' ? findClaude() : findCodex()), promptsDir: config().get('promptsDir'),
@@ -717,6 +717,9 @@ async function activate(context) {
       authBusy: authActions.size > 0, lreview: lreviewStatus, git: gitState, diffScope, unreadCount: unread().length,
       gerrit: gerrit.get(gerritCwd()), gerritBotName: config().get('gerritBotName', ''),
       gerritSignatureDetails: config().get('gerritSignatureDetails', false) === true,
+      // What the next review would be signed with, for the preview.
+      gerritSignature: reviewSignature(config().get('gerritBotName', ''), { modelName: model?.name || model?.id || 'model', effort, lenses: useLenses(),
+        lreviewVersion: lreviewStatus.version }, config().get('gerritSignatureDetails', false)),
       conflictReport: config().get('conflictReport', false) === true, lensPlan: lensPlan(),
       language: languageInfo(), gerritPatches: gerritPatches.get(), patchesTab, patchesLayout: patchesLayout(), queue: queueView(),
       queueFilters, queueDefaults: QUEUE_DEFAULTS, gerritDashboard: dashboardStatus,

@@ -22,7 +22,7 @@
   "config.language": "Lustre Review Helper 面板及其消息的语言。也可在 AI 设置 → 语言 中更改。",
   "config.gerritPath": "Gerrit CLI 可执行文件（gerrit 或 gerrit-cli）的绝对路径。留空：先在 lreview 旁查找，再查找 PATH。",
   "config.gerritBotName": "报告和 Gerrit 评论签名中的机器人名称。留空则使用 AI review。这不是账户或凭据。",
-  "config.gerritSignatureDetails": "在机器人签名后附加所审查的模型和推理强度。适用于新的审查；已保存的报告保留原签名。",
+  "config.gerritSignatureDetails": "在机器人签名后附加所审查的模型、推理强度、有专项审查者参与时的 lenses，以及 lreview 版本。适用于新的审查；已保存的报告保留原签名。",
   "config.gerritDashboardPath": "gerrit-dashboard 的绝对路径，用于列出你作为审查者的变更。留空：先在 lreview 和 gerrit-cli 旁查找，再查找 PATH 和 ~/.local/bin。",
   "config.gerritPatchesLayout": "“等待审查”和“进行中”显示变更的方式。",
   "config.gerritPatchesLayout.list": "每个变更两行，用彩色边条表示变更类型。",

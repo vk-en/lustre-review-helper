@@ -43,7 +43,10 @@ test('report signatures preserve the assessment, appear first and remain idempot
   const signature = reviewSignature('Bot', { model:'opus',effort:'max' }, true);
   assert.equal(signature,'[Bot - opus - max]');
   assert.equal(reviewSignature('',{model:'test'},true),'[AI review - test - Default]');
-  assert.equal(reviewSignature('Bot',{model:'opus',effort:'max'}),'[Bot]');
+  assert.equal(reviewSignature('Bot',{modelName:'Opus',effort:'high',lenses:true,lreviewVersion:'0.7.1_g628c1df'},true),'[Bot - Opus - high - lenses - v.0.7.1]');
+  assert.equal(reviewSignature('Bot',{modelName:'Opus',effort:'high',lenses:false,lreviewVersion:'0.8.0'},true),'[Bot - Opus - high - v.0.8.0]','no lens reviewers, no word about them');
+  assert.equal(reviewSignature('Bot',{modelName:'Opus',lenses:true,lreviewVersion:'unknown'},true),'[Bot - Opus - Default - lenses]','a version that cannot be read is left out');
+  assert.equal(reviewSignature('Bot',{model:'opus',effort:'max',lenses:true,lreviewVersion:'0.7.1'}),'[Bot]');
   assert.equal(reviewSignature('',{model:'opus',effort:'max'}),'[AI review]');
   for (const original of ['# Review\n\n## Overall assessment\n\nExisting assessment\n\n## Findings\n\nDetails', '# Clean\n\n## Findings\n\nNo issues', '# Legacy']) {
     const result = signedReport(original,signature);

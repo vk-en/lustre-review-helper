@@ -346,10 +346,13 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   await receive({type:'gerritSignatureDetails',value:true});
   assert.equal(settings.gerritSignatureDetails,true);
   assert.equal(updateTarget,vscode.ConfigurationTarget.Global);
+  assert.match(messages.at(-1).gerritSignature,/^\[Lustre Bot - .+ - \w+(?: - lenses)? - v\.0\.7\.1\]$/,'the preview names the installed lreview without its build');
+  assert.equal(messages.at(-1).gerritSignature.includes(' - lenses - '),messages.at(-1).lenses);
   await receive({type:'gerritSignatureDetails',value:'false'});
   assert.equal(settings.gerritSignatureDetails,true,'only boolean checkbox values are accepted');
   await receive({type:'gerritSignatureDetails',value:false});
   assert.equal(messages.at(-1).gerritSignatureDetails,false);
+  assert.equal(messages.at(-1).gerritSignature,'[Lustre Bot]');
   await receive({type:'gerritBotName',value:'bad\nname'});
   assert.match(errors.pop(),/single line/);
   await receive({type:'gerritConfig'});
@@ -1182,6 +1185,7 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   await receive({type:'lensPlan',value:'one'});
   assert.deepEqual([settings.lensPlan,messages.at(-1).lensPlan],['one','one']);
   const lensRun = await latest.startReview({agent:'claude',lenses:true,source:'mcp',gerritPatches:[{number:64086,patchset:2,project:'fs/lustre-release',url:'https://review.whamcloud.com/64086/2',subject:'LU-12345: Gerrit patch'}]});
+  assert.match(lensRun.signature, /^\[Changed bot - .+ - lenses - v\.0\.7\.1\]$/);
   await until(()=>latest.getReview(lensRun.id).status==='completed');
   assert.equal((await plans()).at(-1),'one');
   settings.lensPlan='nine';
@@ -1264,6 +1268,7 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   const teamRun = await latest.startReview({agent:'claude',commits:['HEAD'],source:'mcp'});
   await until(() => latest.getReview(teamRun.id).log.includes('run started') && now().busy);
   assert.deepEqual([teamRun.account, teamRun.model], [{id:team,name:'Team'}, 'team']);
+  assert.equal(teamRun.signature, '[Changed bot - Team model - Default - v.0.7.1]', 'signed without lenses: it has none');
   assert.match(await fs.readFile(path.join(teamRun.directory,'bin','claude'),'utf8'), new RegExp(`unset ANTHROPIC_API_KEY\\n[^]*unset CLAUDE_SECURESTORAGE_CONFIG_DIR\\nexport CLAUDE_CONFIG_DIR='[^']*${team}/config'\\nexec `));
   assert.equal(now().claudeAccounts[0].inUse, true);
   for (const action of ['logout','remove']) {

@@ -1,7 +1,13 @@
 'use strict';
 
+// [Lustre Bot - Opus 5.5 - high - lenses - v.0.7.1]: lenses only when lens
+// reviewers took part, and the version of lreview without its build, which the
+// CLI adds as 0.7.1_g628c1df. An older review does not know its version.
 function reviewSignature(name, run, includeDetails = false) {
-  return `[${name || 'AI review'}${includeDetails === true ? ` - ${run.modelName || run.model || 'AI'} - ${run.effort || 'Default'}` : ''}]`;
+  const version = /^\d+(?:\.\d+)*/.exec(run.lreviewVersion || '')?.[0];
+  const details = includeDetails === true ? [run.modelName || run.model || 'AI', run.effort || 'Default',
+    ...(run.lenses ? ['lenses'] : []), ...(version ? [`v.${version}`] : [])] : [];
+  return `[${[name || 'AI review', ...details].join(' - ')}]`;
 }
 
 // The signature is plain text, escaped so the brackets never become a link.

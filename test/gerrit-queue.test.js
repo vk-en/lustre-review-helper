@@ -111,6 +111,9 @@ test('AI reviews are signed comments or the AI bot’s, grouped per patchset, au
     ['Gerrit AI review for Lustre', 'Gerrit AI review for Lustre', 1, '2026-10-17T19:20:00.000Z'],
   ], 'a [nit] note and a signature quoted mid-sentence are not AI reviews');
   assert.deepEqual(aiReviews(timeline).map(review => review.patchset), [2, 3, 3, 3]);
+  // The longest bot name with every detail of the review.
+  const long = `${'Bot '.repeat(20).trim()} - Claude Opus 5.6 (1M context) - Default - lenses - v.0.7.1`;
+  assert.deepEqual(aiReviews({ timeline: [{ patch_set: 3, author: 'Andreas', updated: at('18:30'), message: `**[${long}]**\n\nFine.` }] }, 3).map(review => review.signature), [long]);
   assert.deepEqual(aiReviews({ timeline: 'nope' }, 3), []);
 });
 

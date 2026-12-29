@@ -22,7 +22,7 @@
   "config.language": "Language of the Lustre Review Helper panel and its messages. Also in AI Settings → Language.",
   "config.gerritPath": "Absolute path to the Gerrit CLI executable (gerrit or gerrit-cli). Empty: search beside lreview, then PATH.",
   "config.gerritBotName": "Bot name in report and Gerrit comment signatures. Empty uses AI review. This is not an account or credential.",
-  "config.gerritSignatureDetails": "Append the reviewed model and reasoning level to the bot signature. Applies to new reviews; saved reports keep their original signature.",
+  "config.gerritSignatureDetails": "Append the reviewed model, its reasoning level, lenses if lens reviewers took part, and the lreview version to the bot signature. Applies to new reviews; saved reports keep their original signature.",
   "config.gerritDashboardPath": "Absolute path to gerrit-dashboard, used to list the changes where you are a reviewer. Empty: search beside lreview and gerrit-cli, then PATH and ~/.local/bin.",
   "config.gerritPatchesLayout": "How Waiting Review and In progress show changes.",
   "config.gerritPatchesLayout.list": "Two lines per change, the kind of change as a colored edge.",

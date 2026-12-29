@@ -359,8 +359,8 @@ never votes.
 - **Published once, everywhere.** Publishing is recorded for every VS Code
   window of your profile: the button says **Published** with its date in each
   of them.
-- The signature, such as `[Lustre Bot - Opus 5.5 - high]`, goes into the
-  report and the comments.
+- The signature, such as `[Lustre Bot - Opus 5.5 - high - lenses - v.0.7.1]`,
+  goes into the report and the comments.
 
 </td>
 <td width="50%" valign="top">

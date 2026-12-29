@@ -142,7 +142,7 @@ function change(record, me, project) {
 // '[AI review - opus]' or a bot name, bold or plain, or by the Lustre AI
 // review bot. A bracket alone is not enough: '[nit]' is a reviewer's note.
 const AI_BOTS = new Set(['Gerrit AI review for Lustre', 'aireview']);
-const SIGNATURE = /^\s*(?:\*\*)?\\?\[([^\]\n]{1,120}?)\\?\](?:\*\*)?(?:\s|$)/;
+const SIGNATURE = /^\s*(?:\*\*)?\\?\[([^\]\n]{1,200}?)\\?\](?:\*\*)?(?:\s|$)/;
 const AI_WORDS = /\b(?:ai|bot|review|llm|claude|codex|gpt|opus|sonnet|haiku|fable|gemini|augment|auggie)\b/i;
 function aiReviews(data, patchset) {
   const groups = new Map();
@@ -151,7 +151,7 @@ function aiReviews(data, patchset) {
     if (!Number.isSafeInteger(ps) || (patchset !== undefined && ps !== patchset)) continue;
     const author = text(entry.author, 200) || 'Gerrit user';
     const signed = typeof entry.message === 'string' ? entry.message.match(SIGNATURE)?.[1]?.trim() : undefined;
-    const signature = signed && AI_WORDS.test(signed) ? text(signed, 120) : AI_BOTS.has(author) ? author : undefined;
+    const signature = signed && AI_WORDS.test(signed) ? text(signed, 200) : AI_BOTS.has(author) ? author : undefined;
     const at = gerritTime(entry.updated);
     if (!signature || !at) continue;
     const key = `${ps}\n${author}\n${signature}`;
@@ -210,7 +210,7 @@ function restore(item) {
   const flags = Object.fromEntries(['reviewed', 'plusOther', 'negOther', 'ready', 'mine', 'noUpdates', 'ciFailed', 'ciRunning', 'replyUnknown', 'aiChecked'].map(key => [key, item[key] === true]));
   const aiOthers = (Array.isArray(item.aiOthers) ? item.aiOthers : []).slice(0, 10).flatMap(entry => {
     const at = iso(entry?.at), count = integer(entry?.count);
-    return at && count ? [{ author: text(entry.author, 200) || 'Gerrit user', signature: text(entry.signature, 120), count, at }] : [];
+    return at && count ? [{ author: text(entry.author, 200) || 'Gerrit user', signature: text(entry.signature, 200), count, at }] : [];
   });
   return { number, ps, subject: text(item.subject) || `Change ${number}`, owner: text(item.owner, 200), branch: text(item.branch, 200),
     ...Object.fromEntries(['updated', 'psCreated', 'lastMine', 'replyAt'].map(key => [key, iso(item[key])]).filter(([, value]) => value)),

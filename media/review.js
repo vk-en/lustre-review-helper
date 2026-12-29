@@ -378,11 +378,9 @@ function renderGerrit() {
   // Background updates must not overwrite a name the user is still typing.
   if (savedBotName !== name) { $('gerritBotName').value = name; savedBotName = name; }
   $('gerritBotSave').disabled = $('gerritBotName').value.trim() === name;
-  // The signature itself is what Gerrit shows, so it stays in English.
-  const reasoning = state.effort || 'Default';
   $('gerritSignatureDetails').checked = state.gerritSignatureDetails === true;
-  const details = state.gerritSignatureDetails ? ` - ${state.model?.name || state.model?.id || 'model'} - ${reasoning}` : '';
-  const signature = `[${name || 'AI review'}${details}]`;
+  // The signature itself is what Gerrit shows, so it stays in English.
+  const signature = state.gerritSignature || '';
   $('gerritBotSaved').textContent = name ? t('Saved signature: {signature}', { signature }) : t('Default signature: {signature}', { signature });
 }
 function renderGit() {
