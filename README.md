@@ -356,6 +356,9 @@ first, then **Publish to Gerrit**. It posts the assessment and the inline
 comments to exactly the reviewed patchset, signed with your bot name, and
 never votes.
 
+- **Or by itself.** Turn on **Publish Gerrit reviews when finished** on
+  Review, off by default, and every finished batch is published with the same
+  checks and without a vote.
 - **Published once, everywhere.** Publishing is recorded for every VS Code
   window of your profile: the button says **Published** with its date in each
   of them.

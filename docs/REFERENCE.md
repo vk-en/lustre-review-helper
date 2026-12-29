@@ -273,8 +273,8 @@ host. The existing lreview backend depends on POSIX process groups and
   object store. Local commits run first, then Gerrit patches, with a shared
   progress counter, usage totals and Cancel action. Each item gets its own
   report and history entry. Use **Publish to Gerrit** in Reports & History to
-  send a review. **Start review** keeps publication manual even when the
-  lreview configuration sets `post = true`. Both preparation lists clear after the batch finishes.
+  send a review, or let Review do it (**Publish Gerrit reviews when finished**,
+  below). `post = true` in the lreview configuration has no effect here. Both preparation lists clear after the batch finishes.
   While a review runs, commit checkboxes, Select all, Clear, the repository
   picker, Add commit and patch removal are disabled: a running batch cannot
   take more targets, and its end would otherwise drop them.
@@ -316,6 +316,21 @@ host. The existing lreview backend depends on POSIX process groups and
   **Open reports in new tabs when finished**, between the card and buttons,
   is enabled by default and saved for the workspace. Disable it to keep
   completed reports in Reports & History until opened manually. It also applies to MCP runs.
+  **Publish Gerrit reviews when finished (no vote)**, below it, is off by
+  default and saved for the workspace. When it is on, every Gerrit patch of a
+  batch that ended with a finished review is published, whether it was chosen
+  from the lists or added by URL. This happens when the whole batch ends, as
+  lreview writes the file it posts from only then. Each patch goes through the
+  same steps as **Publish to Gerrit**: the reviewed patchset only, one AI
+  review per patchset, private drafts in Gerrit CLI drafts mode, never a vote.
+  An AI review by someone else does not stop it, as it does not stop the
+  button. Local commits, failed reviews, cancelled batches and reviews that
+  finished before it was turned on are not published. The Gerrit connection is
+  checked again right before sending; without it, or when Gerrit refuses a
+  patch, a message says what was not published, the other patches go on, and
+  the review waits in Reports & History for its button. The checkbox can be
+  turned on only while Gerrit CLI is connected. The choice that counts is the
+  one at the end of the batch, so it can be changed while a review runs.
   A disabled Review button explains why in its immediate tooltip; the enabled
   tooltip explains the Lustre protocol and exclusion of uncommitted edits.
   Each selected commit or patchset is reviewed separately in

@@ -891,5 +891,11 @@
  "This account is not connected. Sign in to it under Accounts, or choose another one.": "此账户未连接。请在“账户”中登录，或选择其他账户。",
  "Beta": "测试版",
  "Sign in to a work and a personal account side by side, then choose the one for reviews on the Agent tab.": "可以同时登录工作账户和个人账户，并在“代理”选项卡中选择用于审查的账户。",
- "Claude Code account": "Claude Code 账户"
+ "Claude Code account": "Claude Code 账户",
+ "Publish Gerrit reviews when finished (no vote)": "完成后发布 Gerrit 审查（不投票）",
+ "Each selected local commit and Gerrit patchset is reviewed separately using the Lustre protocol. Uncommitted edits are excluded. Finished Gerrit reviews are published automatically, without a vote.": "每个所选的本地提交和 Gerrit 补丁集都会按 Lustre 协议分别审查。未提交的修改不包括在内。完成的 Gerrit 审查会自动发布，不投票。",
+ "Gerrit CLI is not connected, so the finished reviews were not published. Publish them from Reports & History.": "Gerrit CLI 未连接，因此已完成的审查未发布。请在“报告与历史”中发布。",
+ "Not published automatically. {list}": "未自动发布。{list}",
+ "Published to Gerrit: {list}.": "已发布到 Gerrit：{list}。",
+ "Saved as private drafts in Gerrit: {list}.": "已在 Gerrit 中保存为私有草稿：{list}。"
 }

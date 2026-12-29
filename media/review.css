@@ -87,8 +87,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .setting-tip { display: block; width: fit-content; max-width: 100%; }
 .setting-tip.wide { width: auto; }
 .setting-tip .signature-details { margin: 0; }
-.setting-tip.off .signature-details, .setting-tip.off select { opacity: .6; }
-.setting-tip.off .signature-details, .setting-tip.off input, .setting-tip.off select { cursor: default; }
+.setting-tip.off .signature-details, .setting-tip.off .auto-open-reports, .setting-tip.off select { opacity: .6; }
+.setting-tip.off .signature-details, .setting-tip.off .auto-open-reports, .setting-tip.off input, .setting-tip.off select { cursor: default; }
 .setting-tip + .hint { margin: 6px 0 0; }
 .button-tip [role="tooltip"][hidden] { display: none; }
 #review { min-width: 0; overflow-wrap: anywhere; }

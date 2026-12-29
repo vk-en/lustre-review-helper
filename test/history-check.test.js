@@ -1,12 +1,10 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const vm = require('node:vm');
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { createRequire } = require('node:module');
-const { repository, script, until } = require('./helpers');
+const { repository, script, until, extension } = require('./helpers');
 
 const PROJECT = 'fs/lustre-release', HOUR = 3600000;
 const id = digit => `I${String(digit).repeat(40)}`;
@@ -63,45 +61,7 @@ async function setup(t) {
   };
   const kept = async () => (await fs.readdir(runs)).map(run => names.get(run)).sort();
 
-  const activate = async () => {
-    const now = Date.now, clock = { ahead: 0 };
-    Date.now = () => now() + clock.ahead;
-    t.after(() => { Date.now = now; });
-    const timers = [], messages = [], errors = [], log = [];
-    const noop = () => {}, disposable = () => ({ dispose: noop }), uri = file => ({ fsPath: file, scheme: 'file', toString: () => file });
-    const settings = { commitLimit: 30, mode: 'full', jobs: 1, timeout: 60, gerritPath,
-      ...Object.fromEntries(['lreviewPath', 'codexPath', 'claudePath', 'auggiePath', 'gerritDashboardPath'].map(key => [key, path.join(repo.directory, 'not-installed')])) };
-    let provider, receive;
-    const vscode = {
-      workspace: { isTrusted: true, workspaceFolders: [{ uri: uri(root) }], getConfiguration: () => ({ get: (key, fallback) => settings[key] ?? fallback, inspect: () => ({}), update: async () => {} }),
-        registerTextDocumentContentProvider: disposable, onDidCloseTextDocument: disposable, onDidChangeWorkspaceFolders: disposable, onDidChangeConfiguration: disposable },
-      StatusBarAlignment: { Left: 1 }, CommentMode: { Preview: 1 }, CommentThreadCollapsibleState: { Expanded: 1 }, ConfigurationTarget: { Global: 1, Workspace: 2 },
-      env: { language: 'en' },
-      window: { createStatusBarItem: () => ({ show: noop, dispose: noop }), onDidChangeWindowState: disposable, onDidCloseTerminal: disposable,
-        createOutputChannel: () => ({ appendLine: line => log.push(line), append: noop, clear: noop, show: noop, dispose: noop }),
-        showErrorMessage: message => errors.push(message), registerWebviewViewProvider: (name, value) => { provider = value; return disposable(); } },
-      commands: { registerCommand: disposable, executeCommand: async () => {} },
-      comments: { createCommentController: () => ({ createCommentThread: () => ({ dispose: noop }), dispose: noop }) },
-      extensions: { getExtension: name => name === 'vscode.git' ? { activate: async () => ({ getAPI: () => ({ repositories: [{ rootUri: uri(root),
-        state: { HEAD: { commit: start, name: 'work' }, onDidChange: disposable } }], onDidOpenRepository: disposable, onDidCloseRepository: disposable }) }) } : undefined },
-      Uri: { parse: value => value, file: uri, joinPath: (base, ...parts) => uri(path.join(base.fsPath, ...parts)), from: parts => ({ ...parts }) },
-    };
-    const extensionPath = path.resolve(__dirname, '..'), file = path.join(extensionPath, 'src/extension.js'), nativeRequire = createRequire(file), module = { exports: {} };
-    vm.runInNewContext(await fs.readFile(file, 'utf8'), { module, require: name => name === 'vscode' ? vscode : nativeRequire(name),
-      process, setTimeout, clearTimeout, console, AbortController, Date,
-      setInterval: (fn, ms) => timers.push({ fn, ms }), clearInterval: noop }, { filename: file });
-    const context = { extensionPath, extensionUri: uri(extensionPath), subscriptions: [], storageUri: uri(path.join(repo.directory, 'storage')),
-      globalStorageUri: uri(path.join(repo.directory, 'global')), workspaceState: { get: (key, fallback) => fallback, update: async () => {} } };
-    // The files of the test go only after the extension has stopped.
-    const stop = async () => { await module.exports.deactivate(); for (const entry of context.subscriptions) entry.dispose(); };
-    await module.exports.activate(context);
-    provider.resolveWebviewView({ webview: { cspSource: 'x', asWebviewUri: String, postMessage: message => messages.push(message),
-      onDidReceiveMessage: listener => { receive = listener; return disposable(); } } });
-    await receive({ type: 'ready' });
-    // The timer that checks the lists and the history, about once a minute.
-    const minute = timers.filter(entry => entry.ms >= 60000).at(-1).fn;
-    return { minute, clock, log, errors, stop, receive, last: () => messages.at(-1) };
-  };
+  const activate = () => extension(t, { directory: repo.directory, root, head: start, settings: { gerritPath } });
   return { start, commit, gerrit, calls, review, kept, activate };
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 400));

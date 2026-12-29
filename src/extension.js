@@ -23,7 +23,7 @@ const { findReviews, reviewDetails, commitInfo } = require('./review-lookup');
 const { connectMcp, checkMcp } = require('./mcp-setup');
 const { GlobalStatistics } = require('./global-statistics');
 const { PublicationRegistry } = require('./publication-registry');
-const { GERRIT_URL, findGerrit, configFile: gerritConfigFile, GerritConnection, botName } = require('./gerrit');
+const { GERRIT_URL, findGerrit, configFile: gerritConfigFile, probe: probeGerrit, GerritConnection, botName } = require('./gerrit');
 const { GerritPatches } = require('./gerrit-patches');
 const { repositoryProject } = require('./gerrit-project');
 const { GerritQueue, filters: queueFilterState, FILTERS: QUEUE_FILTERS, DEFAULT_FILTERS: QUEUE_DEFAULTS, readTimeline, aiReviews, AUTO_REFRESH } = require('./gerrit-queue');
@@ -130,6 +130,9 @@ async function activate(context) {
   await context.workspaceState.update('readReports', [...readReports]);
   const hiddenHistory = new Set(context.workspaceState.get('hiddenHistory', []));
   let autoOpenReports = context.workspaceState.get('autoOpenReports', true) !== false;
+  // Publishing reaches other people: only an explicit choice turns it on.
+  let autoPublish = context.workspaceState.get('autoPublish', false) === true;
+  let publishGeneration = 0;
   const reportAvailability = new Map();
   const indexingReports = new Map();
   const openingReports = new Set();
@@ -248,6 +251,9 @@ async function activate(context) {
   const gerritPatches = new GerritPatches({ find: findGerritCli,
     cwd: () => selectedRepository?.path, changed: () => update() });
   const publication = new GerritPublication({ service, find: findLreview, changed: () => update() });
+  // Runs whose finished patches are being published automatically.
+  const publishingRuns = new Set();
+  const isPublishing = id => publishingRuns.has(id) || publication.busy(id);
   // Changes where the Gerrit account is a reviewer; the last refresh of each
   // project is shared by all windows.
   const queue = new GerritQueue({ file: path.join(context.globalStorageUri.fsPath, 'gerrit-reviews.json'),
@@ -587,7 +593,7 @@ async function activate(context) {
     sweepChain = sweepChain.then(sweep).catch(e => output.appendLine(`Reports & History clean-up: ${e.message}`));
     return sweepChain;
   }
-  const sweepable = () => [...service.runs.values()].filter(run => finished(run) && !onReview(run) && service.repositories.some(repo => repo.id === run.repository));
+  const sweepable = () => [...service.runs.values()].filter(run => finished(run) && !onReview(run) && !isPublishing(run.id) && service.repositories.some(repo => repo.id === run.repository));
   const localCommits = (runs, repo) => [...new Set(runs.filter(run => run.repository === repo.id).flatMap(run => run.commits.filter(key => /^[a-f0-9]{40,64}$/.test(key))))];
   // Asks Gerrit about everything reviewed, beside the clean-up so that Refresh
   // never waits for it. An answer is good for an hour; without one, the next
@@ -662,7 +668,7 @@ async function activate(context) {
     for (const [id, keys] of drop) {
       const run = service.runs.get(id);
       if (disposed) return;
-      if (!run || onReview(run)) continue;
+      if (!run || onReview(run) || isPublishing(id)) continue;
       const whole = run.commits.every(key => keys.has(key));
       // Named before the run forgets them.
       const names = new Map([...keys.keys()].map(key => { const patch = run.gerritPatches?.find(item => item.id === key); return [key, patch ? `#${patch.number} PS ${patch.patchset}` : key.slice(0, 7)]; }));
@@ -705,7 +711,7 @@ async function activate(context) {
       section, commits: shown().map(c => ({ ...c, selected: selected.has(c.sha), merged: merged.has(c.sha), gerrit: linkOf(c) })),
       totalCommits: commits.length, mergedCount: commits.filter(c => merged.has(c.sha)).length, mergedBase, hideMerged,
       selectedCommits: shown().filter(c => selected.has(c.sha)), selected: checked().length, agent, model, effort, mode, lenses: useLenses(), notice, loadingModels,
-      commitLimit: config().get('commitLimit', 30), autoOpenReports,
+      commitLimit: config().get('commitLimit', 30), autoOpenReports, autoPublish,
       usageStatistics: statistics.rows(),
       connections: connections.all().map(entry => ({ ...entry, pending: authActions.has(entry.agent) })),
       mcpSetup: Object.fromEntries(Object.keys(AGENTS).map(target => [target, { pending: mcpActions.has(target),
@@ -1217,9 +1223,8 @@ async function activate(context) {
       t('The AI review of PS {ps} for change #{number} is in another VS Code window. Publish it from that window.', { ps: item.ps, number: item.number }), ...(action ? [action] : []));
     if (choice === action && action) await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(other.folder), { forceNewWindow: true });
   }
-  async function publishGerrit(id) {
-    const report = visibleReports(selectedRepository?.id).find(report => report.id === id && report.gerritPatch);
-    if (!report) throw new Error(t('Choose a Gerrit report from Reports & History.'));
+  // Sends one report, for the button and for automatic publishing alike.
+  async function publishReport(report, allowed) {
     // One AI review per patchset: read what other windows published just now.
     await registry.refresh();
     const patch = report.gerritPatch, earlier = registry.find(patch.project, patch.number, patch.patchset);
@@ -1230,14 +1235,50 @@ async function activate(context) {
         t('PS {ps} of change #{number} was already published {date} by another review. A patchset gets one AI review.', values));
     }
     try {
-      await publication.publish(report.runId, report.reportSha);
+      await publication.publish(report.runId, report.reportSha, allowed);
     } finally {
       await registry.record(service.runs.get(report.runId)).catch(error => output.appendLine(`Published reviews: ${error.message}`));
     }
-    if (publication.get(report.runId, report.reportSha).status === 'posted') {
+    const { status } = publication.get(report.runId, report.reportSha);
+    if (status === 'posted') {
       await queue.markReviewed(patch.project, patch.number, patch.patchset).catch(error => output.appendLine(`Gerrit reviews: ${error.message}`));
     }
+    return status;
+  }
+  async function publishGerrit(id) {
+    const report = visibleReports(selectedRepository?.id).find(report => report.id === id && report.gerritPatch);
+    if (!report) throw new Error(t('Choose a Gerrit report from Reports & History.'));
+    await publishReport(report);
     notice = ''; update();
+  }
+  // The choice on Review: every patch a finished batch reviewed goes to Gerrit
+  // as if its button were clicked. No sooner, as lreview writes the file it
+  // posts from when the batch ends. A cancelled batch is left to the user.
+  async function publishFinished(run, generation) {
+    const allowed = () => !disposed && autoPublish && generation === publishGeneration;
+    if (!allowed() || run.status === 'cancelled') return;
+    const ready = patchReports(run).filter(report => report.gerritPatch && ['clean', 'findings'].includes(report.results?.[0]?.status));
+    if (!ready.length) return;
+    const names = { posted: [], drafted: [] }, failures = [];
+    publishingRuns.add(run.id);
+    notice = t('Publishing to Gerrit…'); update();
+    try {
+      // Asked now: a review can take an hour, and its repository need not be the chosen one.
+      const { status: connection } = await findGerritCli().then(binary => probeGerrit(binary, run.repo), () => ({ status: 'missing' }));
+      if (!allowed()) { notice = ''; update(); return; }
+      if (connection !== 'connected') throw new Error(t('Gerrit CLI is not connected, so the finished reviews were not published. Publish them from Reports & History.'));
+      for (const report of ready) {
+        if (!allowed()) break;
+        const name = `#${report.gerritPatch.number} PS ${report.gerritPatch.patchset}`;
+        try { names[await publishReport(report, allowed)]?.push(name); }
+        catch (e) { failures.push(`${name}: ${e.message}`); }
+      }
+    } finally { publishingRuns.delete(run.id); void sweepHistory(); }
+    if (disposed) return;
+    if (failures.length) throw new Error(t('Not published automatically. {list}', { list: failures.join(' ') }));
+    notice = [names.posted.length ? t('Published to Gerrit: {list}.', { list: names.posted.join(', ') }) : '',
+      names.drafted.length ? t('Saved as private drafts in Gerrit: {list}.', { list: names.drafted.join(', ') }) : ''].filter(Boolean).join(' ');
+    update();
   }
   async function claudeAccount(action, id, name) {
     if (action === 'add') { notice = ''; await claudeAccounts.add(name); update(); return; }
@@ -1400,6 +1441,13 @@ async function activate(context) {
             if (typeof message.value === 'boolean') {
               autoOpenReports = message.value;
               await context.workspaceState.update('autoOpenReports', autoOpenReports); update();
+            }
+            break;
+          case 'autoPublish':
+            if (typeof message.value === 'boolean') {
+              if (!message.value) publishGeneration++;
+              autoPublish = message.value;
+              await context.workspaceState.update('autoPublish', autoPublish); update();
             }
             break;
           case 'clearHistory': await clearHistory(); break;
@@ -1566,7 +1614,7 @@ async function activate(context) {
     }
     clearTimeout(timer); timer = setTimeout(update, 100);
   });
-  service.on('finished', guarded(async id => {
+  const onFinished = guarded(async (id, generation) => {
     const run = service.runs.get(id);
     reviewError = false; notice = '';
     if (run.repository === selectedRepository?.id) selected.clear();
@@ -1580,9 +1628,14 @@ async function activate(context) {
     try {
       await indexReports(run);
       await updateBranchMembers().catch(e => output.appendLine(`Reports & History: ${e.message}`));
-      if (automatic) await openReports(id, false);
+      // A report that does not open is still published.
+      if (automatic) await openReports(id, false).catch(error);
     } finally { openingReports.delete(id); update(); }
-  }));
+    await publishFinished(run, generation);
+  });
+  // Snapshot before even the microtask in guarded(). Disabling publication
+  // revokes all waiting sends, including when it is turned back on later.
+  service.on('finished', id => onFinished(id, autoPublish ? publishGeneration : undefined));
   const gitApi = (await vscode.extensions.getExtension('vscode.git').activate()).getAPI(1);
   const repoSubscriptions = new Map();
   const watchRepositories = () => {

@@ -929,5 +929,11 @@
  "This account is not connected. Sign in to it under Accounts, or choose another one.": "Esta cuenta no está conectada. Inicie sesión en Cuentas o elija otra.",
  "Beta": "Beta",
  "Sign in to a work and a personal account side by side, then choose the one for reviews on the Agent tab.": "Inicie sesión con una cuenta de trabajo y otra personal a la vez y elija en la pestaña Agente la que usan las revisiones.",
- "Claude Code account": "Cuenta de Claude Code"
+ "Claude Code account": "Cuenta de Claude Code",
+ "Publish Gerrit reviews when finished (no vote)": "Publicar las revisiones de Gerrit al terminar (sin voto)",
+ "Each selected local commit and Gerrit patchset is reviewed separately using the Lustre protocol. Uncommitted edits are excluded. Finished Gerrit reviews are published automatically, without a vote.": "Cada commit local y cada patchset de Gerrit seleccionados se revisan por separado con el protocolo de Lustre. Los cambios sin commit se excluyen. Las revisiones de Gerrit terminadas se publican automáticamente, sin voto.",
+ "Gerrit CLI is not connected, so the finished reviews were not published. Publish them from Reports & History.": "Gerrit CLI no está conectado, por lo que las revisiones terminadas no se publicaron. Publíquelas desde «Informes e historial».",
+ "Not published automatically. {list}": "No se publicó automáticamente. {list}",
+ "Published to Gerrit: {list}.": "Publicado en Gerrit: {list}.",
+ "Saved as private drafts in Gerrit: {list}.": "Guardado como borradores privados en Gerrit: {list}."
 }

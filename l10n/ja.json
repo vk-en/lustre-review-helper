@@ -891,5 +891,11 @@
  "This account is not connected. Sign in to it under Accounts, or choose another one.": "このアカウントは接続されていません。「アカウント」でサインインするか、別のアカウントを選択してください。",
  "Beta": "ベータ",
  "Sign in to a work and a personal account side by side, then choose the one for reviews on the Agent tab.": "仕事用と個人用のアカウントに同時にサインインし、レビューに使うアカウントを「エージェント」タブで選択できます。",
- "Claude Code account": "Claude Code アカウント"
+ "Claude Code account": "Claude Code アカウント",
+ "Publish Gerrit reviews when finished (no vote)": "Gerrit のレビューを完了時に公開（投票なし）",
+ "Each selected local commit and Gerrit patchset is reviewed separately using the Lustre protocol. Uncommitted edits are excluded. Finished Gerrit reviews are published automatically, without a vote.": "選んだローカルコミットと Gerrit パッチセットは、Lustre のプロトコルでそれぞれ個別にレビューされます。コミットされていない編集は含まれません。完了した Gerrit のレビューは投票なしで自動的に公開されます。",
+ "Gerrit CLI is not connected, so the finished reviews were not published. Publish them from Reports & History.": "Gerrit CLI が接続されていないため、完了したレビューは公開されませんでした。「レポートと履歴」から公開してください。",
+ "Not published automatically. {list}": "自動公開できませんでした。{list}",
+ "Published to Gerrit: {list}.": "Gerrit に公開しました: {list}。",
+ "Saved as private drafts in Gerrit: {list}.": "Gerrit に非公開の下書きとして保存しました: {list}。"
 }

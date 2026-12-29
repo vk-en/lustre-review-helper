@@ -122,7 +122,8 @@ function reviewArguments(options, runDirectory) {
   return [...args, ...(options.gerritPatches?.length ? options.gerritPatches.map(p => p.url) : options.commits)];
 }
 
-// Keep publication manual and omit lens-only settings when lenses are off.
+// lreview never publishes by itself: the extension does, after its own checks.
+// Lens-only settings are omitted when lenses are off.
 async function writeReviewConfig(binary, file, cwd, env, lenses) {
   const sibling = path.join(path.dirname(await fs.realpath(binary)), 'python3');
   const python = await fs.access(sibling, fs.constants.X_OK).then(() => sibling,

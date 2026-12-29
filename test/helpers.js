@@ -2,7 +2,9 @@
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
+const { createRequire } = require('node:module');
 
 async function temporary(t) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lreview-test-'));
@@ -51,4 +53,46 @@ async function until(fn, timeout = 8000) {
   throw new Error('Timed out waiting for test condition.');
 }
 
-module.exports = { temporary, repository, script, until };
+// The whole extension over a repository, with its clock and long timers in the
+// hands of the test. Programs it is not given count as not installed.
+async function extension(t, { directory, root, head, settings: chosen = {}, saved = new Map() }) {
+  const now = Date.now, clock = { ahead: 0 };
+  Date.now = () => now() + clock.ahead;
+  t.after(() => { Date.now = now; });
+  const timers = [], messages = [], errors = [], log = [], commands = new Map();
+  const noop = () => {}, disposable = () => ({ dispose: noop }), uri = file => ({ fsPath: file, scheme: 'file', toString: () => file });
+  const settings = { commitLimit: 30, mode: 'full', jobs: 1, timeout: 60,
+    ...Object.fromEntries(['lreviewPath', 'codexPath', 'claudePath', 'auggiePath', 'gerritDashboardPath'].map(key => [key, path.join(directory, 'not-installed')])), ...chosen };
+  let provider, receive;
+  const vscode = {
+    workspace: { isTrusted: true, workspaceFolders: [{ uri: uri(root) }], getConfiguration: () => ({ get: (key, fallback) => settings[key] ?? fallback, inspect: () => ({}), update: async () => {} }),
+      registerTextDocumentContentProvider: disposable, onDidCloseTextDocument: disposable, onDidChangeWorkspaceFolders: disposable, onDidChangeConfiguration: disposable },
+    StatusBarAlignment: { Left: 1 }, CommentMode: { Preview: 1 }, CommentThreadCollapsibleState: { Expanded: 1 }, ConfigurationTarget: { Global: 1, Workspace: 2 },
+    env: { language: 'en' },
+    window: { createStatusBarItem: () => ({ show: noop, dispose: noop }), onDidChangeWindowState: disposable, onDidCloseTerminal: disposable,
+      createOutputChannel: () => ({ appendLine: line => log.push(line), append: noop, clear: noop, show: noop, dispose: noop }),
+      showErrorMessage: message => errors.push(message), registerWebviewViewProvider: (name, value) => { provider = value; return disposable(); } },
+    commands: { registerCommand: (id, fn) => { commands.set(id, fn); return disposable(); }, executeCommand: async (id, ...args) => commands.get(id)?.(...args) },
+    comments: { createCommentController: () => ({ createCommentThread: () => ({ dispose: noop }), dispose: noop }) },
+    extensions: { getExtension: name => name === 'vscode.git' ? { activate: async () => ({ getAPI: () => ({ repositories: [{ rootUri: uri(root),
+      state: { HEAD: { commit: head, name: 'work' }, onDidChange: disposable } }], onDidOpenRepository: disposable, onDidCloseRepository: disposable }) }) } : undefined },
+    Uri: { parse: value => value, file: uri, joinPath: (base, ...parts) => uri(path.join(base.fsPath, ...parts)), from: parts => ({ ...parts }) },
+  };
+  const extensionPath = path.resolve(__dirname, '..'), file = path.join(extensionPath, 'src/extension.js'), nativeRequire = createRequire(file), module = { exports: {} };
+  vm.runInNewContext(await fs.readFile(file, 'utf8'), { module, require: name => name === 'vscode' ? vscode : nativeRequire(name),
+    process, setTimeout, clearTimeout, console, AbortController, Date,
+    setInterval: (fn, ms) => timers.push({ fn, ms }), clearInterval: noop }, { filename: file });
+  const context = { extensionPath, extensionUri: uri(extensionPath), subscriptions: [], storageUri: uri(path.join(directory, 'storage')),
+    globalStorageUri: uri(path.join(directory, 'global')), workspaceState: { get: (key, fallback) => saved.has(key) ? saved.get(key) : fallback, update: async (key, value) => { saved.set(key, value); } } };
+  // The files of the test go only after the extension has stopped.
+  const stop = async () => { await module.exports.deactivate(); for (const entry of context.subscriptions) entry.dispose(); };
+  const api = await module.exports.activate(context);
+  provider.resolveWebviewView({ webview: { cspSource: 'x', asWebviewUri: String, postMessage: message => messages.push(message),
+    onDidReceiveMessage: listener => { receive = listener; return disposable(); } } });
+  await receive({ type: 'ready' });
+  // The timer that checks the lists and the history, about once a minute.
+  const minute = timers.filter(entry => entry.ms >= 60000).at(-1).fn;
+  return { api, minute, clock, log, errors, stop, receive, last: () => messages.at(-1) };
+}
+
+module.exports = { temporary, repository, script, until, extension };

@@ -57,6 +57,8 @@ class GerritPublication {
   }
   identity(id, key) { return `${id}:${key}`; }
   get(id, key) { return this.states.get(this.identity(id, key)) || { status: 'checking', message: t('Checking saved review…') }; }
+  // While one of its reports is on the way to Gerrit, a run must keep its files.
+  busy(id) { return [...this.pending].some(identity => identity.startsWith(`${id}:`)); }
   async refresh(id, key) {
     const identity = this.identity(id, key);
     if (this.pending.has(identity)) return;
@@ -81,7 +83,7 @@ class GerritPublication {
       this.states.set(identity, state);
     } catch (error) { this.states.set(identity, { status: 'unavailable', message: error.message }); }
   }
-  async publish(id, key) {
+  async publish(id, key, allowed = () => true) {
     const identity = this.identity(id, key);
     if (this.pending.has(identity)) return;
     this.pending.add(identity);
@@ -109,7 +111,15 @@ class GerritPublication {
       await this.service.reportFiles(id, key);
       const signature = this.service.get(id).signature;
       if (!signature) throw new Error(t('The report signature is unavailable. Reopen the report and retry.'));
-      await save(draftMode ? 'drafting' : 'publishing'); started = true;
+      if (!allowed()) return;
+      await save(draftMode ? 'drafting' : 'publishing');
+      if (!allowed()) {
+        const run = this.service.runs.get(id);
+        delete run.publications[key];
+        await this.service.persist(run);
+        return;
+      }
+      started = true;
       outcome = await this.execute(binary, ['post', target.manifestKey, '--results-dir', target.directory, '--prefix', signature], target.run.repo, env);
       const confirmed = await postTarget(this.service, id, key);
       if (!confirmed.entry.posted || (draftMode && outcome !== 'drafted')) {

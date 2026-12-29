@@ -242,6 +242,7 @@ historyTabs.forEach((tab, index) => {
   });
 });
 on('autoOpenReports', 'change', () => send('autoOpenReports', { value: $('autoOpenReports').checked }));
+on('autoPublish', 'change', () => send('autoPublish', { value: $('autoPublish').checked }));
 on('toggleUsage', 'click', () => {
   const open = $('usageDetails').hidden;
   $('usageDetails').hidden = !open;
@@ -338,11 +339,11 @@ on('conflictReport', 'change', () => send('conflictReport', { value: $('conflict
 function agentReady(entry) {
   return entry.status === 'connected' || (entry.agent === 'claude' && !!state.claudeAccounts?.some(account => account.status === 'connected'));
 }
-function settingBlocked(id, reason) {
-  $(id).disabled = !!reason;
+function settingBlocked(id, reason, blocked = !!reason) {
+  $(id).disabled = blocked;
   $(`${id}Tip`).textContent = reason; $(`${id}Tip`).hidden = !reason;
-  $(`${id}Wrap`).classList.toggle('off', !!reason);
-  $(`${id}Wrap`).tabIndex = reason ? 0 : -1;
+  $(`${id}Wrap`).classList.toggle('off', blocked);
+  $(`${id}Wrap`).tabIndex = blocked ? 0 : -1;
 }
 function renderReviewSettings() {
   const fixed = state.lreview?.lensPlan === false;
@@ -1448,6 +1449,12 @@ function gerritProblem() {
     default: return undefined;
   }
 }
+// Without Gerrit it cannot be turned on. Turned on before, it can still be turned off.
+function renderAutoPublish() {
+  const problem = gerritProblem()?.[0] || '';
+  settingBlocked('autoPublish', problem, !!problem && !state.autoPublish);
+  $('autoPublish').checked = !!state.autoPublish;
+}
 function queueProblem(queue) {
   switch (queue.errorCode) {
     case 'account': return [queue.error, [FIX.config, FIX.check]];
@@ -2525,9 +2532,12 @@ window.addEventListener('message', event => {
     state.loadingModels ? t('Wait for the model list to load.') :
     !state.model ? t('Choose a model in AI Settings before reviewing.') : '';
   $('review').disabled = !!blocked;
-  $('reviewTip').textContent = blocked || t('Each selected local commit and Gerrit patchset is reviewed separately using the Lustre protocol. Uncommitted edits are excluded. Results are not published to Gerrit.');
+  $('reviewTip').textContent = blocked || (state.autoPublish ?
+    t('Each selected local commit and Gerrit patchset is reviewed separately using the Lustre protocol. Uncommitted edits are excluded. Finished Gerrit reviews are published automatically, without a vote.') :
+    t('Each selected local commit and Gerrit patchset is reviewed separately using the Lustre protocol. Uncommitted edits are excluded. Results are not published to Gerrit.'));
   $('review').parentElement.tabIndex = blocked ? 0 : -1;
   $('autoOpenReports').checked = state.autoOpenReports !== false;
+  renderAutoPublish();
   $('cancelWrap').hidden = !state.activeId;
   $('logs').disabled = !state.reviewLogId;
   renderHistory();
