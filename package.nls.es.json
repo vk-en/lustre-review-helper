@@ -35,6 +35,10 @@
   "config.jobs": "Máximo de revisiones de commits simultáneas en un lote.",
   "config.timeout": "Tiempo de espera en segundos por commit.",
   "config.mode": "Protocolo de revisión de Lustre que se ejecuta.",
+  "config.lensPlan": "Cuántos revisores se reparten las revisiones especializadas de una revisión completa. Tiene prioridad sobre lens-plan en la configuración de lreview.",
+  "config.lensPlan.auto": "De uno a cinco, según el cambio: uno para una corrección pequeña, cinco para una reforma grande.",
+  "config.lensPlan.one": "Un revisor para todos los enfoques.",
+  "config.lensPlan.all": "Cinco revisores, uno por enfoque.",
   "config.conflictReport": "Hacer que Claude Code escriba cómo resolver los conflictos de un parche de Gerrit revisado con otros cambios abiertos, sea cual sea el agente que revisa. El informe se publica con la revisión. Requiere Claude Code.",
   "config.claudePath": "Ruta absoluta a Claude Code. Vacío: usar el binario de la extensión de Claude Code instalada y después el PATH.",
   "config.auggiePath": "Ruta absoluta a la Auggie CLI oficial. Requiere auggie auth login. Vacío: buscar en el PATH y en ~/.local/bin."

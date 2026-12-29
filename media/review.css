@@ -85,9 +85,10 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 #gerritBotSettings .signature-details { margin-top: 10px; }
 /* A setting that cannot be used now says why on hover and on focus. */
 .setting-tip { display: block; width: fit-content; max-width: 100%; }
+.setting-tip.wide { width: auto; }
 .setting-tip .signature-details { margin: 0; }
-.setting-tip.off .signature-details { opacity: .6; }
-.setting-tip.off .signature-details, .setting-tip.off input { cursor: default; }
+.setting-tip.off .signature-details, .setting-tip.off select { opacity: .6; }
+.setting-tip.off .signature-details, .setting-tip.off input, .setting-tip.off select { cursor: default; }
 .setting-tip + .hint { margin: 6px 0 0; }
 .button-tip [role="tooltip"][hidden] { display: none; }
 #review { min-width: 0; overflow-wrap: anywhere; }

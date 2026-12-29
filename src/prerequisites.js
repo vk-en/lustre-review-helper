@@ -33,11 +33,21 @@ function gitVersion({ binary = 'git', timeout = 5000 } = {}) {
     (error, stdout) => resolve(!error && String(stdout).trim().match(/^git version (\d+\.\d+(?:\.\d+)?)/)?.[1] || undefined)));
 }
 
+// Whether this lreview lets you choose the number of lens reviewers. Its version
+// does not always tell: the option came right after 0.7.0, and a shallow clone or
+// a copy without Git history still calls itself 0.7.0. undefined: the help could
+// not be read.
+function lensPlanOption(binary, { timeout = 5000 } = {}) {
+  return new Promise(resolve => execFile(binary, ['run', '--help'], { timeout, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024,
+    env: { ...process.env, NO_COLOR: '1' } }, (error, stdout) => resolve(error ? undefined : /--lens-plan\b/.test(stdout))));
+}
+
 // A version that cannot be read is not known to be old, so it blocks nothing.
-async function lreviewStatus(binary, { version = cliVersion } = {}) {
-  const found = await version(binary);
+async function lreviewStatus(binary, { version = cliVersion, lensPlan = lensPlanOption } = {}) {
+  const [found, plan] = await Promise.all([version(binary), lensPlan(binary)]);
   const current = !found || atLeast(found, LREVIEW_MINIMUM);
-  return { status: current ? 'installed' : 'outdated', installed: current, version: found, minimum: LREVIEW_MINIMUM, path: binary };
+  return { status: current ? 'installed' : 'outdated', installed: current, version: found, minimum: LREVIEW_MINIMUM, path: binary,
+    ...(plan === undefined ? {} : { lensPlan: plan }) };
 }
 
 // Git runs from PATH, as for every other Git call in the extension and lreview.
@@ -52,4 +62,4 @@ async function gitStatus({ version = gitVersion, pathEnv = process.env.PATH } = 
   return { status: current ? 'installed' : 'outdated', installed: current, version: found, minimum: GIT_MINIMUM, path: location };
 }
 
-module.exports = { lreviewStatus, cliVersion, gitVersion, gitStatus, GIT_MINIMUM, GIT_URL, LREVIEW_MINIMUM };
+module.exports = { lreviewStatus, lensPlanOption, cliVersion, gitVersion, gitStatus, GIT_MINIMUM, GIT_URL, LREVIEW_MINIMUM };

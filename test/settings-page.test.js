@@ -32,6 +32,16 @@ function settings(state) {
 }
 const claude = status => [{ agent: 'codex', status: 'connected' }, { agent: 'claude', status }];
 
+test('the number of lens reviewers can be chosen unless this lreview always runs five', () => {
+  const plan = state => { const entry = settings(state)('lensPlan'); return [entry.value, entry.disabled, entry.tip]; };
+  assert.deepEqual(plan({ lreview: { status: 'installed', lensPlan: true }, lensPlan: 'one' }), ['one', false, '']);
+  assert.deepEqual(plan({ lreview: { status: 'installed' } }), ['auto', false, ''], 'unknown is not missing');
+  assert.deepEqual(plan({ lreview: { status: 'installed', lensPlan: false }, lensPlan: 'one' }),
+    ['all', true, 'This lreview always runs five lens reviewers. Update it to choose.']);
+  const select = /<select id="lensPlan"[^>]*>(.*?)<\/select>/.exec(other)[1];
+  assert.deepEqual([...select.matchAll(/value="(\w+)"/g)].map(match => match[1]), ['auto', 'one', 'all']);
+});
+
 test('the conflicts report can be chosen only while Claude Code is connected, and hovering says why', () => {
   const report = state => settings(state)('conflictReport');
   const free = { value: undefined, disabled: false, focusable: false, dimmed: false, tip: '' };

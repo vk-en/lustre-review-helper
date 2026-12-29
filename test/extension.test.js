@@ -133,6 +133,7 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   const lreview = await script(repo.directory, 'lreview', `
     if(process.argv.includes('--version')) { console.log('lreview 0.7.1_g628c1df'); process.exit(0); }
     const fs=require('fs'),path=require('path'),args=process.argv.slice(2);
+    if(args.join(' ')==='run --help') { console.log(fs.existsSync(path.join(__dirname,'no-lens-plan'))?'--lenses':'--lenses [--lens-plan {auto,one,all}]'); process.exit(0); }
     const dest=args[args.indexOf('--results-dir')+1];
     const summaryFile=path.join(dest,'summary.json'),summary=fs.existsSync(summaryFile)?JSON.parse(fs.readFileSync(summaryFile,'utf8')):{};
     if(args[0]==='post') {
@@ -176,6 +177,7 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
         conflicts:args.includes('--conflicts')?{status:'report',collisions:['conflict 64099'],report:'Move the hunk.',cost_usd:0.07}:null};
       const bin=process.env.PATH.split(path.delimiter)[0];
       fs.appendFileSync(path.join(__dirname,'gerrit-reviews.jsonl'),JSON.stringify([args.filter(a=>/^--(no-)?conflicts$/.test(a)).join(' '),...['claude','gerrit'].map(name=>fs.existsSync(path.join(bin,name)))])+'\\n');
+      fs.appendFileSync(path.join(__dirname,'lens-plans'),process.env.LREVIEW_LENS_PLAN+'\\n');
     }
     fs.writeFileSync(path.join(dest,'summary.json'),JSON.stringify(summary));
     console.log('run started');
@@ -1115,6 +1117,32 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.equal(messages.at(-1).statsRun, undefined, 'leaving Review clears the batch');
   await until(() => latest.getReview(partial.id).commits.length === 1);
   assert.deepEqual(errors, []);
+  // AI Settings → Other: how many reviewers share the lenses.
+  await until(()=>messages.at(-1).busy===false);
+  const plans = async () => (await fs.readFile(path.join(repo.directory,'lens-plans'),'utf8')).trimEnd().split('\n');
+  assert.equal(messages.at(-1).lensPlan,'auto');
+  assert.ok((await plans()).includes('auto'));
+  await receive({type:'lensPlan',value:'nine'});
+  assert.equal(settings.lensPlan,undefined);
+  await receive({type:'lensPlan',value:'one'});
+  assert.deepEqual([settings.lensPlan,messages.at(-1).lensPlan],['one','one']);
+  const lensRun = await latest.startReview({agent:'claude',lenses:true,source:'mcp',gerritPatches:[{number:64086,patchset:2,project:'fs/lustre-release',url:'https://review.whamcloud.com/64086/2',subject:'LU-12345: Gerrit patch'}]});
+  await until(()=>latest.getReview(lensRun.id).status==='completed');
+  assert.equal((await plans()).at(-1),'one');
+  settings.lensPlan='nine';
+  await receive({type:'ready'});
+  assert.equal(messages.at(-1).lensPlan,'auto','an unknown value in settings.json is not passed on');
+  // An lreview without the option always runs five.
+  await fs.writeFile(path.join(repo.directory,'no-lens-plan'),'');
+  await receive({type:'connections'});
+  await until(()=>messages.at(-1).lreview.lensPlan===false);
+  settings.lensPlan='one'; errors.length=0;
+  await receive({type:'lensPlan',value:'all'});
+  assert.match(errors.pop(),/always runs five lens reviewers/);
+  assert.equal(settings.lensPlan,'one');
+  await fs.unlink(path.join(repo.directory,'no-lens-plan'));
+  await receive({type:'connections'});
+  await until(()=>messages.at(-1).lreview.lensPlan===true);
   // The report with another agent: Claude Code and gerrit are put on lreview's PATH.
   await until(()=>messages.at(-1).busy===false);
   const patch = {number:64086,patchset:2,project:'fs/lustre-release',url:'https://review.whamcloud.com/64086/2',subject:'LU-12345: Gerrit patch'};

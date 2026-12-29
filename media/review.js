@@ -325,6 +325,7 @@ on('gerritBotSettings', 'submit', event => {
 });
 on('gerritBotName', 'input', () => { $('gerritBotSave').disabled = $('gerritBotName').value.trim() === (state.gerritBotName || ''); });
 on('gerritSignatureDetails', 'change', () => send('gerritSignatureDetails', { value: $('gerritSignatureDetails').checked }));
+on('lensPlan', 'change', () => send('lensPlan', { value: $('lensPlan').value }));
 on('conflictReport', 'change', () => send('conflictReport', { value: $('conflictReport').checked }));
 // Off with a reason: a disabled control takes no focus, so its wrapper does.
 function settingBlocked(id, reason) {
@@ -334,6 +335,9 @@ function settingBlocked(id, reason) {
   $(`${id}Wrap`).tabIndex = reason ? 0 : -1;
 }
 function renderReviewSettings() {
+  const fixed = state.lreview?.lensPlan === false;
+  settingBlocked('lensPlan', fixed ? t('This lreview always runs five lens reviewers. Update it to choose.') : '');
+  $('lensPlan').value = fixed ? 'all' : state.lensPlan || 'auto';
   const claude = state.connections?.find(entry => entry.agent === 'claude')?.status;
   settingBlocked('conflictReport', claude === 'connected' ? '' : !claude || claude === 'checking' ? t('Checking the agent connection…') :
     t('Claude Code is not connected. Sign in to it under Accounts.'));

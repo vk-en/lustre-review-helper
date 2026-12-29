@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { lreviewStatus, cliVersion, gitVersion, gitStatus } = require('../src/prerequisites');
+const { lreviewStatus, lensPlanOption, cliVersion, gitVersion, gitStatus } = require('../src/prerequisites');
 const { temporary, script } = require('./helpers');
 
 test('lreview version probes run only --version and tolerate old, missing and stalled clients', async t => {
@@ -46,6 +46,25 @@ test('lreview needs 0.7.1, by its package version, and an unreadable version is 
   assert.deepEqual(await lreviewStatus('/bin/lreview', { version: async () => '0.2.71' }),
     { status: 'outdated', installed: false, version: '0.2.71', minimum: '0.7.1', path: '/bin/lreview' });
   assert.equal(await status(undefined), 'installed');
+});
+
+test('the number of lens reviewers can be chosen when lreview has the option, whatever its version says', async t => {
+  const directory = await temporary(t);
+  const lreview = (name, version, help) => script(directory, name, `
+    const args = process.argv.slice(2).join(' ');
+    if (args === '--version') console.log('lreview ${version}');
+    else if (args === 'run --help') { ${help} }
+    else process.exit(9);`);
+  // A shallow clone with the option and the 0.7.0 release without it name the same version.
+  const current = await lreview('current', '0.7.0_g628c1df', "console.log('[--lenses | --no-lenses] [--lens-plan {auto,one,all}]');");
+  const before = await lreview('before', '0.7.0', "console.log('[--lenses | --no-lenses] [--lens-model MODEL]');");
+  const silent = await lreview('silent', '0.7.1_g628c1df', 'process.exit(2);');
+  assert.equal((await lreviewStatus(current)).lensPlan, true);
+  assert.equal((await lreviewStatus(before)).lensPlan, false);
+  const unknown = await lreviewStatus(silent);
+  assert.ok(unknown.installed && !('lensPlan' in unknown), 'an unreadable help is not proof that the option is missing');
+  const stalled = await script(directory, 'stalled', 'setInterval(()=>{},1000);');
+  assert.equal(await lensPlanOption(stalled, { timeout: 50 }), undefined);
 });
 
 test('Git status reports the version, PATH location and the 2.24 minimum', async t => {

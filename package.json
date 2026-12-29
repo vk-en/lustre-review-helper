@@ -335,6 +335,21 @@
           "default": "full",
           "description": "%config.mode%"
         },
+        "lustreReview.lensPlan": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "one",
+            "all"
+          ],
+          "enumDescriptions": [
+            "%config.lensPlan.auto%",
+            "%config.lensPlan.one%",
+            "%config.lensPlan.all%"
+          ],
+          "default": "auto",
+          "description": "%config.lensPlan%"
+        },
         "lustreReview.conflictReport": {
           "type": "boolean",
           "default": false,

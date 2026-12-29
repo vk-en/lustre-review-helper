@@ -47,6 +47,9 @@ async function activate(context) {
   // Keep an existing workspace override; otherwise save a choice made in the panel for all projects.
   const saveSetting = (key, value) => config().update(key, value, config().inspect(key)?.workspaceValue !== undefined ?
     vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+  // How many lens reviewers lreview starts: auto (one to five, by the change), one or all.
+  const LENS_PLANS = ['auto', 'one', 'all'];
+  const lensPlan = () => LENS_PLANS.includes(config().get('lensPlan')) ? config().get('lensPlan') : 'auto';
   // The language of Lustre Review: chosen in AI Settings, or VS Code's when
   // it is one of ours, else English.
   const LANGUAGE_IDS = l10n.LANGUAGES.map(language => language.id);
@@ -97,7 +100,7 @@ async function activate(context) {
       await checkLreview(lreviewStatus.status !== 'installed');
       if (lreviewStatus.status === 'outdated') throw new Error(updateLreview());
       const conflictReport = config().get('conflictReport', false) === true;
-      return { lreview, conflictReport,
+      return { lreview, conflictReport, lensPlan: lensPlan(),
         ...(conflictReport ? { claude: await connectedClaude(), gerrit: await findGerritCli().catch(() => undefined) } : {}),
         [agent]: await (agent === 'auggie' ? findAuggie() : agent === 'claude' ? findClaude() : findCodex()), promptsDir: config().get('promptsDir'),
         jobs: config().get('jobs'), timeout: config().get('timeout'), mode: config().get('mode') };
@@ -619,7 +622,7 @@ async function activate(context) {
       authBusy: authActions.size > 0, lreview: lreviewStatus, git: gitState, diffScope, unreadCount: unread().length,
       gerrit: gerrit.get(gerritCwd()), gerritBotName: config().get('gerritBotName', ''),
       gerritSignatureDetails: config().get('gerritSignatureDetails', false) === true,
-      conflictReport: config().get('conflictReport', false) === true,
+      conflictReport: config().get('conflictReport', false) === true, lensPlan: lensPlan(),
       language: languageInfo(), gerritPatches: gerritPatches.get(), patchesTab, patchesLayout: patchesLayout(), queue: queueView(),
       queueFilters, queueDefaults: QUEUE_DEFAULTS, gerritDashboard: dashboardStatus,
       reviewLogId: logReview?.id,
@@ -1356,6 +1359,12 @@ async function activate(context) {
             await refresh();
             break;
           }
+          case 'lensPlan':
+            if (!LENS_PLANS.includes(message.value)) break;
+            if (lreviewStatus.lensPlan === false) throw new Error(t('This lreview always runs five lens reviewers. Update it to choose.'));
+            await saveSetting('lensPlan', message.value);
+            notice = ''; update();
+            break;
           case 'conflictReport':
             if (typeof message.value !== 'boolean') break;
             if (message.value && connections.get('claude').status !== 'connected') throw new Error(t('Claude Code is not connected.'));

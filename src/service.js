@@ -477,7 +477,9 @@ class ReviewService extends EventEmitter {
           LREVIEW_VSCODE_WORKER: '1',
           AUGMENT_DISABLE_AUTO_UPDATE: '1',
           // Prevent an inherited LREVIEW_EFFORT from defeating the UI selection.
-          LREVIEW_EFFORT: effort || '', LREVIEW_LENSES: lenses ? '1' : '0', ...metrics?.env },
+          LREVIEW_EFFORT: effort || '', LREVIEW_LENSES: lenses ? '1' : '0',
+          // Not --lens-plan: an lreview without that option would refuse to start.
+          LREVIEW_LENS_PLAN: lenses && settings.lensPlan || '', ...metrics?.env },
       };
       let finish;
       const done = new Promise(resolve => { finish = resolve; });

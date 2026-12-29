@@ -35,6 +35,10 @@
   "config.jobs": "Maximum concurrent commit reviews in one batch.",
   "config.timeout": "Timeout in seconds per commit.",
   "config.mode": "Existing Lustre review protocol to run.",
+  "config.lensPlan": "How many reviewers share the specialist lenses of a Full review. Overrides lens-plan in the lreview configuration.",
+  "config.lensPlan.auto": "One to five, by the change: one for a small fix, five for a large rework.",
+  "config.lensPlan.one": "One reviewer with every lens.",
+  "config.lensPlan.all": "Five reviewers, one per lens.",
   "config.conflictReport": "Have Claude Code write how to resolve the conflicts of a reviewed Gerrit patch with other open changes, whichever agent reviews. The report is published with the review. Requires Claude Code.",
   "config.claudePath": "Absolute path to Claude Code. Empty: use the installed Claude Code extension's binary, then PATH.",
   "config.auggiePath": "Absolute path to the official Auggie CLI. Requires auggie auth login. Empty: search PATH and ~/.local/bin."

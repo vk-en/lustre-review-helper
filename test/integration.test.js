@@ -118,6 +118,53 @@ for (const agent of ['codex', 'claude', 'auggie']) for (const lenses of [false, 
   assert.equal((await bridgeRequest(connection, 'list_reviews', {}))[0].id, run.id);
 });
 
+for (const agent of ['auggie', 'codex', 'claude']) test(`installed lreview starts the chosen number of lens reviewers with ${agent}`, {
+  skip: !process.env.LREVIEW_TEST_EXECUTABLE && 'Set LREVIEW_TEST_EXECUTABLE to an installed lreview; no model usage is consumed.',
+}, async t => {
+  let service;
+  t.after(() => service?.dispose());
+  const repo = await repository(t), prompts = await testPrompts(repo);
+  await repo.commit('first\n', 'LU-1: first');
+  await repo.commit('second\n', 'LU-2: second');
+  const thread = 'aabbccdd-1111-2222-3333-444444444444';
+  const binary = await script(repo.directory, 'fake-agent', `
+    const cp = require('child_process'), fs = require('fs');
+    const prompt = process.argv.at(-1) === '-' ? fs.readFileSync(0, 'utf8') : process.argv.at(-1);
+    const lens = /## Your task\\s+Lens(?:es)?: ([a-z, ]+)/.exec(prompt)?.[1]?.trim().replaceAll(', ', '-');
+    if (${agent === 'codex'}) console.log(JSON.stringify({ type: 'thread.started', thread_id: '${thread}' }));
+    if (lens) fs.writeFileSync('review-context/LENS-' + lens + '.json', '{}');
+    else if (${agent === 'codex'} && !process.argv.includes('resume')) {
+      // The reviewer plans two; lreview follows it only when the choice is auto.
+      fs.mkdirSync('review-context', { recursive: true });
+      fs.writeFileSync('review-context/CHANGES.md', 'file.c');
+      fs.writeFileSync('review-context/PLAN.json', JSON.stringify({ runs: [{ lenses: ['data', 'build'] }, { lenses: ['semantics'] }] }));
+    } else {
+      const sha = cp.execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+      fs.writeFileSync('review-metadata.json', JSON.stringify({ author: 'Test', sha, subject: 'LU-2: second', 'issues-found': 0, 'issue-severity-score': 'none', 'issue-severity-explanation': 'Test' }));
+    }
+    console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 5, output_tokens: 2 } }));
+  `);
+  let lensPlan;
+  service = new ReviewService({ storage: path.join(repo.directory, 'runs'),
+    settings: async () => ({ lreview: process.env.LREVIEW_TEST_EXECUTABLE, [agent]: binary, promptsDir: prompts, jobs: 1, timeout: 60, mode: 'full', lensPlan }),
+    discoverModels: async () => [{ id: agent === 'codex' ? 'gpt-6.1-sol' : 'opus', name: 'Test', isDefault: true, efforts: ['medium'] }] });
+  await service.initialize();
+  service.setRepositories([repo.directory]);
+  const started = {};
+  for (lensPlan of ['auto', 'one', 'all']) {
+    const run = await service.start({ commits: ['HEAD'], agent, effort: 'medium', lenses: true });
+    await until(() => service.get(run.id).status !== 'running', 30000);
+    const done = service.get(run.id);
+    assert.equal(done.status, 'completed', `${done.error}\n${done.log}`);
+    // lreview names every plan but auto in the label of the result.
+    assert.equal(/\/(one|all)$/.exec(done.results[0].lenses)?.[1], lensPlan === 'auto' ? undefined : lensPlan);
+    const files = await fs.readdir(path.join(done.directory, 'artifacts'));
+    started[lensPlan] = files.filter(name => /\.lens-[a-z-]+\.jsonl$/.test(name)).length;
+  }
+  // Claude Code starts its lens reviewers itself, as subagents.
+  assert.deepEqual(started, { auggie: { auto: 1, one: 1, all: 5 }, codex: { auto: 2, one: 1, all: 5 }, claude: { auto: 0, one: 0, all: 0 } }[agent]);
+});
+
 // Installed lreview with Gerrit, gerrit-cli and the agents replaced. Without
 // `claude` on PATH it used to find the conflicts and then fail to report them.
 for (const [agent, wanted] of [['auggie', 'on'], ['auggie', 'off'], ['auggie', 'signed out'], ['codex', 'on'], ['codex', 'off'], ['codex', 'signed out'],

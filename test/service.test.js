@@ -19,7 +19,7 @@ async function setup(t, scenario = 'findings') {
   const binary = await script(repo.directory, 'fake-lreview', `
     const fs=require('fs'),path=require('path');
     const args=process.argv.slice(2);
-    fs.writeFileSync(${JSON.stringify(path.join(repo.directory, 'invocation.json'))},JSON.stringify({args,env:{PATH:process.env.PATH,LREVIEW_EFFORT:process.env.LREVIEW_EFFORT,LREVIEW_VSCODE_WORKER:process.env.LREVIEW_VSCODE_WORKER}}));
+    fs.writeFileSync(${JSON.stringify(path.join(repo.directory, 'invocation.json'))},JSON.stringify({args,env:{PATH:process.env.PATH,LREVIEW_EFFORT:process.env.LREVIEW_EFFORT,LREVIEW_LENS_PLAN:process.env.LREVIEW_LENS_PLAN,LREVIEW_VSCODE_WORKER:process.env.LREVIEW_VSCODE_WORKER}}));
     fs.appendFileSync(${JSON.stringify(path.join(repo.directory, 'invocations.jsonl'))},JSON.stringify(args)+'\\n');
     const scenario=${JSON.stringify(scenario)};
     if (scenario === 'manual-post') {
@@ -603,4 +603,19 @@ test('the conflicts report of lreview is kept without its error text', async t =
   const conflicts = { checkedAt: '2026-12-29T00:00:00.000Z', data: { rows: [] } };
   const kept = await collect(null, [{ target: 'gerrit:64086:2', sha, status: 'clean', conflicts }]);
   assert.deepEqual(kept.conflicts, conflicts, 'reading the results again keeps what was found beside the review');
+});
+
+test('the number of lens reviewers reaches lreview only with lenses, over an inherited value', async t => {
+  const { repo, service } = await setup(t);
+  const inherited = process.env.LREVIEW_LENS_PLAN, settings = await service.settings();
+  process.env.LREVIEW_LENS_PLAN = 'all';
+  t.after(() => { if (inherited === undefined) delete process.env.LREVIEW_LENS_PLAN; else process.env.LREVIEW_LENS_PLAN = inherited; });
+  for (const [lenses, lensPlan, expected] of [[true, 'one', 'one'], [true, 'auto', 'auto'], [false, 'one', ''], [true, undefined, '']]) {
+    service.settings = async () => ({ ...settings, lensPlan });
+    const run = await service.start({ commits: ['HEAD'], lenses });
+    await until(() => service.get(run.id).status === 'completed');
+    const { args, env } = JSON.parse(await fs.readFile(path.join(repo.directory, 'invocation.json'), 'utf8'));
+    assert.equal(env.LREVIEW_LENS_PLAN, expected, `${lenses} ${lensPlan}`);
+    assert.ok(!args.includes('--lens-plan'), 'an lreview without the option still starts');
+  }
 });

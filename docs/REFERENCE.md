@@ -76,8 +76,8 @@ host. The existing lreview backend depends on POSIX process groups and
   a tooltip: **Accounts** (agent sign-in), **Agent** (agent, model, reasoning
   and depth), **Utilities** (git, lreview, gerrit-cli with the bot name and
   Gerrit connection, gerrit-dashboard), **MCP** (self-review connections),
-  **Other** (commits to display, conflicts report, Reset statistics, Clear
-  history) and, as a translate icon only, **Language**. Refresh connections sits at the
+  **Other** (commits to display, lens reviewers, conflicts report, Reset
+  statistics, Clear history) and, as a translate icon only, **Language**. Refresh connections sits at the
   bottom of the Accounts tab; its tooltip opens upward so the pane edge never
   cuts it. Under the MCP tab an **Examples** block lists plain-language requests for a
   connected agent: review the last commit, fix the findings of the branch's
@@ -284,6 +284,13 @@ host. The existing lreview backend depends on POSIX process groups and
   **Use specialist lenses** is on by default for Full reviews with Codex,
   Claude Code and Augment. The workspace remembers your choice. Clear the
   checkbox to save tokens. Light reviews always run without lenses.
+  **Lens reviewers**, under AI Settings → Other, sets how many reviewers share
+  the five lenses; it is lreview's `--lens-plan`. **Auto**, the default, lets
+  the main reviewer choose one to five by the change; with Augment it is one up
+  to 100 changed lines and five above. **One** gives a single reviewer every
+  lens, **Five** gives each lens its own. The choice replaces `lens-plan` in the
+  lreview configuration and applies to MCP reviews too. An lreview without that
+  option always runs five, so the list is then disabled and says why.
   MCP callers can request lenses with `lenses: true` on `start_review`.
   Omitting this argument keeps them off for MCP runs.
   **Write a conflicts report**, under AI Settings → Other, is off by default.
@@ -851,6 +858,7 @@ language lacks one, has one nothing uses, or changes a `{placeholder}`.
 | `lustreReview.gerritPatchesLayout` | `list` | `list`, `cards` or `groups` |
 | `lustreReview.promptsDir` | lreview's own discovery | A review-prompts checkout |
 | `lustreReview.commitLimit` | `30` | Commits listed (1 to 200) |
+| `lustreReview.lensPlan` | `auto` | Reviewers that share the lenses: `auto` (1 to 5), `one` or `all` (five) |
 | `lustreReview.conflictReport` | off | Have Claude Code write a conflicts report for Gerrit patches |
 | `lustreReview.jobs` | `2` | Reviews run at the same time in a batch |
 | `lustreReview.timeout` | `7200` | Seconds per commit |
