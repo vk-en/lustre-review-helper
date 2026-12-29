@@ -1,14 +1,15 @@
 'use strict';
 
-// Standard text-token API rates per million, checked 2026-10-15.
-// https://developers.openai.com/api/docs/models/gpt-6.1-sol
-// https://developers.openai.com/api/docs/models/gpt-6-astra
-// https://developers.openai.com/api/docs/models/gpt-6-sol
-// https://developers.openai.com/api/docs/models/gpt-6-luna
+// Standard text-token API rates per million [input, cached input, output],
+// checked 2026-12-29 for every model Codex offers. Requests above 272K input
+// tokens cost twice as much for input and 1.5 times for output, on all of them.
+// https://developers.openai.com/api/docs/pricing
 // These are an API-equivalent estimate, never a ChatGPT subscription charge.
 const rates = {
-  'gpt-6.1-sol': [2, .1, 10], 'gpt-6-astra': [10, 1, 50],
-  'gpt-6-sol': [2, .2, 10], 'gpt-6-luna': [.1, .01, .5],
+  'gpt-6.3-astra': [8, .4, 40], 'gpt-6.2-astra': [8, .4, 40], 'gpt-6-astra': [10, 1, 50],
+  'gpt-6.2-sol': [2, .1, 10], 'gpt-6.1-sol': [2, .1, 10], 'gpt-6-sol': [2, .2, 10],
+  'gpt-6.1-terra': [1, .05, 5],
+  'gpt-6-luna': [.1, .01, .5], 'gpt-5.6-luna': [.2, .02, 1.2],
 };
 function codexEstimate(model, usage, { longContext = false } = {}) {
   const rate = rates[model];

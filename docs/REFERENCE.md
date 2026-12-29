@@ -638,10 +638,11 @@ never as zero. A partial counter is marked `≥`.
   prices; your bill may differ.
 - **Codex:** **API estimate** uses per-request token deltas and standard
   [API text-token rates](https://developers.openai.com/api/docs/pricing), checked
-  2026-10-15, for GPT-6.1 Sol, GPT-6 Astra, Sol and Luna. It handles cached input
-  and the long-context multiplier per request. It excludes cache-write charges,
-  tools and speed/region premiums. It is not a subscription invoice. Unknown
-  model prices remain unavailable; the pricing table lives in `src/pricing.js`.
+  2026-12-29, for GPT-6.3, 6.2 and 6 Astra, GPT-6.2, 6.1 and 6 Sol, GPT-6.1
+  Terra, and GPT-6 and 5.6 Luna. It handles cached input and the long-context
+  multiplier per request. It excludes cache-write charges, tools and
+  speed/region premiums. It is not a subscription invoice. Unknown model
+  prices remain unavailable; the pricing table lives in `src/pricing.js`.
 
 **Account limits** are shown before the first review and independently of
 review statistics. While Review is visible, the selected agent's limits are

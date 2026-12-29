@@ -676,7 +676,7 @@ function renderStats() {
   $('tokensFact').title = known(tokens) ? `${tokenCount(tokens)}${tokenPartial ? `\n${t('Token usage is available for part of the batch.')}` : ''}` :
     active ? t('Waiting for token usage.') : t('Tokens not reported.');
   $('cost').textContent = price(cost, usage.credits, known(usage.estimatedCostUsd), costPartial);
-  $('costFact').title = known(usage.estimatedCostUsd) ? `${t('API estimate')}\n${t('Standard text-token API rates, checked {date}. Excludes cache writes, tools, speed and region premiums. Not a subscription charge.', { date: '2026-10-15' })}` :
+  $('costFact').title = known(usage.estimatedCostUsd) ? `${t('API estimate')}\n${t('Standard text-token API rates, checked {date}. Excludes cache writes, tools, speed and region premiums. Not a subscription charge.', { date: '2026-12-29' })}` :
     known(cost) && run?.agent === 'claude' ? `${t('Est. cost')}\n${t('Claude’s estimate at API prices. Your bill may differ.')}` :
     known(cost) ? t('Cost') : known(usage.credits) ? t('Credits') : t('Cost not reported by this agent.');
   // lreview writes its summary only at the end; its log says when each review is done.

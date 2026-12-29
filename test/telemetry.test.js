@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { LiveUsage, JsonlReader } = require('../src/telemetry');
+const { codexEstimate } = require('../src/pricing');
 const { temporary } = require('./helpers');
 const line = event => JSON.stringify(event) + '\n';
 
@@ -139,6 +140,26 @@ test('limits are account snapshots, never summed across parallel Claude workers'
   await fs.utimes(path.join(dir,'two.log'),new Date(Date.now()+1000),new Date(Date.now()+1000));
   const live=await usage.poll();
   assert.deepEqual(live.limits.windows.map(w=>w.usedPercent),[20,40]);
+});
+
+test('the Codex price table follows the published rates, and every mention names the day they were checked', async () => {
+  // Short context: input, cached input, output. Then above 272K input tokens.
+  const published = {
+    'gpt-6.3-astra': [8, .4, 40, 16, .8, 60], 'gpt-6.2-astra': [8, .4, 40, 16, .8, 60], 'gpt-6-astra': [10, 1, 50, 20, 2, 75],
+    'gpt-6.2-sol': [2, .1, 10, 4, .2, 15], 'gpt-6.1-sol': [2, .1, 10, 4, .2, 15], 'gpt-6-sol': [2, .2, 10, 4, .4, 15],
+    'gpt-6.1-terra': [1, .05, 5, 2, .1, 7.5],
+    'gpt-6-luna': [.1, .01, .5, .2, .02, .75], 'gpt-5.6-luna': [.2, .02, 1.2, .4, .04, 1.8],
+  };
+  const million = [{input_tokens:1e6,output_tokens:0}, {input_tokens:1e6,cached_input_tokens:1e6,output_tokens:0}, {input_tokens:0,output_tokens:1e6}];
+  for (const [model, rates] of Object.entries(published)) {
+    const measured = [false, true].flatMap(longContext => million.map(usage => codexEstimate(model, usage, { longContext })));
+    measured.forEach((value, i) => assert.ok(Math.abs(value - rates[i]) < 1e-9, `${model} rate ${i}: ${value}, published ${rates[i]}`));
+  }
+  assert.equal(codexEstimate('gpt-unknown', million[0]), null);
+  const read = file => fs.readFile(path.join(__dirname, '..', file), 'utf8');
+  const [date] = /(?<=checked )\d{4}-\d\d-\d\d/.exec(await read('src/pricing.js'));
+  assert.ok((await read('media/review.js')).includes(`date: '${date}'`));
+  assert.match(await read('docs/REFERENCE.md'), new RegExp(`checked\\s+${date}`));
 });
 
 test('Codex estimates per-request cost with caching and long context, ignoring duplicate snapshots', async t => {
