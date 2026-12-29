@@ -129,7 +129,9 @@ host. The existing lreview backend depends on POSIX process groups and
   installation directory, PATH and standard binary locations. Gerrit is optional
   for local reviews.
   If it is missing, Review is disabled and
-  **Download lreview** opens [the GitHub repository](https://github.com/lustre-tools/llm_code_and_review_tools).
+  **Download lreview** opens the release that was the newest when this version of
+  the extension was made; the question mark of its card always does. A later
+  release may need a later extension.
   Installation is rechecked when returning to VS Code, refreshing connections,
   changing the executable path, or starting a review. **Sign in** runs
   the agent's official login flow in a terminal; **Sign out** uses its logout

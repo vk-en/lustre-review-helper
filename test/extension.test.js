@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createRequire } = require('node:module');
 const { repository, script, until } = require('./helpers');
+const { LREVIEW_URL } = require('../src/prerequisites');
 
 test('extension activation wires accordion, commit selection, settings, and MCP configuration', async t => {
   const repo = await repository(t);
@@ -423,7 +424,8 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   await receive({type:'agentHelp',agent:'claude'});
   assert.match(external[0], /^https:\/\/code.claude.com\//);
   await receive({type:'lreviewHelp'});
-  assert.equal(external.at(-1),'https://github.com/lustre-tools/llm_code_and_review_tools');
+  assert.equal(external.at(-1),LREVIEW_URL);
+  assert.ok(reviewView.webview.html.includes(`<span id="lreviewHelpTip" role="tooltip">${external.at(-1)}</span>`),'hovering shows the page a click opens');
   await receive({type:'authenticate',agent:'auggie',action:'login'});
   assert.equal(terminals[0].shellPath, auggie);
   assert.deepEqual(Array.from(terminals[0].shellArgs), ['auth', 'login']);
@@ -648,7 +650,7 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   await receive({type:'settingsTab',value:'nowhere'});
   assert.equal(messages.at(-1).settingsTab, 'other');
   await receive({type:'lreviewDownload'});
-  assert.equal(external.at(-1), 'https://github.com/lustre-tools/llm_code_and_review_tools');
+  assert.equal(external.at(-1), LREVIEW_URL);
   settings.lreviewPath = await script(repo.directory, 'old-lreview', `
     if(process.argv.includes('--version')) console.log('lreview 0.6.9'); else process.exit(3);
   `);

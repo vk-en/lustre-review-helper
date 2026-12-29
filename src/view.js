@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const { AGENTS } = require('./auth');
+const { LREVIEW_URL } = require('./prerequisites');
 const { LANGUAGES, translator, localizeHtml } = require('./l10n');
 
 // The line icons of the Review numbers, the same ones Reports & History uses.
@@ -109,7 +110,7 @@ function pageHtml(webview, vscode, extensionUri, l10n, language) {
         <p id="gitPath" class="hint"></p><button id="gitDownload" class="secondary" hidden>Download Git ↗</button>
       </section>
       <section class="connection-card prerequisite" aria-label="lreview installation">
-        <div class="connection-heading"><strong>lreview</strong><span class="button-tip help-tip"><button id="lreviewHelp" class="agent-help secondary" aria-label="lreview on GitHub" aria-describedby="lreviewHelpTip">?</button><span id="lreviewHelpTip" role="tooltip">https://github.com/lustre-tools/llm_code_and_review_tools</span></span></div><p id="lreviewStatus" class="connection-status">Checking installation…</p>
+        <div class="connection-heading"><strong>lreview</strong><span class="button-tip help-tip"><button id="lreviewHelp" class="agent-help secondary" aria-label="lreview release on GitHub" aria-describedby="lreviewHelpTip">?</button><span id="lreviewHelpTip" role="tooltip">${LREVIEW_URL}</span></span></div><p id="lreviewStatus" class="connection-status">Checking installation…</p>
         <p id="lreviewPath" class="hint"></p><button id="lreviewDownload" class="secondary" hidden>Download lreview ↗</button>
       </section>
       <section class="connection-card prerequisite" aria-label="Gerrit CLI installation and connection">

@@ -21,6 +21,10 @@ const GIT_MINIMUM = '2.24';
 const GIT_URL = 'https://git-scm.com/downloads';
 // lreview's package version, not the toolkit's release tag: v1.0.1 holds lreview 0.2.71.
 const LREVIEW_MINIMUM = '0.7.1';
+// During development a full commit can pin an unreleased CLI. The release
+// script requires a published toolkit tag containing a compatible lreview.
+const LREVIEW_RELEASE = '628c1df4b1cb54a08b139f2ccb12176ba7c1d250';
+const LREVIEW_URL = `https://github.com/lustre-tools/llm_code_and_review_tools/${LREVIEW_RELEASE.startsWith('v') ? 'releases/tag' : 'tree'}/${LREVIEW_RELEASE}`;
 const atLeast = (version, minimum) => {
   // A checkout adds its commit: 0.7.1_g628c1df.
   const [a, b] = [version, minimum].map(value => value.match(/^[\d.]+/)[0].split('.').map(Number));
@@ -62,4 +66,4 @@ async function gitStatus({ version = gitVersion, pathEnv = process.env.PATH } = 
   return { status: current ? 'installed' : 'outdated', installed: current, version: found, minimum: GIT_MINIMUM, path: location };
 }
 
-module.exports = { lreviewStatus, lensPlanOption, cliVersion, gitVersion, gitStatus, GIT_MINIMUM, GIT_URL, LREVIEW_MINIMUM };
+module.exports = { lreviewStatus, lensPlanOption, cliVersion, gitVersion, gitStatus, GIT_MINIMUM, GIT_URL, LREVIEW_MINIMUM, LREVIEW_RELEASE, LREVIEW_URL, atLeast };

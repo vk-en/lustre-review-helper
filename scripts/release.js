@@ -2,10 +2,12 @@
 
 // Prepares a release in the extension's own repository:
 //
-//   node scripts/release.js patch|minor|major|X.Y.Z [--dry-run]
+//   node scripts/release.js patch|minor|major|X.Y.Z [--lreview=vX.Y.Z] [--dry-run]
 //
-// On a clean main it runs the tests, sets the version in package.json (also
-// the title of the version button), package-lock.json and the README's badge,
+// On a clean main it links to the newest release of lreview, or to the one
+// given (scripts/lreview-release.js), runs the tests, sets the version in
+// package.json (also the title of the version button), package-lock.json and
+// the README's badge,
 // turns `## Unreleased` at the top of CHANGELOG.md into the
 // version's heading, builds dist/<name>-<version>.vsix, then commits
 // (Signed-off-by, signed as git config says) and tags vX.Y.Z. It never pushes:
@@ -57,7 +59,9 @@ if (args[0] === '--notes') {
 }
 
 const dryRun = args.includes('--dry-run'), target = args.find(arg => !arg.startsWith('--'));
-if (!target) fail('Usage: node scripts/release.js patch|minor|major|X.Y.Z [--dry-run]');
+const known = arg => arg === target || arg === '--dry-run' || arg.startsWith('--lreview=');
+if (!target || !args.every(known)) fail('Usage: node scripts/release.js patch|minor|major|X.Y.Z [--lreview=vX.Y.Z] [--dry-run]');
+const lreview = args.filter(arg => arg.startsWith('--lreview=')).map(arg => arg.slice('--lreview='.length));
 const pkg = JSON.parse(fs.readFileSync(file('package.json'), 'utf8'));
 const [major, minor, patch] = pkg.version.split('.').map(Number);
 const version = { patch: `${major}.${minor}.${patch + 1}`, minor: `${major}.${minor + 1}.0`, major: `${major + 1}.0.0` }[target] || target;
@@ -81,7 +85,14 @@ if (!first || ![version, ...(current ? [] : ['Unreleased'])].includes(first.titl
 }
 
 console.log(`${dryRun ? 'Checking' : 'Releasing'} ${pkg.name} ${current ? version : `${pkg.version} → ${version}`}`);
-if (!node('scripts/test.js')) fail('The tests failed; nothing was changed.');
+// Before the tests, so that they run with the link that is released.
+const LINK = 'src/prerequisites.js';
+const undoLink = () => git('checkout', '--', LINK);
+const linkMode = current ? ['--check'] : dryRun ? ['--preview'] : [];
+if (!node('scripts/lreview-release.js', ...lreview, ...linkMode)) {
+  fail(current ? 'Commit the link to that release of lreview first, or keep the present one with --lreview=vX.Y.Z.' : 'Could not find the release of lreview to link to; nothing was changed.');
+}
+if (!node('scripts/test.js')) { if (!dryRun) undoLink(); fail('The tests failed; nothing was changed.'); }
 if (dryRun) {
   if (!node('scripts/build.js', '--out', 'dist/dry-run')) fail('The build failed.');
   console.log(`Dry run: the tests pass and it builds. A release would ${current ? '' : `set ${version}, head CHANGELOG.md with '## ${version}', commit and `}tag v${version}.`);
@@ -100,7 +111,7 @@ console.log(`${current ? 'Tagged' : 'Committed and tagged'} v${version}. To publ
 
 // A newer version: written everywhere it shows, built, and committed.
 function release() {
-  const changed = ['package.json', 'package-lock.json', 'CHANGELOG.md', 'README.md'];
+  const changed = ['package.json', 'package-lock.json', 'CHANGELOG.md', 'README.md', LINK];
   fs.writeFileSync(file('package.json'), fs.readFileSync(file('package.json'), 'utf8').replace(/("version":\s*")[^"]+(")/, `$1${version}$2`)
     .replace(`"title": "v${pkg.version}"`, `"title": "v${version}"`));
   fs.writeFileSync(file('README.md'), fs.readFileSync(file('README.md'), 'utf8').replaceAll(`Version ${pkg.version}`, `Version ${version}`)

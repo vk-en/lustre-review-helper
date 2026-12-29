@@ -41,7 +41,13 @@ Every later release starts with its notes under `## Unreleased`.
    npm run release -- patch             # or minor, major, or an exact X.Y.Z
    ```
 
-   It runs the tests, sets the version in `package.json` (also the title of
+   It links the extension to the newest
+   [release of lreview](https://github.com/lustre-tools/llm_code_and_review_tools/releases)
+   (`LREVIEW_RELEASE` in `src/prerequisites.js`), and stops when that one holds
+   an lreview older than the extension needs. The dry run names it: review
+   something with it first. To link to another one, add `--lreview=vX.Y.Z`.
+
+   Then it runs the tests, sets the version in `package.json` (also the title of
    the version button in the panel's title), `package-lock.json` and the
    README's badge, turns `## Unreleased` into `## X.Y.Z`, builds
    `dist/lustre-review-helper-X.Y.Z.vsix`, commits `Release X.Y.Z` (with
