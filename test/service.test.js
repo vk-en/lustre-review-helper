@@ -619,3 +619,35 @@ test('the number of lens reviewers reaches lreview only with lenses, over an inh
     assert.ok(!args.includes('--lens-plan'), 'an lreview without the option still starts');
   }
 });
+
+test('a Claude Code account has its own model catalog and is saved with its reviews, never with those of other agents', async t => {
+  const { service } = await setup(t);
+  const settings = service.settings, requested = [];
+  let chosen;
+  const account = { id: '0123456789abcdef', name: 'Work', base: { ...process.env, CLAUDE_CONFIG_DIR: '/accounts/work' }, environment: { CLAUDE_CONFIG_DIR: '/accounts/work', CLAUDE_CODE_OAUTH_TOKEN: null } };
+  service.account = agent => agent === 'claude' ? chosen?.id : undefined;
+  service.settings = async () => ({ ...await settings(), claude: process.execPath, ...(chosen ? { account: chosen } : {}) });
+  service.discoverModels = async (agent, id) => {
+    requested.push([agent, id]);
+    return [{ id: id ? 'team-model' : 'main-model', name: 'Model', isDefault: true, efforts: [] }];
+  };
+  const review = async input => {
+    const { id } = await service.start(input);
+    await until(() => service.get(id).status === 'completed' && !service.starting && !service.children.size);
+    return service.get(id);
+  };
+  const main = await review({ agent: 'claude' });
+  assert.deepEqual([main.model, main.account], ['main-model', undefined]);
+  assert.doesNotMatch(await fs.readFile(path.join(main.directory, 'bin', 'claude'), 'utf8'), /CLAUDE_CONFIG_DIR|unset/);
+  chosen = account;
+  const work = await review({ agent: 'claude' });
+  assert.deepEqual([work.model, work.account], ['team-model', { id: account.id, name: 'Work' }]);
+  assert.doesNotMatch(JSON.stringify(work), /accounts\/work/, 'the report does not carry the folder');
+  assert.match(await fs.readFile(path.join(work.directory, 'bin', 'claude'), 'utf8'),
+    /^#!\/bin\/sh\nexport CLAUDE_CONFIG_DIR='\/accounts\/work'\nunset CLAUDE_CODE_OAUTH_TOKEN\nexec /);
+  await assert.rejects(service.start({ agent: 'claude', model: 'main-model' }), /catalog/, 'a model of another account is refused');
+  const codex = await review({ agent: 'codex' });
+  assert.deepEqual([codex.model, codex.account, codex.conflictAccount], ['main-model', undefined, undefined]);
+  assert.deepEqual(requested, [['claude', undefined], ['claude', account.id], ['codex', undefined]]);
+  assert.equal((await service.models(false, 'claude'))[0].id, 'team-model', 'list_models shows the catalog of the chosen account');
+});

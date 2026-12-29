@@ -34,6 +34,12 @@ const element = (tag, text, className) => {
   return node;
 };
 const on = (id, event, handler) => $(id)?.addEventListener(event, handler);
+// The account of a review or of a statistics row: the main one has no name.
+const accountName = entry => typeof entry?.account === 'string' ? entry.account : entry?.account?.name;
+// For the next review the main account is named too, once there is a choice.
+const chosenAccount = () => state.agent !== 'claude' || !(state.claudeAccounts?.length || state.claudeAccount) ? undefined :
+  !state.claudeAccount ? t('Main') : state.claudeAccount.name || t('no account');
+const reviewer = entry => [agentName(entry.agent), accountName(entry)].filter(Boolean).join(' · ');
 const agentName = agent => ({codex:'Codex',claude:'Claude Code',auggie:'Augment'})[agent] || agent || t('Unknown');
 // The branch as Git names it, or what stands in for one.
 const branchText = branch => /^Detached HEAD · /.test(branch || '') ? t('Detached HEAD · {sha}', { sha: branch.replace(/^Detached HEAD · /, '') }) :
@@ -146,7 +152,7 @@ function renderSettingsTabs() {
   // A dot marks a category that needs attention; its tooltip says why.
   const tools = [['git', state.git], ['lreview', state.lreview], ['gerrit-cli', state.gerrit]]
     .filter(([, entry]) => ['missing', 'outdated'].includes(entry?.status)).map(([name, entry]) => entry.status === 'outdated' ? t('{tool} is too old', { tool: name }) : t('{tool} is not installed', { tool: name }));
-  const entries = state.connections || [], connected = entries.some(entry => entry.status === 'connected');
+  const entries = state.connections || [], connected = entries.some(agentReady);
   const alerts = { utilities: tools.join('; '),
     accounts: entries.length && !connected && entries.every(entry => entry.status !== 'checking') ? t('No agent is signed in') : '',
     agent: connected && !state.model ? t('No model is chosen') : '' };
@@ -328,6 +334,10 @@ on('gerritSignatureDetails', 'change', () => send('gerritSignatureDetails', { va
 on('lensPlan', 'change', () => send('lensPlan', { value: $('lensPlan').value }));
 on('conflictReport', 'change', () => send('conflictReport', { value: $('conflictReport').checked }));
 // Off with a reason: a disabled control takes no focus, so its wrapper does.
+// Claude Code can be used while any of its accounts is signed in.
+function agentReady(entry) {
+  return entry.status === 'connected' || (entry.agent === 'claude' && !!state.claudeAccounts?.some(account => account.status === 'connected'));
+}
 function settingBlocked(id, reason) {
   $(id).disabled = !!reason;
   $(`${id}Tip`).textContent = reason; $(`${id}Tip`).hidden = !reason;
@@ -338,11 +348,14 @@ function renderReviewSettings() {
   const fixed = state.lreview?.lensPlan === false;
   settingBlocked('lensPlan', fixed ? t('This lreview always runs five lens reviewers. Update it to choose.') : '');
   $('lensPlan').value = fixed ? 'all' : state.lensPlan || 'auto';
-  const claude = state.connections?.find(entry => entry.agent === 'claude')?.status;
+  const claude = state.claudeStatus || state.connections?.find(entry => entry.agent === 'claude')?.status;
   settingBlocked('conflictReport', claude === 'connected' ? '' : !claude || claude === 'checking' ? t('Checking the agent connection…') :
     t('Claude Code is not connected. Sign in to it under Accounts.'));
   // Without Claude Code no report is written, whatever was chosen before.
   $('conflictReport').checked = !!state.conflictReport && (!claude || ['connected', 'checking'].includes(claude));
+  // Written by this account whichever agent reviews, so its use is no surprise.
+  $('conflictReportAccount').hidden = !state.claudeAccount?.name;
+  $('conflictReportAccount').textContent = state.claudeAccount?.name ? t('Written with the account {name}.', { name: state.claudeAccount.name }) : '';
 }
 // What an installation check found: installed with its version, missing, or still checking.
 const installedText = (entry, version = entry.version) => entry.installed ? `✓ ${t('Installed')}${version ? ` · ${version}` : ''}` :
@@ -379,7 +392,93 @@ function renderGit() {
   $('gitPath').textContent = entry.path || (entry.status === 'missing' ? t('Install Git and make sure it is on PATH, then refresh connections.') : '');
   $('gitDownload').hidden = !['missing', 'outdated'].includes(entry.status);
 }
+// Further Claude Code accounts: a card for each, drawn again when something
+// in it changed, or a minute passed for the time until a limit resets.
+let accountsKey, submittedAccount;
+const accountAdding = () => $('claudeAccountAdd').disabled = !$('claudeAccountName').value.trim();
+function accountButton(entry, action, label, className, disabled) {
+  const button = element('button', label, className);
+  button.dataset.key = `${action}:${entry.id}`; button.disabled = disabled;
+  button.addEventListener('click', () => send('claudeAccount', { action, id: entry.id }));
+  return button;
+}
+function accountCard(entry) {
+  const card = element('section', undefined, 'connection-card');
+  card.setAttribute('aria-label', entry.name);
+  const connected = entry.status === 'connected';
+  const heading = element('div', undefined, 'connection-heading'), name = element('strong', entry.name, 'account-name');
+  if (connected && entry.plan) name.append(' ', element('span', entry.plan[0].toUpperCase() + entry.plan.slice(1), 'cli-version'));
+  heading.append(name, accountButton(entry, 'remove', t('Remove'), 'link account-remove', !!entry.pending || !!entry.inUse));
+  const actions = element('div', undefined, 'connection-actions');
+  const waiting = entry.signingIn && !connected;
+  actions.append(element('span', waiting ? t('Waiting for sign-in…') : { connected: `✓ ${t('Connected')}`, disconnected: `✕ ${t('Disconnected')}`,
+    missing: `✕ ${t('Disconnected')}`, checking: t('Checking…') }[entry.status] || t('Status unavailable'),
+  `connection-status connection-${waiting ? 'checking' : entry.status}`),
+  accountButton(entry, connected ? 'logout' : 'login', entry.pending ? t('Please wait…') : connected ? t('Sign out') : waiting ? t('Show terminal') : t('Sign in'),
+    'secondary auth-button', !!entry.pending || (connected && !!entry.inUse) || ['checking', 'missing'].includes(entry.status)));
+  card.append(heading, actions);
+  const hint = entry.inUse ? t('A review is running with this account.') : entry.sameAsMain ? t('This is the same account as the main sign-in. Sign out, switch the account in the browser and sign in again.') :
+    entry.sameAs ? t('This is the same account as {name}.', { name: entry.sameAs }) :
+    entry.status === 'missing' ? t('CLI not installed. Open ? for the setup guide, or configure its executable path in VS Code settings.') :
+    entry.status === 'unknown' ? t('Could not check this account. Check your connection or update the CLI, then refresh.') :
+    entry.status === 'disconnected' ? t('The sign-in page opens in your browser. If the browser is signed in to another account, switch it there first.') : '';
+  card.append(element('p', hint, `hint${!entry.inUse && (entry.sameAsMain || entry.sameAs) ? ' account-same' : ''}`));
+  if (connected) {
+    const { nodes } = limitMeters(entry.limits?.snapshot);
+    const limits = element('div', undefined, 'limits');
+    limits.append(...(nodes.length ? nodes : [element('p', entry.limits?.snapshot?.unsupported ? t('Claude does not report limits for this sign-in.') :
+      entry.limits?.error ? t('Could not refresh account limits. Will retry automatically.') :
+      entry.limits?.snapshot === null ? t('Current limits not available for this account.') : t('Checking account limits…'), 'hint')]));
+    card.append(limits);
+  }
+  return card;
+}
+function renderClaudeAccounts() {
+  const accounts = state.claudeAccounts || [];
+  if (submittedAccount && accounts.some(entry => entry.name === submittedAccount)) {
+    if ($('claudeAccountName').value.trim() === submittedAccount) $('claudeAccountName').value = '';
+    submittedAccount = undefined;
+  }
+  accountAdding();
+  // Only what the cards show: not when the limits were asked for.
+  const key = JSON.stringify([Math.floor(Date.now() / 60000), accounts.map(({ limits, ...entry }) => [entry, limits?.snapshot, limits?.error])]);
+  if (key === accountsKey) return;
+  accountsKey = key;
+  const list = $('claudeAccountList'), focused = list.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
+  list.replaceChildren(...accounts.map(accountCard));
+  if (focused) [...list.querySelectorAll('button')].find(button => button.dataset.key === focused)?.focus();
+}
+// The account for reviews, under the agent it belongs to. A signed-out account
+// stays in the list but cannot be chosen; the chosen one stays shown.
+let accountChoices;
+function renderAccountChoice() {
+  const accounts = state.claudeAccounts || [], chosen = state.claudeAccount;
+  $('claudeAccountField').hidden = state.agent !== 'claude' || !(accounts.length || chosen);
+  const main = state.connections?.find(entry => entry.agent === 'claude')?.status;
+  const choices = [{ id: '', name: t('Main'), status: main }, ...accounts, ...(chosen?.status === 'removed' ? [{ ...chosen, name: t('Choose account…') }] : [])]
+    .map(({ id, name, status }) => [id, ['connected', 'removed'].includes(status) ? name : `${name} · ${status === 'checking' ? t('Checking…') : t('Disconnected')}`, status !== 'connected']);
+  if (JSON.stringify(choices) !== accountChoices) {
+    $('claudeAccount').replaceChildren(...choices.map(([id, name, disabled]) => { const option = new Option(name, id); option.disabled = disabled; return option; }));
+    accountChoices = JSON.stringify(choices);
+  }
+  $('claudeAccount').value = chosen?.id || '';
+  $('claudeAccount').disabled = !!state.busy || !!state.authBusy;
+  const status = chosen ? chosen.status : main;
+  $('claudeAccountHint').textContent = accountBlocked(status) || t('Reviews, the model list and the limits use this account.');
+  $('claudeAccountHint').classList.toggle('account-same', !!accountBlocked(status));
+}
+const accountBlocked = status => ['connected', 'checking', undefined].includes(status) ? '' : status === 'removed' ? t('This account was removed. Choose another one.') :
+  t('This account is not connected. Sign in to it under Accounts, or choose another one.');
+on('claudeAccount', 'change', () => send('claudeAccountChoice', { value: $('claudeAccount').value }));
+on('claudeAccountName', 'input', accountAdding);
+on('addClaudeAccount', 'submit', event => {
+  event.preventDefault();
+  submittedAccount = $('claudeAccountName').value.trim().replace(/\s+/g, ' ');
+  if (submittedAccount) send('claudeAccount', { action: 'add', name: submittedAccount });
+});
 function renderConnections() {
+  renderClaudeAccounts();
+  renderAccountChoice();
   renderGerrit();
   renderGit();
   const prerequisite = state.lreview || {};
@@ -388,7 +487,7 @@ function renderConnections() {
   $('lreviewPath').textContent = prerequisite.path || (prerequisite.status === 'missing' ? t('Required for reviews. Install lreview or set its executable path in VS Code settings.') : '');
   $('lreviewDownload').hidden = !['missing', 'outdated'].includes(prerequisite.status);
   const entries = state.connections || [];
-  const connected = entries.filter(entry => entry.status === 'connected');
+  const connected = entries.filter(agentReady);
   $('modelSettings').hidden = !connected.length;
   $('agentEmpty').hidden = connected.length > 0;
   for (const entry of entries) {
@@ -595,19 +694,16 @@ function renderUsageTotals() {
     if (!cost.childNodes.length) { cost.textContent = '—'; cost.title = t('Cost not reported.'); }
     const tokens = element('td', `${known(row.tokens) && row.tokenPartial ? '≥ ' : ''}${compactTokens(row.tokens)}`, 'usage-number');
     tokens.title = known(row.tokens) ? `${tokenCount(row.tokens, row.tokenPartial)}${row.tokenPartial ? `; ${t('some usage was not reported.')}` : ''}` : t('Tokens not reported.');
-    tr.append(element('td', agentName(row.agent)), model, cost, tokens); body.append(tr);
+    const agent = element('td', agentName(row.agent));
+    if (accountName(row)) agent.append(element('span', accountName(row), 'usage-account'));
+    tr.append(agent, model, cost, tokens); body.append(tr);
   }
   $('usageTotalsNote').textContent = [rows.some(row => row.estimated) ? `* ${t('Includes API estimates.')}` : '',
     rows.some(row => (known(row.tokens) && row.tokenPartial) || (known(row.cost) && row.costPartial) || (known(row.credits) && row.creditsPartial)) ? `≥ ${t('Partial data.')}` : ''].filter(Boolean).join(' ');
 }
-function renderLimits() {
-  const panel = $('limits');
-  panel.replaceChildren();
-  const account = state.accountLimits || { agent: state.agent };
-  panel.hidden = !['codex', 'claude'].includes(account.agent);
-  if (panel.hidden) return;
-  panel.append(element('strong', t('{agent} account limits', { agent: agentName(account.agent) })));
-  const snapshot = account.snapshot;
+// The limits of an account as meters: time windows, then the monthly spend.
+function limitMeters(snapshot) {
+  const nodes = [];
   const current = limit => !limit.resetsAt || limit.resetsAt * 1000 > Date.now();
   const windows = (snapshot?.windows || []).filter(w => known(w.usedPercent) && current(w));
   const spend = snapshot?.spend && current(snapshot.spend) ? snapshot.spend : undefined;
@@ -636,7 +732,7 @@ function renderLimits() {
       notes.append(reset);
     }
     if (notes.childNodes.length) node.append(notes);
-    panel.append(node);
+    nodes.push(node);
   };
   for (const window of windows) {
     const percent = Math.max(0, Math.min(100, 100 - window.usedPercent));
@@ -656,6 +752,18 @@ function renderLimits() {
         spend.reached ? t('{amount} spent', { amount: money(spend.used) }) : t('No personal limit'),
       title: t('Claude does not report shared organization or group limits. They can stop reviews sooner.') });
   }
+  return { windows, spend, nodes };
+}
+function renderLimits() {
+  const panel = $('limits');
+  panel.replaceChildren();
+  const account = state.accountLimits || { agent: state.agent };
+  panel.hidden = !['codex', 'claude'].includes(account.agent);
+  if (panel.hidden) return;
+  panel.append(element('strong', t('{agent} account limits', { agent: agentName(account.agent) })));
+  const snapshot = account.snapshot;
+  const { windows, spend, nodes } = limitMeters(snapshot);
+  panel.append(...nodes);
   // The age is that of the oldest number shown.
   const observed = Math.min(...[snapshot?.observedAt, spend?.observedAt].filter(Boolean).map(Date.parse));
   const age = Math.max(0, (Date.now() - observed) / 1000);
@@ -675,7 +783,8 @@ function renderStats() {
   $('metrics').hidden = !run;
   const active = ['running', 'cancelling'].includes(run?.status);
   const reviewModel = run ? run.modelName || run.model : state.model?.name || state.model?.id;
-  $('reviewConfiguration').textContent = [agentName(run ? run.agent : state.agent), reviewModel,
+  $('reviewConfiguration').textContent = [agentName(run ? run.agent : state.agent),
+    run ? accountName(run) || (run.agent === 'claude' && state.claudeAccounts?.length ? t('Main') : undefined) : chosenAccount(), reviewModel,
     reviewModel ? (run ? run.effort : state.effort) || t('Default') : undefined,
     (run ? run.lenses : state.lenses) ? t('Lens review') : undefined].filter(Boolean).join(' · ');
   const usage = run?.usage || {};
@@ -1766,7 +1875,7 @@ function renderHistoryStats(run, id = 'historyStats') {
   line.append(fact('cost', 'coin', cost, t(summary.costLabel || 'Cost')));
   line.append(fact('tokens', 'layers', `${known(summary.tokens) && summary.tokenPartial ? '≥ ' : ''}${compactTokens(summary.tokens)}`,
     known(summary.tokens) ? tokenCount(summary.tokens, summary.tokenPartial) : t('Tokens not reported.')));
-  line.append(fact('model', 'cpu', `${agentName(run.agent)} · ${run.modelName || run.model || '—'}`, t('Agent and model')));
+  line.append(fact('model', 'cpu', `${reviewer(run)} · ${run.modelName || run.model || '—'}`, t('Agent and model')));
   line.append(fact('reasoning', 'gauge', run.effort || t('Default'), t('Reasoning')));
   line.append(fact('depth', 'depth', run.lenses ? t('Lens review') : run.mode === 'light' ? t('Light') : t('Full'),
     run.results?.[0]?.lenses || t('Review depth')));
@@ -1892,7 +2001,7 @@ function historyMatches(row, query) {
   // A change number, #number or Gerrit URL finds that change.
   const number = /(?:^#?|\/)(\d{3,})\/?(?:\d+)?\/?$/.exec(text)?.[1];
   if (number && row.gerrit && String(row.gerrit.change) === number) return true;
-  return [row.gerrit && `#${row.gerrit.change}`, row.local?.sha, row.subject, row.model, row.gerrit?.branch, ...(row.tickets || [])]
+  return [row.gerrit && `#${row.gerrit.change}`, row.local?.sha, row.subject, row.model, row.account, row.gerrit?.branch, ...(row.tickets || [])]
     .filter(Boolean).join(' ').toLowerCase().includes(text);
 }
 const historyFindings = row => FINDING_KINDS.filter(([key]) => row.kinds?.[key]).map(([key]) => [key, findingText(key, row.kinds[key])]);
@@ -1903,7 +2012,7 @@ function historyTitle(row) {
   const what = historyFindings(row).map(([, text]) => text).join(', ') || (row.result === 'clean' ? t('No findings') : statusWord(row.status));
   const where = row.gerrit ? `#${row.gerrit.change} · PS ${row.gerrit.ps}${row.gerrit.branch ? ` · ${row.gerrit.branch}` : ''}${historyOutdated(row) ? ` · ${t('Gerrit has PS {ps}', { ps: row.gerrit.current })}` : ''}` :
     t('Commit {sha}', { sha: row.local?.sha?.slice(0, 7) || '' });
-  const run = [agentName(row.agent), row.model, row.effort].filter(Boolean).join(' · ') + (known(row.duration) ? ` · ${duration(row.duration)}` : '') +
+  const run = [reviewer(row), row.model, row.effort].filter(Boolean).join(' · ') + (known(row.duration) ? ` · ${duration(row.duration)}` : '') +
     (known(row.cost) ? ` · ${price(row.cost, null, row.estimated, row.costPartial)}` : '');
   return [where, row.subject, run, what + (row.gerrit ? ` · ${row.gerrit.published ? t('published') : t('not published')}` : '') + (row.isNew ? ` · ${t('new')}` : '')].filter(Boolean).join('\n');
 }
@@ -2226,7 +2335,7 @@ function historyCardContent(key) {
   const facts = row => {
     const node = element('div', undefined, 'tip-line tip-hint h-tip-facts');
     const fact = (icon, text) => { const part = element('span'); part.append(qicon(icon), document.createTextNode(text)); return part; };
-    node.append(fact('cpu', [agentName(row.agent), row.model, row.effort].filter(Boolean).join(' · ')),
+    node.append(fact('cpu', [reviewer(row), row.model, row.effort].filter(Boolean).join(' · ')),
       ...(known(row.duration) ? [fact('clock', duration(row.duration))] : []), ...(known(row.cost) ? [fact('coin', price(row.cost, null, row.estimated, row.costPartial))] : []),
       fact('since', historyWhen(row.startedAt, true)));
     return node;
@@ -2382,7 +2491,7 @@ window.addEventListener('message', event => {
   $('reviewStatus').setAttribute('class', `review-status status-${state.reviewStatus || 'idle'}`);
   $('reviewStatus').setAttribute('aria-label', state.reviewStatusLabel || t('Ready for review'));
   $('agent').value = state.agent || 'codex';
-  const settingsSummary = [agentName(state.agent), state.model?.name || state.model?.id || t('Choose model'), state.effort || t('Default')].join(' · ');
+  const settingsSummary = [agentName(state.agent), chosenAccount(), state.model?.name || state.model?.id || t('Choose model'), state.effort || t('Default')].filter(Boolean).join(' · ');
   $('settingsSummary').textContent = settingsSummary;
   $('settingsSummary').title = settingsSummary;
   $('agent').disabled = !!state.busy || !!state.authBusy;
@@ -2397,7 +2506,7 @@ window.addEventListener('message', event => {
   $('lenses').checked = !!state.lenses;
   if (document.activeElement !== $('commitLimit')) $('commitLimit').value = state.commitLimit ?? 30;
   renderReviewSettings();
-  const connection = state.connections?.find(entry => entry.agent === state.agent);
+  const connection = state.agentStatus || state.connections?.find(entry => entry.agent === state.agent)?.status;
   const blocked = state.busy ? t('A review is already running or being prepared. Wait for it to finish or cancel it.') :
     state.authBusy ? t('Wait for agent sign-in or sign-out to finish.') :
     !state.repository ? t('Open a Git repository to review commits.') :
@@ -2406,8 +2515,11 @@ window.addEventListener('message', event => {
     !state.lreview.installed ? t('Install lreview or configure Lustre Review: Lreview Path in VS Code settings.') :
     state.gerritPatches?.pending ? t('Wait for the Gerrit patch details to finish loading.') :
     !state.selected && !state.gerritPatches?.items?.length ? t('Select at least one local commit or add a Gerrit patch.') :
-    connection?.status === 'checking' ? t('Checking the agent connection…') :
-    connection?.status !== 'connected' ? t('Connect {agent} in AI Settings before reviewing.', { agent: agentName(state.agent) }) :
+    connection === 'checking' ? t('Checking the agent connection…') :
+    connection !== 'connected' && state.agent === 'claude' && state.claudeAccount ? state.claudeAccount.status === 'removed' ?
+      t('Choose a Claude Code account under AI Settings → Agent.') :
+      t('The Claude Code account {name} is not connected. Sign in to it under Accounts, or choose another one.', { name: state.claudeAccount.name }) :
+    connection !== 'connected' ? t('Connect {agent} in AI Settings before reviewing.', { agent: agentName(state.agent) }) :
     state.loadingModels ? t('Wait for the model list to load.') :
     !state.model ? t('Choose a model in AI Settings before reviewing.') : '';
   $('review').disabled = !!blocked;

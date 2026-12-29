@@ -8,6 +8,7 @@ const { executable, extensionCodexPaths, listModels, readLimits: readCodexLimits
 const { extensionClaudePaths, listModels: listClaudeModels, readLimits: readClaudeLimits } = require('./claude');
 const { AccountLimits } = require('./limits');
 const { AGENTS, AgentConnections } = require('./auth');
+const { ClaudeAccounts } = require('./claude-accounts');
 const { listModels: listAuggieModels } = require('./auggie');
 const { repositoryRoot, currentBranch, git, mergedCommits, landedCommits, holdingBranches } = require('./git');
 const { startBridge } = require('./bridge');
@@ -84,15 +85,16 @@ async function activate(context) {
     catch { throw new Error(t('gerrit-dashboard was not found. Install it or set Lustre Review: Gerrit Dashboard Path.')); }
   };
   // Claude Code writes the conflicts report, so a signed-out one writes none.
-  const connectedClaude = async () => {
-    await connections.refresh('claude');
-    return connections.get('claude').status === 'connected' ? findClaude().catch(() => undefined) : undefined;
+  const connectedClaude = async account => {
+    await (account ? claudeAccounts.check(account) : connections.refresh('claude'));
+    return claudeStatus(account) === 'connected' ? findClaude().catch(() => undefined) : undefined;
   };
   const agentLabel = value => ({ codex: 'Codex', claude: 'Claude Code', auggie: 'Augment' })[value];
   const service = new ReviewService({ storage: path.join(storage, 'runs'),
     signature: run => reviewSignature(config().get('gerritBotName', ''), run, config().get('gerritSignatureDetails', false)),
-    discoverModels: async agent => agent === 'auggie' ? listAuggieModels(await findAuggie()) :
-      agent === 'claude' ? listClaudeModels(await findClaude()) : listModels(await findCodex()),
+    account: agent => agent === 'claude' ? claudeAccountId : undefined,
+    discoverModels: async (agent, account) => agent === 'auggie' ? listAuggieModels(await findAuggie()) :
+      agent === 'claude' ? listClaudeModels(await findClaude(), account ? { env: claudeAccounts.environment(account) } : {}) : listModels(await findCodex()),
     findConflicts: async (patch, repo, options) => (await readConflicts(await findGerritCli(), patch, repo, options)).summary,
     settings: async agent => {
       const lreview = await findLreview();
@@ -100,8 +102,13 @@ async function activate(context) {
       await checkLreview(lreviewStatus.status !== 'installed');
       if (lreviewStatus.status === 'outdated') throw new Error(updateLreview());
       const conflictReport = config().get('conflictReport', false) === true;
+      // Read once: the whole review runs under the account chosen at its start.
+      const account = claudeAccountId;
+      if (account && agent === 'claude' && await claudeAccounts.check(account) !== 'connected') throw new Error(accountProblem(account));
+      const claude = conflictReport ? await connectedClaude(account) : undefined;
       return { lreview, conflictReport, lensPlan: lensPlan(),
-        ...(conflictReport ? { claude: await connectedClaude(), gerrit: await findGerritCli().catch(() => undefined) } : {}),
+        ...(account && (agent === 'claude' || claude) ? { account: { id: account, name: claudeAccounts.get(account).name, base: claudeAccounts.environment(account), environment: claudeAccounts.launcherEnvironment(account) } } : {}),
+        ...(conflictReport ? { claude, gerrit: await findGerritCli().catch(() => undefined) } : {}),
         [agent]: await (agent === 'auggie' ? findAuggie() : agent === 'claude' ? findClaude() : findCodex()), promptsDir: config().get('promptsDir'),
         jobs: config().get('jobs'), timeout: config().get('timeout'), mode: config().get('mode') };
     } });
@@ -178,8 +185,14 @@ async function activate(context) {
   let merged = new Set();
   const shown = () => hideMerged && mergedBase ? commits.filter(c => !merged.has(c.sha)) : commits;
   let agent = ['claude', 'auggie'].includes(context.workspaceState.get('agent')) ? context.workspaceState.get('agent') : 'codex';
-  const savedModel = () => context.workspaceState.get(`model:${agent}`, agent === 'codex' ? context.workspaceState.get('model') : undefined);
-  const savedEffort = () => context.workspaceState.get(`effort:${agent}`, agent === 'codex' ? context.workspaceState.get('effort', '') : '');
+  // The Claude Code account for reviews; undefined is the main sign-in. Kept
+  // per workspace like the agent, and never changed except by the user: a
+  // signed-out or removed account blocks reviews instead of being replaced.
+  let claudeAccountId = context.workspaceState.get('claudeAccount') || undefined;
+  // Each account remembers its own model: plans offer different ones.
+  const choiceKey = kind => `${kind}:${agent}${agent === 'claude' && claudeAccountId ? `:${claudeAccountId}` : ''}`;
+  const savedModel = () => context.workspaceState.get(choiceKey('model'), agent === 'codex' ? context.workspaceState.get('model') : undefined);
+  const savedEffort = () => context.workspaceState.get(choiceKey('effort'), agent === 'codex' ? context.workspaceState.get('effort', '') : '');
   let model = savedModel();
   let effort = savedEffort();
   let modelSequence = 0;
@@ -227,6 +240,9 @@ async function activate(context) {
   const mcpChecks = new Map();
   const mcpKey = (target, repository = selectedRepository) => `${target}:${target === 'codex' ? '' : repository?.id}`;
   const loginTerminals = new Map();
+  // Sign-ins of further Claude Code accounts, by account.
+  const accountTerminals = new Map();
+  const accountActions = new Set();
   const finders = { codex: findCodex, claude: findClaude, auggie: findAuggie };
   const gerritCwd = () => selectedRepository?.path || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || require('node:os').homedir();
   const gerrit = new GerritConnection(findGerritCli, () => update());
@@ -408,7 +424,7 @@ async function activate(context) {
       connectionStates.set(entry.agent, entry.status);
     }
     // Wait for the saved agent's check before selecting an available alternative.
-    if (!activeRun() && !starting && !['connected', 'checking'].includes(connections.get(agent).status)) {
+    if (!activeRun() && !starting && !['connected', 'checking'].includes(agentStatus(agent)) && !(agent === 'claude' && (claudeAccountId || otherClaude()))) {
       const next = connections.all().find(entry => entry.status === 'connected');
       if (next) {
         ++modelSequence; loadingModels = false;
@@ -418,6 +434,28 @@ async function activate(context) {
     }
     update(); refreshLimits();
   });
+  const claudeAccounts = new ClaudeAccounts({ root: path.join(context.globalStorageUri.fsPath, 'accounts', 'claude'),
+    find: findClaude, readLimits: readClaudeLimits, changed: () => { update(); if (!disposed) refreshLimits(); },
+    signedOut: id => service.modelCache.delete(`claude:${id}`) });
+  const refreshAccounts = force => claudeAccounts.refreshAll(force, !!accountsShown()).catch(error => output.appendLine(`Claude Code accounts: ${error.message}`));
+  const claudeStatus = account => account ? claudeAccounts.get(account).status : connections.get('claude').status;
+  const agentStatus = value => value === 'claude' ? claudeStatus(claudeAccountId) : connections.get(value).status;
+  // An account beside the main one that is signed in, or may still turn out to be.
+  const otherClaude = () => claudeAccounts.all().some(entry => ['connected', 'checking'].includes(entry.status));
+  const accountProblem = account => {
+    const { name, status } = claudeAccounts.get(account);
+    return status === 'removed' ? t('Choose a Claude Code account under AI Settings → Agent.') :
+      t('The Claude Code account {name} is not connected. Sign in to it under Accounts, or choose another one.', { name });
+  };
+  // A review must keep the account it started with.
+  const accountInUse = id => {
+    const run = activeRun();
+    return run ? [run.account?.id, run.conflictAccount?.id].includes(id) : (starting || service.starting) && claudeAccountId === id;
+  };
+  // Whose limits Review shows: those of the running review, else of the next one.
+  const limitsOf = (value, account) => value === 'claude' && account ? [claudeAccounts.limits, account] : [accountLimits, value];
+  const limitsShown = () => { const run = activeRun(); return run ? limitsOf(run.agent, run.account?.id) : limitsOf(agent, claudeAccountId); };
+  const accountsShown = () => view && view.visible !== false && section === 'settings' && settingsTab === 'accounts';
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 20);
   statusBar.name = 'Lustre Review Helper'; statusBar.command = 'lustreReview.status';
   context.subscriptions.push(statusBar); statusBar.show();
@@ -436,17 +474,22 @@ async function activate(context) {
   const editable = () => {
     if (starting || activeRun()) throw new Error(t('Wait for the current review to finish before changing what to review.'));
   };
-  const draft = () => JSON.stringify([selectedRepository?.id, checked(), gerritPatches.get().items.map(p => [p.number,p.patchset]), agent, model?.id, effort, mode]);
+  const draft = () => JSON.stringify([selectedRepository?.id, checked(), gerritPatches.get().items.map(p => [p.number,p.patchset]), agent, claudeAccountId, model?.id, effort, mode]);
   const accountLimits = new AccountLimits({
     codex: async options => readCodexLimits(await findCodex(), options),
     claude: async options => readClaudeLimits(await findClaude(), options),
   }, () => update());
   // History already carries usage. get() requires an open repository, and Git
   // discovery has not run yet; old history can also belong to a closed repo.
-  for (const run of service.history()) accountLimits.seed(run.agent, run.usage?.limits);
+  await claudeAccounts.load().catch(error => output.appendLine(`Claude Code accounts: ${error.message}`));
+  const seedLimits = run => { const [limits, key] = limitsOf(run.agent, run.account?.id); limits.seed(key, run.usage?.limits); };
+  for (const run of service.history()) seedLimits(run);
   const refreshLimits = () => {
-    if (!disposed && view && view.visible !== false && section === 'review' && connections.get(activeRun()?.agent || agent).status === 'connected') {
-      void accountLimits.refresh(activeRun()?.agent || agent);
+    const run = activeRun();
+    if (!disposed && view && view.visible !== false && section === 'review' &&
+        (run?.agent === 'claude' ? claudeStatus(run.account?.id) : agentStatus(run?.agent || agent)) === 'connected') {
+      const [limits, key] = limitsShown();
+      void limits.refresh(key);
     }
   };
   const visibleReports = repository => [...service.runs.values()]
@@ -488,7 +531,7 @@ async function activate(context) {
     const row = { id: report.id, runId: report.runId, startedAt: report.startedAt, status: report.status,
       ...(result ? { result: result.status === 'findings' && counts.total === 0 ? 'clean' : result.status } : {}),
       subject: report.subjects?.[0]?.subject || '', tickets: report.tickets || [], hasReport: hasReport(report), isNew: isNew(report),
-      agent: report.agent, model: report.modelName || report.model, effort: report.effort,
+      agent: report.agent, ...(report.account ? { account: report.account.name } : {}), model: report.modelName || report.model, effort: report.effort,
       kinds: Object.fromEntries(FINDING_KEYS.filter(key => counts[key] > 0).map(key => [key, counts[key]])),
       ...(knownNumber(result?.duration) ? { duration: result.duration } : {}),
       ...(knownNumber(cost) ? { cost, estimated: knownNumber(report.usage?.estimatedCostUsd), costPartial: !!report.usage?.costPartial } : {}) };
@@ -638,6 +681,9 @@ async function activate(context) {
       connections: connections.all().map(entry => ({ ...entry, pending: authActions.has(entry.agent) })),
       mcpSetup: Object.fromEntries(Object.keys(AGENTS).map(target => [target, { pending: mcpActions.has(target),
         ...mcpMessages.get(mcpKey(target)) }])),
+      claudeAccounts: claudeAccounts.all().map(entry => ({ ...entry, inUse: accountInUse(entry.id), pending: accountActions.has(entry.id), signingIn: accountTerminals.has(entry.id) })),
+      // Undefined is the main sign-in.
+      claudeAccount: claudeAccountId ? claudeAccounts.get(claudeAccountId) : undefined, claudeStatus: agentStatus('claude'), agentStatus: agentStatus(agent),
       authBusy: authActions.size > 0, lreview: lreviewStatus, git: gitState, diffScope, unreadCount: unread().length,
       gerrit: gerrit.get(gerritCwd()), gerritBotName: config().get('gerritBotName', ''),
       gerritSignatureDetails: config().get('gerritSignatureDetails', false) === true,
@@ -645,7 +691,7 @@ async function activate(context) {
       language: languageInfo(), gerritPatches: gerritPatches.get(), patchesTab, patchesLayout: patchesLayout(), queue: queueView(),
       queueFilters, queueDefaults: QUEUE_DEFAULTS, gerritDashboard: dashboardStatus,
       reviewLogId: logReview?.id,
-      accountLimits: accountLimits.get(active?.agent || agent),
+      accountLimits: { ...limitsShown()[0].get(limitsShown()[1]), agent: active?.agent || agent },
       busy: starting || !!active, activeId: active?.id,
       history: local.map(historyRow), gerritHistory: online.map(historyRow),
       gerritRun: currentGerrit ? forView(currentGerrit) : undefined, historyTab, settingsTab,
@@ -701,7 +747,7 @@ async function activate(context) {
     if (focus) await vscode.commands.executeCommand('lustreReview.review.focus');
     update();
     refreshLimits();
-    if (section === 'settings') { void connections.refreshAll(); void checkLreview(); void checkGit(); void checkDashboard(); refreshMcp(); }
+    if (section === 'settings') { void connections.refreshAll(); void refreshAccounts(); void checkLreview(); void checkGit(); void checkDashboard(); refreshMcp(); }
     if (section === 'gerritPatches') { void checkDashboard(); loadQueue(); }
   }
 
@@ -749,13 +795,14 @@ async function activate(context) {
 
   async function chooseModel() {
     if (authActions.size) return;
-    if (connections.get(agent).status !== 'connected') throw new Error(t('Connect an agent in AI Settings first.'));
-    const selectedAgent = agent;
+    if (agentStatus(agent) !== 'connected') throw new Error(agent === 'claude' && claudeAccountId ? accountProblem(claudeAccountId) : t('Connect an agent in AI Settings first.'));
+    const selectedAgent = agent, account = agent === 'claude' && claudeAccountId || null;
+    const modelKey = choiceKey('model'), effortKey = choiceKey('effort');
     const sequence = ++modelSequence;
     const label = agentLabel(agent);
     loadingModels = true; notice = t('Loading {agent} models…', { agent: label }); update();
     try {
-      const models = await service.models(true, selectedAgent);
+      const models = await service.models(true, selectedAgent, account);
       if (sequence !== modelSequence) return;
       const chosen = await vscode.window.showQuickPick(models.map(m => ({ label: m.name,
         description: m.id, detail: m.description, model: m })), { title: `Lustre Review Helper · ${t('{agent} model', { agent: label })}`, placeHolder: t('Models reported by the installed {agent} client', { agent: label }) });
@@ -763,8 +810,8 @@ async function activate(context) {
       if (chosen) {
         model = chosen.model;
         if (!model.efforts.includes(effort)) effort = '';
-        await context.workspaceState.update(`model:${selectedAgent}`, model);
-        await context.workspaceState.update(`effort:${selectedAgent}`, effort);
+        await context.workspaceState.update(modelKey, model);
+        await context.workspaceState.update(effortKey, effort);
       }
     } finally { if (sequence === modelSequence) { loadingModels = false; notice = ''; update(); } }
   }
@@ -779,7 +826,10 @@ async function activate(context) {
       if (gerritPatches.get().pending) throw new Error(t('Wait for the Gerrit patch details to finish loading.'));
       await checkLreview(true);
       if (!lreviewStatus.installed) { await setSection('settings', true, 'utilities'); throw new Error(lreviewStatus.status === 'outdated' ? updateLreview() : t('Install lreview or set Lustre Review: Lreview Path in VS Code settings before reviewing.')); }
-      if (connections.get(agent).status !== 'connected') { await setSection('settings', true, 'accounts'); throw new Error(t('Connect an agent in AI Settings first.')); }
+      if (agent === 'claude' && claudeAccountId && await claudeAccounts.check(claudeAccountId) !== 'connected') {
+        await setSection('settings', true, claudeAccounts.has(claudeAccountId) ? 'accounts' : 'agent'); throw new Error(accountProblem(claudeAccountId));
+      }
+      if (agentStatus(agent) !== 'connected') { await setSection('settings', true, 'accounts'); throw new Error(t('Connect an agent in AI Settings first.')); }
       await setSection('review', true);
       if (!model) await chooseModel();
       if (!model) return;
@@ -1157,6 +1207,35 @@ async function activate(context) {
     }
     notice = ''; update();
   }
+  async function claudeAccount(action, id, name) {
+    if (action === 'add') { notice = ''; await claudeAccounts.add(name); update(); return; }
+    if (!claudeAccounts.has(id) || !['login', 'logout', 'remove'].includes(action) || accountActions.has(id)) return;
+    if (action === 'login' && accountTerminals.has(id)) { accountTerminals.get(id).show(); return; }
+    const free = () => { if (action !== 'login' && accountInUse(id)) throw new Error(t('Wait for the current review before changing agent accounts.')); };
+    free();
+    const account = claudeAccounts.get(id).name;
+    if (action === 'remove') {
+      const remove = t('Remove');
+      const answer = await vscode.window.showWarningMessage(t('Remove the Claude Code account {name}?', { name: account }), { modal: true,
+        detail: t('It is signed out on this computer and its folder is deleted. The main sign-in and your other accounts stay.') }, remove);
+      if (answer !== remove || !claudeAccounts.has(id) || accountActions.has(id)) return;
+      free();
+    }
+    accountActions.add(id); notice = ''; update();
+    try {
+      if (action === 'login') {
+        const { binary, args, env } = await claudeAccounts.loginCommand(id);
+        const terminal = vscode.window.createTerminal({ name: t('{agent} sign in', { agent: `Claude Code (${account})` }), shellPath: binary, shellArgs: args, env });
+        accountTerminals.set(id, terminal);
+        context.subscriptions.push(terminal); terminal.show();
+      } else {
+        // A sign-in still waiting for the browser would come back later.
+        const terminal = accountTerminals.get(id);
+        accountTerminals.delete(id); terminal?.dispose();
+        if (action === 'logout') await claudeAccounts.logout(id); else await claudeAccounts.remove(id);
+      }
+    } finally { accountActions.delete(id); update(); }
+  }
   async function authenticate(target, action) {
     if (!Object.hasOwn(AGENTS, target) || !['login', 'logout'].includes(action) || authActions.has(target)) return;
     if (starting || activeRun()) throw new Error(t('Wait for the current review before changing agent accounts.'));
@@ -1236,7 +1315,7 @@ async function activate(context) {
       view.webview.html = reviewHtml(view.webview, vscode, context.extensionUri, translation, languageInfo());
       context.subscriptions.push(view.webview.onDidReceiveMessage(guarded(async message => {
         switch (message?.type) {
-          case 'ready': update(); refreshLimits(); void connections.refreshAll(); void checkLreview(); void checkGit(); void checkDashboard(); refreshMcp(); loadQueue(); break;
+          case 'ready': update(); refreshLimits(); void connections.refreshAll(); void refreshAccounts(); void checkLreview(); void checkGit(); void checkDashboard(); refreshMcp(); loadQueue(); break;
           case 'limits': refreshLimits(); break;
           case 'section': await setSection(message.value); break;
           case 'selection':
@@ -1253,14 +1332,27 @@ async function activate(context) {
             break;
           case 'model': await chooseModel(); break;
           case 'agent':
-            if (!activeRun() && !starting && connections.get(message.value).status === 'connected' && message.value !== agent) {
+            if (!activeRun() && !starting && (connections.get(message.value).status === 'connected' || message.value === 'claude' && otherClaude()) && message.value !== agent) {
               ++modelSequence; loadingModels = false; notice = '';
               agent = message.value; model = savedModel(); effort = savedEffort();
               await context.workspaceState.update('agent', agent); update();
               refreshLimits();
-              if (!model) await chooseModel();
+              if (!model && agentStatus(agent) === 'connected') await chooseModel();
             }
             break;
+          case 'claudeAccountChoice': {
+            const chosen = message.value === '' ? undefined : message.value;
+            // Resend state so that a refused choice does not stay on the page.
+            if (activeRun() || starting || service.starting || chosen === claudeAccountId || (chosen !== undefined && !claudeAccounts.has(chosen)) ||
+                claudeStatus(chosen) !== 'connected') { update(); break; }
+            ++modelSequence; loadingModels = false; notice = '';
+            claudeAccountId = chosen;
+            if (agent === 'claude') { model = savedModel(); effort = savedEffort(); }
+            await context.workspaceState.update('claudeAccount', chosen); update();
+            refreshLimits();
+            if (agent === 'claude' && !model) await chooseModel();
+            break;
+          }
           case 'run': await run(); break;
           case 'cancel': if (activeRun()) await service.cancel(activeRun().id); break;
           case 'mcp': await mcpConfig(); break;
@@ -1367,8 +1459,9 @@ async function activate(context) {
             }
             break;
           case 'authenticate': await authenticate(message.agent, message.action); break;
+          case 'claudeAccount': await claudeAccount(message.action, message.id, message.name); break;
           case 'agentHelp': if (Object.hasOwn(AGENTS, message.agent)) await vscode.env.openExternal(vscode.Uri.parse(AGENTS[message.agent].url)); break;
-          case 'connections': void connections.refreshAll(true); void checkLreview(true); void checkGit(true); void checkDashboard(true); void gerrit.refresh(gerritCwd()); refreshMcp(true); break;
+          case 'connections': void connections.refreshAll(true); void refreshAccounts(true); void checkLreview(true); void checkGit(true); void checkDashboard(true); void gerrit.refresh(gerritCwd()); refreshMcp(true); break;
           case 'commitLimit': {
             if (!Number.isInteger(message.value) || message.value < 1 || message.value > 200) {
               throw new Error(t('Commits to display must be a whole number from 1 to 200.'));
@@ -1386,7 +1479,7 @@ async function activate(context) {
             break;
           case 'conflictReport':
             if (typeof message.value !== 'boolean') break;
-            if (message.value && connections.get('claude').status !== 'connected') throw new Error(t('Claude Code is not connected.'));
+            if (message.value && agentStatus('claude') !== 'connected') throw new Error(t('Claude Code is not connected.'));
             await saveSetting('conflictReport', message.value);
             notice = ''; update();
             break;
@@ -1400,7 +1493,7 @@ async function activate(context) {
             mode = message.value;
             await context.workspaceState.update('mode', mode); update();
           } break;
-          case 'effort': if (message.value === '' || model?.efforts.includes(message.value)) { effort = message.value; await context.workspaceState.update(`effort:${agent}`, effort); update(); } break;
+          case 'effort': if (message.value === '' || model?.efforts.includes(message.value)) { effort = message.value; await context.workspaceState.update(choiceKey('effort'), effort); update(); } break;
           case 'history': if (visibleReports(selectedRepository?.id).some(r => r.id === message.id && !r.gerritPatch)) { selectedRun = message.id; historyTab = 'local'; update(); } break;
           case 'gerritHistory': if (visibleReports(selectedRepository?.id).some(r => r.id === message.id && r.gerritPatch)) { selectedGerritRun = message.id; historyTab = 'gerrit'; update(); } break;
           case 'historyTab': if (['local', 'gerrit'].includes(message.value)) { historyTab = message.value; update(); } break;
@@ -1429,7 +1522,7 @@ async function activate(context) {
       if (finished(changed)) void saveStatistics().catch(error);
       else if (!statisticsTimer) statisticsTimer = setTimeout(() => { void saveStatistics().catch(error); }, 5000);
     }
-    accountLimits.seed(changed.agent, changed.usage?.limits);
+    seedLimits(changed);
     if (changed.status === 'running' && latestActiveId !== id) {
       reviewError = false; notice = '';
       latestActiveId = id; currentReview = id; void context.workspaceState.update('currentReview', id); setStatsCleared(false); draftKey = draft();
@@ -1496,12 +1589,13 @@ async function activate(context) {
     }), { dispose: () => { for (const d of repoSubscriptions.values()) d.dispose(); clearTimeout(timer); } });
   await watchRepositories();
   context.subscriptions.push(vscode.window.onDidChangeWindowState(event => {
-    if (event.focused) { void connections.refreshAll(true); void checkLreview(true); void checkGit(true); void checkDashboard(true); refreshMcp(true); }
+    if (event.focused) { void connections.refreshAll(true); void refreshAccounts(true); void checkLreview(true); void checkGit(true); void checkDashboard(true); refreshMcp(true); }
   }), vscode.window.onDidCloseTerminal(terminal => {
     for (const [target, pending] of loginTerminals) if (pending === terminal) {
       loginTerminals.delete(target); service.modelCache.delete(target);
       accountLimits.invalidate(); void connections.refresh(target, true);
     }
+    for (const [id, pending] of accountTerminals) if (pending === terminal) { accountTerminals.delete(id); void refreshAccounts(true).then(update); }
   }));
   void connections.refreshAll(); void checkLreview(); void checkGit(); void gerrit.refresh(gerritCwd());
   const authTimer = setInterval(() => {
@@ -1514,7 +1608,13 @@ async function activate(context) {
         }
       });
     }
-    if (view && view.visible !== false && section === 'settings') { void connections.refreshAll(); void checkLreview(); void checkGit(); refreshMcp(); }
+    for (const id of accountTerminals.keys()) {
+      void claudeAccounts.refresh(id, true).then(() => {
+        const signedIn = claudeAccounts.all().some(entry => entry.id === id && entry.status === 'connected');
+        if (signedIn && accountTerminals.delete(id)) void refreshAccounts(true).then(update);
+      });
+    }
+    if (view && view.visible !== false && section === 'settings') { void connections.refreshAll(); void refreshAccounts(); void checkLreview(); void checkGit(); refreshMcp(); }
   }, 3000);
   // Refresh only the visible Review section, at most once a minute per agent.
   limitsTimer = setInterval(refreshLimits, 60000);
@@ -1540,7 +1640,7 @@ async function activate(context) {
     autoAttempt = Date.now();
     void queue.refresh(projectInfo.project, selectedRepository.path, { auto: true });
   }, 60000 + Math.floor(Math.random() * 15000));
-  shutdown = async () => { disposed = true; ++refreshSequence; clearTimeout(timer); clearInterval(limitsTimer); clearInterval(authTimer); clearInterval(globalStatisticsTimer); clearInterval(autoTimer); for (const check of mcpChecks.values()) check.controller.abort(); gerrit.dispose(); gerritPatches.dispose(); connections.dispose(); accountLimits.dispose(); await bridge.dispose(); await discarding?.catch(() => {}); await service.dispose(); await saveStatistics(); };
+  shutdown = async () => { disposed = true; ++refreshSequence; clearTimeout(timer); clearInterval(limitsTimer); clearInterval(authTimer); clearInterval(globalStatisticsTimer); clearInterval(autoTimer); for (const check of mcpChecks.values()) check.controller.abort(); gerrit.dispose(); gerritPatches.dispose(); connections.dispose(); claudeAccounts.dispose(); accountLimits.dispose(); await bridge.dispose(); await discarding?.catch(() => {}); await service.dispose(); await saveStatistics(); };
   return { listRepositories: () => service.repositories, listModels: agent => service.models(false, agent),
     startReview: input => service.start(input), getReview: id => service.get(id) };
 }

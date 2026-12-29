@@ -176,6 +176,14 @@ button.log-button:hover, button.log-button:focus-visible { color: var(--vscode-b
 .refresh-connections > button { width: auto; }
 /* Last in the pane: open upward, where there is always room. */
 .refresh-connections .help-tip [role="tooltip"] { width: min(260px, calc(100vw - 50px)); top: auto; bottom: calc(100% + 5px); }
+.claude-accounts .connections:not(:empty) { margin: 10px 0; }
+.claude-accounts .limits { margin-top: 10px; padding-top: 2px; }
+.account-name { min-width: 0; overflow-wrap: anywhere; }
+button.account-remove { width: auto; flex-shrink: 0; padding: 0; font-size: .9em; }
+.account-add { display: flex; gap: 8px; }
+.account-add input { flex: 1; }
+.account-add button { width: auto; flex-shrink: 0; text-align: center; }
+.hint.account-same { color: var(--q-warn); }
 .settings-divider { border: 0; border-top: 1px solid var(--vscode-panel-border); margin: 18px 0 14px; }
 .mcp-connection { margin-top: 8px; }
 .mcp-connection .hint:empty { display: none; }
@@ -194,7 +202,8 @@ button.log-button:hover, button.log-button:focus-visible { color: var(--vscode-b
 .usage-table th:nth-child(n+3), .usage-table .usage-number { text-align: right; font-variant-numeric: tabular-nums; }
 .usage-table .usage-number { white-space: nowrap; }
 .usage-table tbody tr { border-top: 1px solid var(--vscode-panel-border); }
-.usage-credits { display: block; }
+.usage-credits, .usage-account { display: block; }
+.usage-account { color: var(--vscode-descriptionForeground); }
 #usageTotalsNote { margin: 6px 0 0; }
 #usageTotalsNote:empty { display: none; }
 .connection-card { padding: 10px; border: 1px solid var(--vscode-panel-border, #555); border-radius: 6px; }

@@ -60,3 +60,34 @@ test('the conflicts report can be chosen only while Claude Code is connected, an
   assert.match(other, /<span id="conflictReportWrap" class="button-tip[^"]*"><label[^>]*><input id="conflictReport" type="checkbox"/);
   assert.match(other, /<p id="conflictReportHint" class="hint">[^<]*Works only with Claude Code for now\.<\/p>/);
 });
+
+// The Claude Code account field of the Agent tab, on stand-ins for its controls.
+function accountField(state) {
+  const controls = {};
+  const $ = id => {
+    assert.match(html, new RegExp(`id="${id}"`));
+    return controls[id] ||= { classList: { toggle: (name, on) => { controls[id].warned = on; } }, replaceChildren(...options) { this.options = options; } };
+  };
+  const start = page.indexOf('let accountChoices;'), end = page.indexOf("on('claudeAccount', 'change'");
+  assert.ok(start > 0 && end > start);
+  Function('$', 'state', 't', 'Option', `${page.slice(start, end)}\nrenderAccountChoice();`)($, state, text => text,
+    function Option(text, value) { Object.assign(this, { text, value }); });
+  return { hidden: controls.claudeAccountField.hidden, value: controls.claudeAccount.value, disabled: controls.claudeAccount.disabled,
+    options: controls.claudeAccount.options.map(option => [option.text, option.value, option.disabled]), hint: controls.claudeAccountHint.textContent, warned: controls.claudeAccountHint.warned };
+}
+
+test('the account for reviews can be chosen among the connected ones, and a lost one stays chosen with a warning', () => {
+  const work = { id: 'a1', name: 'Work', status: 'connected' }, home = { id: 'b2', name: 'Home', status: 'disconnected' };
+  const state = { agent: 'claude', connections: claude('connected') };
+  assert.equal(accountField({ ...state, claudeAccounts: [] }).hidden, true, 'nothing to choose from');
+  assert.equal(accountField({ ...state, agent: 'codex', claudeAccounts: [work] }).hidden, true, 'other agents have one account');
+  const main = accountField({ ...state, claudeAccounts: [work, home] });
+  assert.deepEqual([main.hidden, main.value, main.disabled, main.warned], [false, '', false, false]);
+  assert.deepEqual(main.options, [['Main', '', false], ['Work', 'a1', false], ['Home · Disconnected', 'b2', true]]);
+  assert.equal(accountField({ ...state, busy: true, claudeAccounts: [work] }).disabled, true, 'not during a review');
+  const signedOut = accountField({ ...state, claudeAccounts: [work, home], claudeAccount: home });
+  assert.deepEqual([signedOut.value, signedOut.hint, signedOut.warned], ['b2', 'This account is not connected. Sign in to it under Accounts, or choose another one.', true]);
+  const removed = accountField({ ...state, claudeAccounts: [], claudeAccount: { id: 'c3', status: 'removed' } });
+  assert.deepEqual([removed.hidden, removed.value, removed.options.at(-1), removed.hint, removed.warned],
+    [false, 'c3', ['Choose account…', 'c3', true], 'This account was removed. Choose another one.', true]);
+});

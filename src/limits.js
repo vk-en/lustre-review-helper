@@ -93,9 +93,10 @@ class AccountLimits {
       if (!this.disposed && !controller.signal.aborted) this.changed();
     }
   }
-  invalidate() {
-    for (const controller of this.controllers.values()) controller.abort();
-    this.controllers.clear(); this.entries.clear();
+  invalidate(agent) {
+    for (const key of agent ? [agent] : [...this.controllers.keys(), ...this.entries.keys()]) {
+      this.controllers.get(key)?.abort(); this.controllers.delete(key); this.entries.delete(key);
+    }
   }
   dispose() { this.disposed = true; this.invalidate(); }
 }

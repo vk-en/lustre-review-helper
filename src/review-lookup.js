@@ -39,7 +39,7 @@ function entry(run, result, match, withFindings) {
   const location = ({ file, line, message }) => ({ file, line, message });
   return { review: run.id, run_status: run.status, status: result.status, match, reviewed_commit: result.sha,
     subject: result.subject || run.subjects?.find(item => item.sha === (result.target || result.sha))?.subject,
-    started_at: run.startedAt, finished_at: run.finishedAt, agent: run.agent, model: run.modelName || run.model,
+    started_at: run.startedAt, finished_at: run.finishedAt, agent: run.agent, ...(run.account ? { account: run.account.name } : {}), model: run.modelName || run.model,
     effort: run.effort || 'default', mode: run.mode, ...(run.since ? { since: run.since } : {}),
     ...(typeof result.lenses === 'string' ? { lenses: true, lens_profile: result.lenses } :
       run.lenses && result.lenses === undefined ? { lenses: true } : {}),

@@ -104,3 +104,13 @@ test('reload does not overwrite saved live usage with older interrupted metadata
   assert.equal(restored.rows()[0].tokens, 6000);
   assert.equal(restored.rows()[0].tokenPartial, false);
 });
+
+test('usage of each Claude Code account is counted apart from the main one', () => {
+  const stats = new UsageStatistics();
+  const run = (id, account) => ({ id, agent: 'claude', model: 'opus', modelName: 'Opus', commits: ['a'], startedAt: '2026-12-29T10:00:00Z', status: 'completed',
+    results: [], usage: { tokens: 100, costUsd: 1, sampledAt: '2026-12-29T10:01:00Z' }, ...(account ? { account } : {}) });
+  stats.record(run('1')); stats.record(run('2', { id: 'aa', name: 'Work' })); stats.record(run('3', { id: 'aa', name: 'Work' })); stats.record(run('4', { id: 'bb', name: 'Home' }));
+  const rows = value => value.rows().map(row => [row.agent, row.account, row.cost]);
+  assert.deepEqual(rows(stats), [['claude', undefined, 1], ['claude', 'Home', 1], ['claude', 'Work', 2]]);
+  assert.deepEqual(rows(new UsageStatistics(JSON.parse(JSON.stringify(stats.snapshot())))), rows(stats));
+});

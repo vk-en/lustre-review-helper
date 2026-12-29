@@ -73,8 +73,8 @@ host. The existing lreview backend depends on POSIX process groups and
   section shows the selected agent/model/effort on the right of its header,
   in one line even when collapsed. Hover truncated text to read it in full.
   Its contents sit in six folder tabs drawn like Reports & History, each with
-  a tooltip: **Accounts** (agent sign-in), **Agent** (agent, model, reasoning
-  and depth), **Utilities** (git, lreview, gerrit-cli with the bot name and
+  a tooltip: **Accounts** (agent sign-in), **Agent** (agent, Claude Code account,
+  model, reasoning and depth), **Utilities** (git, lreview, gerrit-cli with the bot name and
   Gerrit connection, gerrit-dashboard), **MCP** (self-review connections),
   **Other** (commits to display, lens reviewers, conflicts report, Reset
   statistics, Clear history) and, as a translate icon only, **Language**. Refresh connections sits at the
@@ -636,6 +636,41 @@ Checks refresh while settings are visible, after returning from the browser,
 and during sign-in. An unavailable check is shown as unknown, not signed out.
 Logout affects that CLI's shared credentials; environment or managed credentials
 may keep it authenticated, so status is always checked again after logout.
+
+**More Claude Code accounts (Beta).** Under **Accounts**, **Add account** makes
+another Claude Code sign-in, for example a work one beside a personal one. The
+main sign-in, which the Claude Code extension and terminal share, is not
+touched.
+
+- **Storage:** each account has a private folder in the extension's global
+  storage, given to Claude Code as `CLAUDE_CONFIG_DIR`. **Sign in** runs
+  `claude auth login` there in a terminal. Claude Code keeps the credentials
+  itself: on macOS in a Keychain entry named after the folder, elsewhere in a
+  private file in the folder. The extension saves only the name and the date,
+  and never reads or copies credentials. The e-mail and organization in the
+  status are compared in memory, to say when the same account is signed in
+  twice, and are not saved or shown.
+- **Choice:** the **Claude Code account** field on the **Agent** tab appears
+  once there is another account. The choice is kept per workspace, and each
+  account remembers its own model and reasoning. Reviews, the model list, the
+  limits and the conflicts report use the chosen account, also when a connected
+  agent starts the review over MCP.
+- **No switching:** if the chosen account is signed out, removed or out of
+  limits, reviews with it stop or fail. Another account is never used instead.
+- **Environment:** an added account gets none of your `ANTHROPIC_*` and
+  `CLAUDE*` variables. They could replace its sign-in (`ANTHROPIC_API_KEY`,
+  `CLAUDE_CODE_USE_BEDROCK`), send it to another server (`ANTHROPIC_BASE_URL`)
+  or point to the Keychain entry of another account
+  (`CLAUDE_SECURESTORAGE_CONFIG_DIR`). Proxy variables such as `HTTPS_PROXY`
+  still apply. The main sign-in follows your variables as before.
+- **Where it shows:** the review, its report card and the usage statistics name
+  an added account; reviews of the main one carry no name. It is never written
+  to Gerrit.
+- **Removing** asks first, then signs out with the CLI and deletes the folder;
+  if signing out fails, the account stays. An account cannot be signed out or
+  removed in the window where a review is using it.
+- A new account starts without your personal Claude Code settings and MCP
+  servers.
 
 The selected agent handles authentication using its normal configuration. The extension
 does not copy tokens or ask for a separate API key. Listing models starts no

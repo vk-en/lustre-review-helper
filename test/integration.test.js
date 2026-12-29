@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const { existsSync } = require('node:fs');
 const path = require('node:path');
 const { ReviewService } = require('../src/service');
+const { ClaudeAccounts } = require('../src/claude-accounts');
 const { startBridge, bridgeRequest } = require('../src/bridge');
 const { repository, script, until } = require('./helpers');
 
@@ -167,7 +168,7 @@ for (const agent of ['auggie', 'codex', 'claude']) test(`installed lreview start
 
 // Installed lreview with Gerrit, gerrit-cli and the agents replaced. Without
 // `claude` on PATH it used to find the conflicts and then fail to report them.
-for (const [agent, wanted] of [['auggie', 'on'], ['auggie', 'off'], ['auggie', 'signed out'], ['codex', 'on'], ['codex', 'off'], ['codex', 'signed out'],
+for (const [agent, wanted] of [['auggie', 'on'], ['auggie', 'off'], ['auggie', 'signed out'], ['codex', 'on'], ['codex', 'off'], ['codex', 'signed out'], ['codex', 'account'], ['claude', 'account'],
   ['claude', 'on'], ['claude', 'off']]) test(`installed lreview, ${agent} review of a conflicting Gerrit patch, conflicts report ${wanted}`, {
   skip: !process.env.LREVIEW_TEST_EXECUTABLE && 'Set LREVIEW_TEST_EXECUTABLE to an installed lreview.',
 }, async t => {
@@ -215,7 +216,15 @@ if client:
     console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } }));
   `;
   // One client reviews as Claude Code and writes the report, as the real one does.
+  // The chosen account: its folder reaches every Claude process, and no key of
+  // the environment does.
+  const folder = path.join(repo.directory, "it's an account", 'config'), seen = path.join(repo.directory, 'claude-environment');
+  const accounts = new ClaudeAccounts({ root: path.join(repo.directory, "it's an account"), changed() {} });
+  accounts.configDirectory = () => folder;
   const claude = await script(tools, 'claude', `
+    require('fs').appendFileSync(${JSON.stringify(seen)}, JSON.stringify([process.env.CLAUDE_CONFIG_DIR || '', process.env.ANTHROPIC_API_KEY || '',
+      process.env.ANTHROPIC_BASE_URL || '', process.env.CLAUDE_SOMETHING_NEW || '']) + '\\n');
+    if (${JSON.stringify(agent)} === 'claude' && process.env.CLAUDE_CODE_ENABLE_TELEMETRY !== '1') process.exit(21);
     if (process.cwd().includes('kreview_conflicts_')) {
       require('fs').appendFileSync(${JSON.stringify(calls)}, 'report\\n');
       require('child_process').execFileSync('gerrit', ['conflicts', '101']);
@@ -225,15 +234,16 @@ if client:
   `);
   const binary = agent === 'claude' ? claude : await script(tools, agent, reviewer);
   // Neither tool is on PATH; a real claude of this machine must not run either.
-  const environment = { PYTHONPATH: python, PATH: (process.env.PATH || '').split(path.delimiter).filter(folder =>
+  const environment = { ANTHROPIC_API_KEY: 'made-up', ANTHROPIC_BASE_URL: 'https://gateway.invalid', CLAUDE_SOMETHING_NEW: 'x', CLAUDE_CODE_ENABLE_TELEMETRY: '0', PYTHONPATH: python, PATH: (process.env.PATH || '').split(path.delimiter).filter(folder =>
     !['claude', 'gerrit'].some(name => existsSync(path.join(folder, name)))).join(path.delimiter) };
   const before = Object.fromEntries(Object.keys(environment).map(key => [key, process.env[key]]));
   Object.assign(process.env, environment);
   t.after(() => { for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value; });
+  const account = { id: '0123456789abcdef', name: 'Work', base: accounts.environment('a'), environment: accounts.launcherEnvironment('a') };
   service = new ReviewService({ storage: path.join(repo.directory, 'runs'),
     findConflicts: async patch => ({ number: patch.number, rows: [{ number: 202, kind: 'merge' }] }),
     settings: async () => ({ lreview: process.env.LREVIEW_TEST_EXECUTABLE, promptsDir: prompts, jobs: 1, timeout: 60, mode: 'light',
-      conflictReport: wanted !== 'off', gerrit, ...(wanted === 'on' ? { claude } : {}), [agent]: binary }),
+      conflictReport: wanted !== 'off', gerrit, ...(['on', 'account'].includes(wanted) ? { claude } : {}), ...(wanted === 'account' ? { account } : {}), [agent]: binary }),
     discoverModels: async () => [{ id: agent === 'codex' ? 'gpt-6.1-sol' : 'opus', name: 'Test', isDefault: true, efforts: ['medium'] }] });
   await service.initialize();
   service.setRepositories([repo.directory]);
@@ -246,7 +256,12 @@ if client:
   assert.deepEqual(result.conflicts.data.rows.map(row => row.number), [202]);
   const started = await fs.readFile(calls, 'utf8').catch(() => '');
   const [report] = await service.reportFiles(run.id), text = await fs.readFile(report, 'utf8');
-  if (wanted === 'on') {
+  const environments = [...new Set((await fs.readFile(seen, 'utf8').catch(() => '')).split('\n').filter(Boolean))].map(line => JSON.parse(line));
+  if (wanted === 'account') assert.deepEqual(environments, [[folder, '', '', '']]);
+  else for (const entry of environments) assert.deepEqual(entry, [process.env.CLAUDE_CONFIG_DIR || '', 'made-up', 'https://gateway.invalid', 'x'], 'the main sign-in runs as before');
+  assert.deepEqual([done.account, done.conflictAccount], wanted !== 'account' ? [undefined, undefined] :
+    agent === 'claude' ? [{ id: account.id, name: 'Work' }, undefined] : [undefined, { id: account.id, name: 'Work' }]);
+  if (['on', 'account'].includes(wanted)) {
     assert.equal(started, 'report\n', 'one Claude session writes the report');
     assert.deepEqual(result.conflictReport, { text: 'Move the hunk below change 202.', costUsd: 0.07 }, done.log);
     assert.match(text, /## Landing conflicts[\s\S]*Move the hunk below change 202\./);

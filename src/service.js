@@ -278,12 +278,16 @@ async function removeArtifacts(directory, patterns) {
 }
 
 class ReviewService extends EventEmitter {
-  constructor({ storage, settings, discoverModels, findConflicts, signature = run => reviewSignature('', run), spawnProcess = spawn }) {
+  // account(agent): the account a review of this agent would use now, when it is
+  // not the main sign-in. settings() returns the same one: base is the whole
+  // environment for its processes, environment the changes its launcher makes.
+  constructor({ storage, settings, discoverModels, findConflicts, account = () => undefined, signature = run => reviewSignature('', run), spawnProcess = spawn }) {
     super();
     this.storage = storage;
     this.settings = settings;
     this.signature = signature;
     this.discoverModels = discoverModels;
+    this.account = account;
     this.findConflicts = findConflicts;
     this.spawnProcess = spawnProcess;
     this.repositories = [];
@@ -364,12 +368,15 @@ class ReviewService extends EventEmitter {
 
   commits(repository, limit = 30) { return listCommits(this.repository(repository).path, limit); }
 
-  async models(refresh = false, agent = 'codex') {
+  // Each account has a catalog of its own: a plan decides what it may use.
+  // account: null is the main sign-in.
+  async models(refresh = false, agent = 'codex', account = this.account(agent)) {
     if (!['codex', 'claude', 'auggie'].includes(agent)) throw new Error('Review agent must be codex, claude or auggie.');
-    const cached = this.modelCache.get(agent);
+    const key = account ? `${agent}:${account}` : agent;
+    const cached = this.modelCache.get(key);
     if (!refresh && cached && Date.now() - cached.time < 300000) return cached.models;
-    const models = await this.discoverModels(agent);
-    this.modelCache.set(agent, { time: Date.now(), models });
+    const models = await this.discoverModels(agent, account || undefined);
+    this.modelCache.set(key, { time: Date.now(), models });
     return models;
   }
 
@@ -428,7 +435,7 @@ class ReviewService extends EventEmitter {
       const agent = input.agent || 'codex';
       if (!['codex', 'claude', 'auggie'].includes(agent)) throw new Error('Review agent must be codex, claude or auggie.');
       const settings = await this.settings(agent);
-      const models = await this.models(false, agent);
+      const models = await this.models(false, agent, agent === 'claude' && settings.account?.id || null);
       const model = input.model ? models.find(m => m.id === input.model) : models.find(m => m.isDefault) || models[0];
       if (!model) throw new Error(t('The chosen model is absent from the {agent} catalog. Refresh the model list.', { agent }));
       const effort = input.effort || undefined;
@@ -443,19 +450,24 @@ class ReviewService extends EventEmitter {
       const id = crypto.randomUUID();
       const directory = path.join(this.storage, id);
       // Pin the CLI to the binary used for discovery, preserving sibling helpers.
-      await createAgentLauncher(settings[agent], path.join(directory, 'bin'), agent);
+      // Claude Code runs under the chosen account wherever this review starts it.
+      const account = settings.account && { id: settings.account.id, name: settings.account.name };
+      const environment = settings.account?.environment || {};
+      const launcher = tool => createAgentLauncher(settings[tool], path.join(directory, 'bin'), tool, tool === 'claude' ? environment : {});
+      await launcher(agent);
       // For the conflicts report lreview runs `claude` and `gerrit` from PATH,
       // whichever agent reviews. settings.claude is missing when signed out.
       const wantReport = settings.conflictReport === true && patches.length > 0;
       const conflictReport = wantReport && !!settings.claude;
       if (conflictReport) {
         for (const tool of ['claude', 'gerrit']) {
-          if (tool !== agent && settings[tool]) await createAgentLauncher(settings[tool], path.join(directory, 'bin'), tool);
+          if (tool !== agent && settings[tool]) await launcher(tool);
         }
       }
       const run = { id, repository: repo.id, repo: repo.path, commits, subjects, tickets: tickets(subjects.map(c => c.subject)),
         ...(patches.length ? {gerritPatches:patches, localCommits} : {}), ...(since ? { since } : {}),
-        agent, model: model.id, modelName: model.name, effort, mode, lenses, status: 'running', startedAt: new Date().toISOString(),
+        agent, ...(account && agent === 'claude' ? { account } : {}), ...(account && agent !== 'claude' && conflictReport ? { conflictAccount: account } : {}),
+        model: model.id, modelName: model.name, effort, mode, lenses, status: 'running', startedAt: new Date().toISOString(),
         source: input.source === 'mcp' ? 'mcp' : 'vscode', results: [], log: '',
         directory };
       preparedRun = run;
@@ -472,7 +484,8 @@ class ReviewService extends EventEmitter {
       ];
       const processOptions = {
         cwd: repo.path, stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, PATH: `${path.join(directory, 'bin')}${path.delimiter}${process.env.PATH || ''}`,
+        // lreview looks for the sessions of Claude Code in the folder of the account too.
+        env: { ...(settings.account?.base || process.env), PATH: `${path.join(directory, 'bin')}${path.delimiter}${process.env.PATH || ''}`,
           NO_COLOR: '1', PYTHONUNBUFFERED: '1', LREVIEW_PROMPTS_UPDATE: 'off',
           LREVIEW_VSCODE_WORKER: '1',
           AUGMENT_DISABLE_AUTO_UPDATE: '1',

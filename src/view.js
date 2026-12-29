@@ -76,11 +76,23 @@ function pageHtml(webview, vscode, extensionUri, l10n, language) {
       </section>`).join('')}
       </div>
       <div class="refresh-connections"><button id="refreshConnections" class="link">Refresh connections</button><span class="button-tip help-tip"><button class="agent-help secondary" aria-label="About refreshing connections" aria-describedby="refreshConnectionsHelp">?</button><span id="refreshConnectionsHelp" role="tooltip">Check installed CLI versions, agent sign-in status and lreview availability again. Also check Gerrit authentication and saved self-review MCP settings. Does not sign you in or out, update tools, publish comments, or start a review.</span></span></div>
+      <section class="claude-accounts" aria-labelledby="claudeAccountsTitle">
+        <hr class="settings-divider">
+        <div class="connection-heading"><strong><span id="claudeAccountsTitle">More Claude Code accounts</span> <span class="qchip blue">Beta</span></strong><span class="button-tip help-tip"><button class="agent-help secondary" aria-label="About more Claude Code accounts" aria-describedby="claudeAccountsHelp">?</button><span id="claudeAccountsHelp" role="tooltip">Each account has a folder of its own, and Claude Code itself signs in and keeps the credentials there or in the system keychain. Lustre Review Helper saves only the name and never reads the credentials.</span></span></div>
+        <p class="hint">Sign in to a work and a personal account side by side, then choose the one for reviews on the Agent tab.</p>
+        <div id="claudeAccountList" class="connections"></div>
+        <form id="addClaudeAccount" novalidate>
+          <label for="claudeAccountName">Account name</label>
+          <div class="account-add"><input id="claudeAccountName" type="text" placeholder="Work" autocomplete="off" spellcheck="false" maxlength="40"><button id="claudeAccountAdd" type="submit" class="secondary" disabled>Add account</button></div>
+        </form>
+      </section>
       </div>
       <div class="settings-page" data-page="agent" hidden>
       <p id="agentEmpty" class="hint">Sign in to an agent under Accounts to choose its model.</p>
       <div id="modelSettings" hidden>
       <label for="agent">Agent</label><select id="agent"><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="auggie">Augment (Auggie)</option></select>
+      <div id="claudeAccountField" hidden><label for="claudeAccount">Claude Code account</label><select id="claudeAccount"></select>
+      <p id="claudeAccountHint" class="hint"></p></div>
       <label for="model">Model</label><button id="model" class="secondary">Choose model…</button>
       <div class="row"><label class="field">Reasoning<select id="effort"><option value="">Default</option></select></label>
       <label class="field">Review depth<select id="mode"><option value="full">Full</option><option value="light">Light</option></select></label></div>
@@ -141,7 +153,7 @@ function pageHtml(webview, vscode, extensionUri, l10n, language) {
       <section aria-label="Conflicts report">
         <hr class="settings-divider">
         <span id="conflictReportWrap" class="button-tip setting-tip"><label class="signature-details"><input id="conflictReport" type="checkbox" aria-describedby="conflictReportHint conflictReportTip"><span>Write a conflicts report</span></label><span id="conflictReportTip" role="tooltip" hidden></span></span>
-        <p id="conflictReportHint" class="hint">For a Gerrit patch that conflicts with other open changes, Claude Code writes how to resolve it, whichever agent reviews. The report is published with the review. Works only with Claude Code for now.</p>
+        <p id="conflictReportHint" class="hint">For a Gerrit patch that conflicts with other open changes, Claude Code writes how to resolve it, whichever agent reviews. The report is published with the review. Works only with Claude Code for now.</p><p id="conflictReportAccount" class="hint" hidden></p>
       </section>
       <section class="statistics-settings" aria-label="Reset usage statistics">
         <hr class="settings-divider">

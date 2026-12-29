@@ -33,7 +33,7 @@ class UsageStatistics {
 
   record(run) {
     const summary = summarize(run);
-    const entry = { agent: run.agent, model: run.model || '', modelName: run.modelName || run.model || 'Unknown',
+    const entry = { agent: run.agent, ...(run.account ? { account: run.account } : {}), model: run.model || '', modelName: run.modelName || run.model || 'Unknown',
       tokens: summary.tokens, cost: summary.cost, credits: summary.credits,
       tokenPartial: summary.tokenPartial, costPartial: summary.costPartial,
       estimated: summary.costLabel !== 'Cost', startedAt: run.startedAt,
@@ -56,8 +56,8 @@ class UsageStatistics {
   rows() {
     const groups = new Map();
     for (const entry of this.entries.values()) {
-      const key = JSON.stringify([entry.agent, entry.model]);
-      if (!groups.has(key)) groups.set(key, { agent: entry.agent, model: entry.model, modelName: entry.modelName,
+      const key = JSON.stringify([entry.agent, entry.model, entry.account?.id]);
+      if (!groups.has(key)) groups.set(key, { agent: entry.agent, ...(entry.account ? { account: entry.account.name } : {}), model: entry.model, modelName: entry.modelName,
         tokens: null, cost: null, credits: null, tokenPartial: false, costPartial: false, creditsPartial: false, estimated: false });
       const row = groups.get(key);
       if ((!row.modelName || row.modelName === row.model) && entry.modelName) row.modelName = entry.modelName;
@@ -69,7 +69,9 @@ class UsageStatistics {
       row.creditsPartial ||= !known(entry.credits) || entry.costPartial;
       row.estimated ||= known(entry.cost) && entry.estimated;
     }
-    return [...groups.values()].sort((a, b) => `${a.agent}\0${a.model}`.localeCompare(`${b.agent}\0${b.model}`));
+    // By agent, the main account first, then by model.
+    const fields = row => [row.agent, row.account || '', row.model];
+    return [...groups.values()].sort((a, b) => fields(a).reduce((order, value, i) => order || value.localeCompare(fields(b)[i]), 0));
   }
 }
 

@@ -98,10 +98,16 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   await script(claudeDirectory, 'claude', `
     if(process.argv[2]==='--version') { console.log('2.1.301 (Claude Code)'); process.exit(0); }
     if(process.argv[2]==='mcp') { console.log('Added stdio MCP server'); process.exit(0); }
+    const own=process.env.CLAUDE_CONFIG_DIR&&require('path').join(process.env.CLAUDE_CONFIG_DIR,'signed-in');
+    if(own&&process.argv[2]==='auth') {
+      if(process.argv[3]==='logout') require('fs').rmSync(own,{force:true});
+      else console.log(JSON.stringify(require('fs').existsSync(own)?{loggedIn:true,email:'work@example.invalid',orgId:'private-org',subscriptionType:'team'}:{loggedIn:false}));
+      process.exit(0);
+    }
     if(process.argv[2]==='auth') { console.log(JSON.stringify({loggedIn:!require('fs').existsSync(require('path').join(__dirname,'signed-out'))})); process.exit(0); }
     require('readline').createInterface({input:process.stdin}).on('line', line => {
       const m=JSON.parse(line);
-      const response=m.request.subtype==='get_usage'?{rate_limits:{five_hour:{utilization:10,resets_at:'2099-01-01T00:00:00Z'}}}:{models:[
+      const response=m.request.subtype==='get_usage'?{rate_limits:{five_hour:{utilization:own?40:10,resets_at:'2099-01-01T00:00:00Z'}}}:own?{models:[{value:'team',displayName:'Team model',supportedEffortLevels:['high']}]}:{models:[
         {value:'opus',displayName:'Opus',supportedEffortLevels:['high','max']},
         {value:'sonnet',displayName:'Sonnet',supportedEffortLevels:['high']}
       ]};
@@ -206,7 +212,8 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   const gitApi = { repositories: [gitRepository], onDidOpenRepository: disposable, onDidCloseRepository: disposable };
   const statusBar = { show: noop, dispose: noop };
   const terminals = [], external = [], executed = [], commentThreads = [];
-  let terminalClosed;
+  const warnings = [];
+  let terminalClosed, confirmed = false;
   const vscode = {
     workspace: { isTrusted: true, workspaceFolders: [{ uri: uri(repo.directory) }],
       getConfiguration: () => ({ get: key => settings[key], inspect: () => ({ workspaceValue: workspaceLimit }),
@@ -228,6 +235,7 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
       createOutputChannel: () => ({ appendLine: s => { outputText += s+'\n'; }, clear: () => { outputText=''; },
         append: s => { outputText += s; }, show: () => { outputShown=true; }, dispose: noop }),
       showErrorMessage: message => errors.push(message),
+      showWarningMessage: async (message, options, ...items) => { warnings.push([message, options, items]); return confirmed ? items[0] : undefined; },
       showTextDocument: async (document, options) => {
         if (failReport && document.fsPath?.includes(failReport)) throw new Error('Editor could not open this report');
         shown.push({ document, options });
@@ -417,6 +425,35 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.equal(terminals[0].shellPath, auggie);
   assert.deepEqual(Array.from(terminals[0].shellArgs), ['auth', 'login']);
   terminalClosed(terminals[0]);
+  // A second Claude Code account, signed in beside the main one.
+  await receive({type:'section',value:'settings'}); await receive({type:'settingsTab',value:'accounts'});
+  await receive({type:'claudeAccount',action:'add',name:' '});
+  assert.match(errors.pop(), /Enter a name/);
+  await receive({type:'claudeAccount',action:'add',name:'Work'});
+  const work = messages.at(-1).claudeAccounts[0];
+  assert.deepEqual([work.name, work.status, work.signingIn], ['Work', 'disconnected', false]);
+  await receive({type:'claudeAccount',action:'login',id:'../../main'});
+  assert.equal(terminals.length, 1, 'an unknown account starts nothing');
+  await receive({type:'claudeAccount',action:'login',id:work.id});
+  const accountFolder = path.join(repo.directory, 'global', 'accounts', 'claude', work.id);
+  assert.deepEqual([terminals[1].shellPath, Array.from(terminals[1].shellArgs), terminals[1].env.CLAUDE_CONFIG_DIR, terminals[1].env.ANTHROPIC_API_KEY],
+    [path.join(claudeDirectory, 'claude'), ['auth', 'login'], path.join(accountFolder, 'config'), null]);
+  assert.equal(messages.at(-1).claudeAccounts[0].signingIn, true);
+  await receive({type:'claudeAccount',action:'login',id:work.id});
+  assert.equal(terminals.length, 2, 'a sign-in under way is shown, not started again');
+  await fs.writeFile(path.join(accountFolder, 'config', 'signed-in'), '');
+  terminalClosed(terminals[1]);
+  await until(() => messages.at(-1).claudeAccounts[0].limits?.snapshot);
+  const signedIn = messages.at(-1).claudeAccounts[0];
+  assert.deepEqual([signedIn.status, signedIn.plan, signedIn.signingIn, signedIn.limits.snapshot.windows[0].usedPercent], ['connected', 'team', false, 40]);
+  assert.doesNotMatch(JSON.stringify(messages.at(-1).claudeAccounts) + outputText, /example\.invalid|private-org/);
+  await receive({type:'claudeAccount',action:'remove',id:work.id});
+  assert.deepEqual([warnings.length, warnings[0][1].modal, messages.at(-1).claudeAccounts.length], [1, true, 1], 'removing asks first');
+  confirmed = true;
+  await receive({type:'claudeAccount',action:'remove',id:work.id});
+  assert.equal(messages.at(-1).claudeAccounts.length, 0);
+  await assert.rejects(fs.stat(accountFolder), { code: 'ENOENT' });
+  assert.equal(messages.at(-1).connections.find(entry => entry.agent === 'claude').status, 'connected', 'the main sign-in stays');
   await commands.get('lustreReview.version')();
   assert.deepEqual([executed.at(-1)[0], executed.at(-1)[1].fsPath], ['markdown.showPreview', path.join(extensionPath, 'CHANGELOG.md')], 'the version opens the changelog');
   await commands.get('lustreReview.settings')();
@@ -1201,4 +1238,60 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.deepEqual([link().state,link().number,link().branch,link().ps],['outdated',70001,'master',4]);
   await receive({type:'openCommitChange',repository:messages.at(-1).repositoryId,sha:ported});
   assert.equal(external.at(-1),'https://review.whamcloud.com/c/fs/lustre-release/+/70001');
+
+  // Reviews under a second Claude Code account.
+  const now = () => messages.at(-1);
+  settings.conflictReport = false; errors.length = 0; confirmed = true; pickIndex = 0;
+  await receive({type:'agent',value:'claude'});
+  const mainModel = now().model.id, home = id => path.join(repo.directory, 'global', 'accounts', 'claude', id, 'config');
+  const connect = async id => { await fs.writeFile(path.join(home(id), 'signed-in'), ''); await receive({type:'connections'});
+    await until(() => now().claudeAccounts.find(entry => entry.id === id).status === 'connected'); };
+  await receive({type:'claudeAccount',action:'add',name:'Team'});
+  const team = now().claudeAccounts[0].id;
+  await receive({type:'claudeAccountChoice',value:team});
+  assert.deepEqual([now().claudeAccount, saved.get('claudeAccount')], [undefined, undefined], 'a signed-out account cannot be chosen');
+  await connect(team);
+  await receive({type:'claudeAccountChoice',value:'unknown'});
+  assert.equal(now().claudeAccount, undefined);
+  await receive({type:'claudeAccountChoice',value:team});
+  assert.deepEqual([now().claudeAccount.name, now().model.id, saved.get('claudeAccount'), saved.get(`model:claude:${team}`).id, saved.get('model:claude').id],
+    ['Team', 'team', team, 'team', mainModel], 'each account keeps its own model');
+  await receive({type:'section',value:'review'});
+  await until(() => now().accountLimits.snapshot?.windows[0].usedPercent === 40);
+  assert.equal(now().accountLimits.agent, 'claude');
+  // While it reviews, the account cannot be signed out, removed or replaced.
+  await fs.writeFile(path.join(repo.directory,'cancel-next'), '');
+  const teamRun = await latest.startReview({agent:'claude',commits:['HEAD'],source:'mcp'});
+  await until(() => latest.getReview(teamRun.id).log.includes('run started') && now().busy);
+  assert.deepEqual([teamRun.account, teamRun.model], [{id:team,name:'Team'}, 'team']);
+  assert.match(await fs.readFile(path.join(teamRun.directory,'bin','claude'),'utf8'), new RegExp(`unset ANTHROPIC_API_KEY\\n[^]*unset CLAUDE_SECURESTORAGE_CONFIG_DIR\\nexport CLAUDE_CONFIG_DIR='[^']*${team}/config'\\nexec `));
+  assert.equal(now().claudeAccounts[0].inUse, true);
+  for (const action of ['logout','remove']) {
+    await receive({type:'claudeAccount',action,id:team});
+    assert.match(errors.pop(), /Wait for the current review before changing agent accounts/);
+  }
+  await receive({type:'claudeAccountChoice',value:''});
+  assert.equal(now().claudeAccount.name, 'Team');
+  await receive({type:'cancel'});
+  await until(() => latest.getReview(teamRun.id).status === 'cancelled' && now().busy === false);
+  await fs.unlink(path.join(repo.directory,'cancel-next'));
+  // Signed out: reviews stop, and no other account takes over.
+  await receive({type:'claudeAccount',action:'logout',id:team});
+  assert.deepEqual([now().agent, now().claudeAccount.status, now().agentStatus, now().connections.find(entry => entry.agent === 'claude').status],
+    ['claude', 'disconnected', 'disconnected', 'connected']);
+  await assert.rejects(latest.startReview({agent:'claude',commits:['HEAD'],source:'mcp'}), /account Team is not connected/);
+  await receive({type:'selectAll'}); await receive({type:'run'});
+  assert.match(errors.pop(), /account Team is not connected/);
+  assert.deepEqual([now().busy, now().section, now().settingsTab], [false, 'settings', 'accounts']);
+  // Removed: the same, until the user chooses.
+  await receive({type:'claudeAccount',action:'remove',id:team});
+  assert.deepEqual([now().claudeAccounts.length, now().claudeAccount.status], [0, 'removed']);
+  await assert.rejects(latest.startReview({agent:'claude',commits:['HEAD'],source:'mcp'}), /Choose a Claude Code account/);
+  await receive({type:'claudeAccountChoice',value:''});
+  assert.deepEqual([now().claudeAccount, now().agentStatus, now().model.id, saved.get('claudeAccount')], [undefined, 'connected', mainModel, undefined]);
+  await receive({type:'section',value:'review'});
+  await until(() => now().accountLimits.snapshot?.windows[0].usedPercent === 10);
+  assert.deepEqual(errors, []);
+  // The clean-up of the history may still be deleting files of this test.
+  await module.exports.deactivate();
 });

@@ -13,12 +13,12 @@ function extensionClaudePaths(extensionPath) {
 
 // Claude Code's SDK initialize response includes its model picker catalog.
 // Send only a control request, never a user message or an inference prompt.
-function readControl(binary, request, { timeout = 20000, spawnProcess = spawn, signal } = {}) {
+function readControl(binary, request, { timeout = 20000, spawnProcess = spawn, signal, env = process.env } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawnProcess(binary, ['-p', '--input-format', 'stream-json',
       '--output-format', 'stream-json', '--verbose', '--no-session-persistence',
       '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
-      '--settings', '{"disableAllHooks":true}'], { stdio: ['pipe', 'pipe', 'pipe'] });
+      '--settings', '{"disableAllHooks":true}'], { stdio: ['pipe', 'pipe', 'pipe'], env });
     let stderr = '';
     let settled = false;
     const lines = readline.createInterface({ input: child.stdout });

@@ -382,8 +382,8 @@ Six folder tabs, each with a tooltip:
 
 | Tab | What is there |
 | --- | --- |
-| **Accounts** | Sign in to Codex, Claude Code and Augment, with each CLI's version |
-| **Agent** | Agent, model, reasoning and review depth (Full or Light) |
+| **Accounts** | Sign in to Codex, Claude Code and Augment, with each CLI's version; more Claude Code accounts (Beta), say a work and a personal one |
+| **Agent** | Agent, Claude Code account, model, reasoning and review depth (Full or Light) |
 | **Utilities** | git, lreview, gerrit-cli and gerrit-dashboard: installed or not, versions, bot name, Gerrit connection |
 | **MCP** | Connect your agents for self-review, with examples |
 | **Other** | Commits to display, lens reviewers, conflicts report, reset statistics, clear history |
@@ -484,7 +484,8 @@ never start another lreview review.
 - **Nothing reaches Gerrit** until you unlock and click Publish. Reviewing never
   votes and never uploads.
 - **Credentials stay where they are**: agent sign-ins in their own CLIs, the
-  Gerrit account in gerrit-cli's `.env`. The extension asks for no API key.
+  Gerrit account in gerrit-cli's `.env`. The extension asks for no API key. Of
+  a second Claude Code account it saves only the name you give it.
 - **Your checkout is never touched**: each review runs in its own worktree, and
   uncommitted edits are left out.
 - **MCP stays local**: a Unix socket and a per-session secret, both readable

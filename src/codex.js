@@ -28,16 +28,22 @@ function extensionCodexPaths(extensionPath) {
   return [path.join(extensionPath, 'bin', `${platform}-${arch}`, process.platform === 'win32' ? 'codex.exe' : 'codex')];
 }
 
-async function createAgentLauncher(binary, directory, agent = 'codex') {
+// environment: what the tool gets on top of its caller's variables; null takes
+// a variable away. Set in the launcher, so it holds however the tool is started.
+async function createAgentLauncher(binary, directory, agent = 'codex', environment = {}) {
   if (!['codex', 'claude', 'auggie', 'gerrit'].includes(agent)) throw new Error('Unsupported review tool.');
   // Codex discovers sibling executables (e.g. codex-code-mode-host) using
   // its executable location. A symlink in the run directory breaks that
   // lookup. exec the real installation path, preserving argv and signals.
   const target = await fs.realpath(binary);
-  const quoted = "'" + target.replaceAll("'", "'\\''") + "'";
+  const quote = text => "'" + text.replaceAll("'", "'\\''") + "'";
+  const changes = Object.entries(environment).map(([name, value]) => {
+    if (!/^[A-Z][A-Z0-9_]*$/.test(name)) throw new Error('Invalid environment variable.');
+    return value === null ? `unset ${name}\n` : `export ${name}=${quote(value)}\n`;
+  }).join('');
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
   const launcher = path.join(directory, agent);
-  await fs.writeFile(launcher, `#!/bin/sh\nexec ${quoted} "$@"\n`, { mode: 0o700, flag: 'wx' });
+  await fs.writeFile(launcher, `#!/bin/sh\n${changes}exec ${quote(target)} "$@"\n`, { mode: 0o700, flag: 'wx' });
   return launcher;
 }
 

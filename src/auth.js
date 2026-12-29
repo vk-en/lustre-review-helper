@@ -20,10 +20,10 @@ function authCommands(agent, version) {
 }
 
 // Never propagate command output: status can contain email addresses and API keys.
-function execute(binary, args, { signal, timeout = 15000 } = {}) {
+function execute(binary, args, { signal, timeout = 15000, env = process.env } = {}) {
   return new Promise(resolve => {
     const child = execFile(binary, args, { signal, timeout, killSignal: 'SIGKILL', maxBuffer: 256 * 1024,
-      env: { ...process.env, AUGMENT_DISABLE_AUTO_UPDATE: '1', NO_COLOR: '1' } },
+      env: { ...env, AUGMENT_DISABLE_AUTO_UPDATE: '1', NO_COLOR: '1' } },
     (error, stdout, stderr) => resolve({ code: error ? error.code : 0, text: `${stdout}\n${stderr}`, stdout }));
     child.stdin?.end();
   });
@@ -98,4 +98,4 @@ class AgentConnections {
   dispose() { this.disposed = true; this.invalidate(); }
 }
 
-module.exports = { AGENTS, AgentConnections, connectionStatus };
+module.exports = { AGENTS, AgentConnections, connectionStatus, execute };
