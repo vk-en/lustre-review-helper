@@ -634,8 +634,8 @@ never as zero. A partial counter is marked `≥`.
   prompts or credentials. It enables the metrics exporter for those processes,
   disables logs/traces exporters and does not edit user or managed settings.
   Managed policies can prevent local telemetry; in that case the final client
-  result still supplies cost. **Est. cost** is Claude's API cost estimate,
-  not an extra subscription charge.
+  result still supplies cost. **Est. cost** is Claude's estimate at API
+  prices; your bill may differ.
 - **Codex:** **API estimate** uses per-request token deltas and standard
   [API text-token rates](https://developers.openai.com/api/docs/pricing), checked
   2026-10-15, for GPT-6.1 Sol, GPT-6 Astra, Sol and Luna. It handles cached input
@@ -663,6 +663,17 @@ limits; percentages are never summed. The snapshot's age and refresh failures
 are visible. Expired windows disappear until fresh data arrives. A missing
 limit is not treated as unused quota. Augment shows no account quota meter
 because this integration has no supported quota query for it.
+
+**Monthly spend** appears for Claude when usage is billed in money, for
+example on Team and Enterprise. It comes from `rate_limits.extra_usage` in the
+same `get_usage` reply and shows the amount left, the amount spent out of the
+personal limit, and the time to reset. Claude sends no reset date; spend
+[resets at 00:00 UTC on the first of each month](https://platform.claude.com/docs/en/manage-claude/spend-limits-api).
+Without a personal limit only the amount spent is shown. **Limit reached**
+means that Claude stopped paid usage or that the personal limit is spent.
+Shared organization and group limits are not reported and can stop reviews
+sooner. Claude reports no limits for API keys and cloud providers such as
+Bedrock and Vertex.
 
 The full and light prompts are unchanged. The extension passes
 `LREVIEW_PROMPTS_UPDATE=off` to keep a review from updating the prompt checkout

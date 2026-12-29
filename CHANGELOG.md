@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- On Claude accounts billed for usage, such as Team and Enterprise, the
+  **Review** tab shows **Monthly spend**: what is left of your personal limit,
+  what you have spent and when it resets.
+- When Claude cannot read the account limits, the last known ones stay on the
+  **Review** tab, marked as such. API keys and cloud providers, which have no
+  account limits, now say so.
+
 ## 0.1.1
 
 - Support Auggie 1.2 sign-in, model selection and usage reporting with

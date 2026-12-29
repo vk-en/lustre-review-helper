@@ -589,29 +589,59 @@ function renderLimits() {
   if (panel.hidden) return;
   panel.append(element('strong', t('{agent} account limits', { agent: agentName(account.agent) })));
   const snapshot = account.snapshot;
-  const windows = (snapshot?.windows || []).filter(w => known(w.usedPercent) && (!w.resetsAt || w.resetsAt * 1000 > Date.now()));
-  for (const window of windows) {
-    const name = window.label ? window.label.replace(/^Weekly · /, `${t('Weekly')} · `) : window.minutes === 10080 ? t('Weekly') :
-      window.minutes % 60 === 0 ? t('{n}-hour', { n: window.minutes / 60 }) : t('{n}-minute', { n: window.minutes });
-    const remaining = Math.max(0, Math.min(100, 100 - window.usedPercent));
-    const left = t('{percent}% remaining', { percent: remaining.toFixed(1).replace(/\.0$/, '') });
-    const meter = element('div', undefined, `limit-window quota-${Math.floor(remaining / 10)}`);
+  const current = limit => !limit.resetsAt || limit.resetsAt * 1000 > Date.now();
+  const windows = (snapshot?.windows || []).filter(w => known(w.usedPercent) && current(w));
+  const spend = snapshot?.spend && current(snapshot.spend) ? snapshot.spend : undefined;
+  // One limit: its name and what is left, a bar, and a quiet line below.
+  // Without a percentage there is no bar and the value stays uncolored.
+  const meter = ({ name, value, percent, details, resetsAt, title }) => {
+    const node = element('div', undefined, `limit-window${known(percent) ? ` quota-${Math.floor(percent / 10)}` : ''}`);
+    if (title) node.title = title;
     const row = element('div', undefined, 'limit-label');
-    row.append(element('span', name), element('span', left, 'remaining'));
-    const bar = element('progress'); bar.max = 100; bar.value = remaining;
-    bar.setAttribute('aria-label', t('{name} remaining', { name }));
-    bar.setAttribute('aria-valuetext', left);
-    meter.append(row, bar); panel.append(meter);
-    if (window.resetsAt) {
-      const minutes = Math.max(0, Math.ceil((window.resetsAt * 1000 - Date.now()) / 60000));
+    row.append(element('span', name), element('span', value, `limit-value${known(percent) ? ' remaining' : ''}`));
+    node.append(row);
+    if (known(percent)) {
+      const bar = element('progress'); bar.max = 100; bar.value = percent;
+      bar.setAttribute('aria-label', t('{name} remaining', { name }));
+      bar.setAttribute('aria-valuetext', value);
+      node.append(bar);
+    }
+    const notes = element('p', undefined, 'hint limit-notes');
+    if (details) notes.append(element('span', details));
+    if (resetsAt) {
+      const minutes = Math.max(0, Math.ceil((resetsAt * 1000 - Date.now()) / 60000));
       const days = Math.floor(minutes / 1440), hours = Math.floor(minutes / 60) % 24;
       const time = [days ? t('{n}d', { n: days }) : '', hours ? t('{n}h', { n: hours }) : '', t('{n}m', { n: minutes % 60 })].filter(Boolean).join(' ');
-      const reset = element('p', t('Resets in {time}', { time }), 'hint');
-      reset.title = new Date(window.resetsAt * 1000).toLocaleString(LOCALE); meter.append(reset);
+      const reset = element('span', t('Resets in {time}', { time }));
+      reset.title = new Date(resetsAt * 1000).toLocaleString(LOCALE);
+      notes.append(reset);
     }
+    if (notes.childNodes.length) node.append(notes);
+    panel.append(node);
+  };
+  for (const window of windows) {
+    const percent = Math.max(0, Math.min(100, 100 - window.usedPercent));
+    meter({ percent, resetsAt: window.resetsAt, value: t('{percent}% remaining', { percent: percent.toFixed(1).replace(/\.0$/, '') }),
+      name: window.label ? window.label.replace(/^Weekly · /, `${t('Weekly')} · `) : window.minutes === 10080 ? t('Weekly') :
+        window.minutes % 60 === 0 ? t('{n}-hour', { n: window.minutes / 60 }) : t('{n}-minute', { n: window.minutes }) });
   }
-  const age = Math.max(0, (Date.now() - Date.parse(snapshot?.observedAt)) / 1000);
-  const note = windows.length ? `${account.error ? t('Refresh unavailable · last known limits') : account.source === 'review' ? t('Last review snapshot') : t('Account-wide')} · ${t('updated {time} ago', { time: duration(age) })}${account.loading ? ` · ${t('refreshing…')}` : ''}` :
+  if (spend) {
+    // Dollars look the same here as in the review's own cost.
+    const money = value => spend.credits ? t('{n} cr', { n: formatNumber(value) }) :
+      value.toLocaleString('en-US', { style: 'currency', currency: spend.currency, trailingZeroDisplay: 'stripIfInteger' });
+    const left = known(spend.limit) ? Math.max(0, spend.limit - spend.used) : undefined;
+    meter({ name: t('Monthly spend'), resetsAt: spend.resetsAt,
+      percent: spend.reached ? 0 : known(left) ? left / spend.limit * 100 : undefined,
+      value: spend.reached ? t('Limit reached') : known(left) ? t('{amount} remaining', { amount: money(left) }) : money(spend.used),
+      details: known(spend.limit) ? t('{used} of {limit} spent', { used: money(spend.used), limit: money(spend.limit) }) :
+        spend.reached ? t('{amount} spent', { amount: money(spend.used) }) : t('No personal limit'),
+      title: t('Claude does not report shared organization or group limits. They can stop reviews sooner.') });
+  }
+  // The age is that of the oldest number shown.
+  const observed = Math.min(...[snapshot?.observedAt, spend?.observedAt].filter(Boolean).map(Date.parse));
+  const age = Math.max(0, (Date.now() - observed) / 1000);
+  const note = windows.length || spend ? `${account.error ? t('Refresh unavailable · last known limits') : account.source === 'review' ? t('Last review snapshot') : t('Account-wide')} · ${t('updated {time} ago', { time: duration(age) })}${account.loading ? ` · ${t('refreshing…')}` : ''}` :
+    snapshot?.unsupported ? t('Claude does not report limits for this sign-in.') :
     account.loading ? t('Checking account limits…') : account.error ? t('Could not refresh account limits. Will retry automatically.') : t('Current limits not available for this account.');
   panel.append(element('p', note, 'hint'));
 }
@@ -647,7 +677,7 @@ function renderStats() {
     active ? t('Waiting for token usage.') : t('Tokens not reported.');
   $('cost').textContent = price(cost, usage.credits, known(usage.estimatedCostUsd), costPartial);
   $('costFact').title = known(usage.estimatedCostUsd) ? `${t('API estimate')}\n${t('Standard text-token API rates, checked {date}. Excludes cache writes, tools, speed and region premiums. Not a subscription charge.', { date: '2026-10-15' })}` :
-    known(cost) && run?.agent === 'claude' ? `${t('Est. cost')}\n${t('Claude’s API cost estimate, not a subscription charge.')}` :
+    known(cost) && run?.agent === 'claude' ? `${t('Est. cost')}\n${t('Claude’s estimate at API prices. Your bill may differ.')}` :
     known(cost) ? t('Cost') : known(usage.credits) ? t('Credits') : t('Cost not reported by this agent.');
   // lreview writes its summary only at the end; its log says when each review is done.
   const logged = Object.values(run?.progress?.items || {}).filter(item => ['clean', 'findings', 'failed'].includes(item.state)).length;
@@ -1692,7 +1722,7 @@ function renderHistoryStats(run, id = 'historyStats') {
   facts.append(line, quiet);
   if (summary.findings?.partial) facts.append(element('p', t('Partial results: counts include only completed commits.'), 'hint'));
   if (!summary.findings) facts.append(element('p', t('Finding counts are unavailable: this review has no completed result.'), 'hint'));
-  if (summary.costLabel?.includes('estimate') || summary.costLabel === 'Est. cost') facts.append(element('p', t('Estimated API cost, not a subscription charge.'), 'hint'));
+  if (summary.costLabel?.includes('estimate') || summary.costLabel === 'Est. cost') facts.append(element('p', t('Estimated at API prices. Your bill may differ.'), 'hint'));
   panel.append(facts);
 }
 

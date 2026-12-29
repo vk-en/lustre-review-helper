@@ -107,7 +107,7 @@ Waiting Review and In progress lists with CI, votes, owner replies and other AI 
 <td valign="top">
 
 **📊 Live usage**<br>
-Tokens, cost, elapsed time and account limits while you review, plus all-time totals per model.
+Tokens, cost, elapsed time, account limits and monthly spend while you review, plus all-time totals per model.
 
 </td>
 <td valign="top">
@@ -217,6 +217,11 @@ the color of the worst finding, the findings by kind and the time it took.
 Below it, the agent, model and reasoning, a status pill, and one line of live
 numbers: elapsed time, tokens, cost and reviews done. For Codex and Claude Code
 the card also shows how much of your account limits is left.
+
+If Claude bills you for usage, as Team and Enterprise accounts can, the card
+adds **Monthly spend**: the money left of your personal limit, what you have
+spent this month and the time to the reset on the first of the next one. With
+no personal limit it shows only what you have spent.
 
 **Use specialist lenses** is on by default for Full reviews. Clear it to
 reduce token usage. The workspace remembers the choice across agents.
