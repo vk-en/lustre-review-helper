@@ -88,7 +88,7 @@ class GerritPatches {
       if (this.items.some(p => p.number === target.number) || this.adding.has(target.number)) throw new Error(t('Change #{number} is already in the list.', { number: target.number }));
       const cwd = this.cwd();
       if (!cwd) throw new Error(t('Choose a local Git repository in Local commits before adding Gerrit patches.'));
-      const binary = await this.find().catch(() => { throw new Error(t('Install gerrit-cli or configure its executable path in AI Settings.')); });
+      const binary = await this.find().catch(error => { throw error.code === 'version' ? error : new Error(t('Install gerrit-cli or configure its executable path in AI Settings.')); });
       if (this.disposed || generation !== this.generation) return;
       const item = await this.read(binary, target.url, cwd, { signal });
       if (this.disposed || generation !== this.generation) return;
@@ -115,7 +115,7 @@ class GerritPatches {
     this.adding.add(number); this.error = false; this.errorChange = undefined; this.message = ''; this.changed();
     try {
       if (!cwd) throw new Error(t('Choose a local Git repository in Local commits before adding Gerrit patches.'));
-      const binary = await this.find().catch(() => { throw new Error(t('Install gerrit-cli or configure its executable path in AI Settings.')); });
+      const binary = await this.find().catch(error => { throw error.code === 'version' ? error : new Error(t('Install gerrit-cli or configure its executable path in AI Settings.')); });
       if (this.disposed || generation !== this.generation) return;
       const item = await this.read(binary, `${ORIGIN}/${number}`, cwd, { signal });
       if (this.disposed || generation !== this.generation) return;

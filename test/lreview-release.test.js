@@ -12,7 +12,7 @@ test('the link names an immutable toolkit revision', () => {
   assert.equal(LREVIEW_URL, `https://github.com/lustre-tools/llm_code_and_review_tools/${route}/${LREVIEW_RELEASE}`);
 });
 
-test('releasing the extension takes the newest release that holds an lreview it works with', async () => {
+test('releasing the extension takes the newest release that holds tools it works with', async () => {
   const github = (tag, tools, assets = [{ name: 'SHA256SUMS' }, { name: 'versions.json', browser_download_url: 'versions' }]) => {
     const asked = [];
     return { asked, read: async url => { asked.push(url); return url === 'versions' ? { release: tag, tools } : { tag_name: tag, assets }; } };
@@ -23,7 +23,10 @@ test('releasing the extension takes the newest release that holds an lreview it 
   const chosen = github('v0.7.1', { lreview: '0.7.1' });
   assert.deepEqual(await findRelease('v0.7.1', chosen.read), { tag: 'v0.7.1', lreview: '0.7.1' });
   assert.match(chosen.asked[0], /\/releases\/tags\/v0\.7\.1$/);
-  await assert.rejects(findRelease(undefined, github('v0.7.0', { lreview: '0.7.0' }).read), /needs 0\.7\.1/);
+  assert.deepEqual(await findRelease(undefined, github('v0.7.0', { lreview: '0.7.0', 'gerrit-cli': '0.7.0', 'gerrit-dashboard': '0.7.0' }).read), { tag: 'v0.7.0', lreview: '0.7.0' });
+  await assert.rejects(findRelease(undefined, github('v0.9.1', { lreview: '0.9.1' }).read), /holds lreview 0\.9\.1, but the extension needs 0\.7\.0 to 0\.9\.0\./);
+  await assert.rejects(findRelease(undefined, github('v0.9.0', { lreview: '0.9.0', 'gerrit-cli': '0.2.115' }).read), /holds gerrit-cli 0\.2\.115/);
+  await assert.rejects(findRelease(undefined, github('v0.9.0', { lreview: '0.9.0', 'gerrit-dashboard': '0.10.0' }).read), /holds gerrit-dashboard 0\.10\.0/);
   // The tag alone looks new enough here.
   await assert.rejects(findRelease(undefined, github('v1.0.1', { lreview: '0.2.71' }).read), /holds lreview 0\.2\.71, but the extension needs/);
   await assert.rejects(findRelease(undefined, github('v0.9.0', {}).read), /does not say which lreview/);

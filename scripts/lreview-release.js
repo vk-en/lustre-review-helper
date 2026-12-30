@@ -12,7 +12,7 @@
 // does this for every version of the extension.
 const fs = require('node:fs');
 const path = require('node:path');
-const { LREVIEW_RELEASE, LREVIEW_MINIMUM, atLeast } = require('../src/prerequisites');
+const { LREVIEW_RELEASE, TOOLS_MINIMUM, TOOLS_MAXIMUM, toolVersion } = require('../src/prerequisites');
 
 const API = 'https://api.github.com/repos/lustre-tools/llm_code_and_review_tools/releases';
 const TAG = /^v\d+\.\d+\.\d+$/;
@@ -25,15 +25,18 @@ async function readJson(url) {
 }
 
 // The tag of the toolkit is not the version of lreview: v1.0.1 holds 0.2.71.
-// versions.json of the release tells which one is in it.
+// versions.json of the release tells which one is in it, and the same of the
+// Gerrit tools, which the extension needs in the same versions.
 async function findRelease(tag, read = readJson) {
   if (tag !== undefined && !TAG.test(tag)) throw new Error(`Not a release of lreview: ${tag}`);
   const release = await read(`${API}/${tag ? `tags/${tag}` : 'latest'}`);
   if (!TAG.test(release?.tag_name || '')) throw new Error('GitHub named no release of lreview.');
   const asset = release.assets?.find(entry => entry.name === 'versions.json');
-  const lreview = asset && (await read(asset.browser_download_url))?.tools?.lreview;
+  const tools = asset && (await read(asset.browser_download_url))?.tools, lreview = tools?.lreview;
   if (typeof lreview !== 'string' || !/^\d+\.\d+/.test(lreview)) throw new Error(`${release.tag_name} does not say which lreview it holds.`);
-  if (!atLeast(lreview, LREVIEW_MINIMUM)) throw new Error(`${release.tag_name} holds lreview ${lreview}, but the extension needs ${LREVIEW_MINIMUM}.`);
+  for (const name of ['lreview', 'gerrit-cli', 'gerrit-dashboard']) {
+    if (tools[name] !== undefined && !toolVersion(String(tools[name])).installed) throw new Error(`${release.tag_name} holds ${name} ${tools[name]}, but the extension needs ${TOOLS_MINIMUM} to ${TOOLS_MAXIMUM}.`);
+  }
   return { tag: release.tag_name, lreview };
 }
 

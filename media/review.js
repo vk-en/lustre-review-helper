@@ -150,8 +150,10 @@ function renderSettingsTabs() {
   $('settingsPanel').setAttribute('aria-labelledby', `settingsTab-${current}`);
   $('mcpExamples').hidden = current !== 'mcp';
   // A dot marks a category that needs attention; its tooltip says why.
-  const tools = [['git', state.git], ['lreview', state.lreview], ['gerrit-cli', state.gerrit]]
-    .filter(([, entry]) => ['missing', 'outdated'].includes(entry?.status)).map(([name, entry]) => entry.status === 'outdated' ? t('{tool} is too old', { tool: name }) : t('{tool} is not installed', { tool: name }));
+  // gerrit-dashboard is optional, so only a wrong version of it is one.
+  const tools = [['git', state.git], ['lreview', state.lreview], ['gerrit-cli', state.gerrit], ['gerrit-dashboard', state.gerritDashboard]]
+    .map(([tool, entry]) => entry?.status === 'outdated' ? t('{tool} is too old', { tool }) : entry?.status === 'newer' ? t('{tool} is too new', { tool }) :
+      entry?.status === 'missing' && tool !== 'gerrit-dashboard' ? t('{tool} is not installed', { tool }) : '').filter(Boolean);
   const entries = state.connections || [], connected = entries.some(agentReady);
   const alerts = { utilities: tools.join('; '),
     accounts: entries.length && !connected && entries.every(entry => entry.status !== 'checking') ? t('No agent is signed in') : '',
@@ -275,7 +277,7 @@ function renderGerritPatches() {
   $('gerritPatchUrl').disabled = locked;
   $('gerritPatchAdd').disabled = pending || unavailable || locked || !state.repository || !$('gerritPatchUrl').value.trim();
   $('gerritPatchAdd').textContent = pending ? t('Please wait…') : t('Add commit');
-  $('gerritPatchAdd').title = locked ? lockedText : !state.repository ? t('Choose a Git repository in Local commits first.') : unavailable ? t('Install gerrit-cli in AI Settings to add patches.') : t('Check the patch and its repository, then add it to the list.');
+  $('gerritPatchAdd').title = locked ? lockedText : !state.repository ? t('Choose a Git repository in Local commits first.') : unavailable ? state.gerrit?.problem || t('Install gerrit-cli in AI Settings to add patches.') : t('Check the patch and its repository, then add it to the list.');
   $('addGerritPatch').setAttribute('aria-busy', String(pending));
   // The add result first; otherwise what keeps Gerrit from working, with its fix.
   const problem = gerritProblem(), notice = $('gerritPatchMessage');
@@ -363,19 +365,20 @@ function renderReviewSettings() {
   $('conflictReportAccount').textContent = state.claudeAccount?.name ? t('Written with the account {name}.', { name: state.claudeAccount.name }) : '';
 }
 // What an installation check found: installed with its version, missing, or still checking.
-const installedText = (entry, version = entry.version) => entry.installed ? `✓ ${t('Installed')}${version ? ` · ${version}` : ''}` :
+const installedText = entry => entry.installed ? `✓ ${t('Installed')}${entry.version ? ` · ${entry.version}` : ''}` :
   entry.status === 'outdated' ? `✕ ${t('Version {version} is too old · requires {minimum} or newer', { version: entry.version, minimum: entry.minimum })}` :
+  entry.status === 'newer' ? `✕ ${t('Version {version} is too new · requires {maximum} or older', { version: entry.version, maximum: entry.maximum })}` :
   entry.status === 'missing' ? `✕ ${t('Not installed')}` : t('Checking installation…');
-const installedTone = entry => entry.installed ? 'connected' : ['missing', 'outdated'].includes(entry.status) ? 'missing' : 'checking';
+const installedTone = entry => entry.installed ? 'connected' : ['missing', 'outdated', 'newer'].includes(entry.status) ? 'missing' : 'checking';
 function renderGerrit() {
   const entry = state.gerrit || {};
   $('gerritInstallation').textContent = installedText(entry);
-  $('gerritInstallation').className = `connection-status connection-${entry.installed ? 'connected' : entry.status === 'missing' ? 'missing' : 'checking'}`;
+  $('gerritInstallation').className = `connection-status connection-${installedTone(entry)}`;
   $('gerritPath').textContent = entry.path || '';
   $('gerritConfigPath').textContent = entry.configFile || '';
   $('gerritConnection').textContent = { connected: `✓ ${t('Connected')}`, disconnected: `✕ ${t('Authentication failed')}`, unconfigured: `✕ ${t('Not configured')}`,
-    unavailable: `✕ ${t('Unreachable')}`, error: `✕ ${t('Check failed')}`, unknown: t('Status unavailable'), unchecked: t('Not checked'), missing: `✕ ${t('Unavailable')}` }[entry.status] || t('Checking…');
-  $('gerritConnection').className = `connection-status connection-${entry.status === 'connected' ? 'connected' : ['unconfigured','disconnected','unavailable','error','missing'].includes(entry.status) ? 'disconnected' : 'unknown'}`;
+    unavailable: `✕ ${t('Unreachable')}`, error: `✕ ${t('Check failed')}`, unknown: t('Status unavailable'), unchecked: t('Not checked') }[entry.status] || (installedTone(entry) === 'missing' && `✕ ${t('Unavailable')}`) || t('Checking…');
+  $('gerritConnection').className = `connection-status connection-${entry.status === 'connected' ? 'connected' : ['unconfigured','disconnected','unavailable','error','missing','outdated','newer'].includes(entry.status) ? 'disconnected' : 'unknown'}`;
   $('gerritCheck').disabled = !!entry.pending;
   $('gerritCheck').textContent = entry.pending ? t('Checking…') : t('Check connection');
   $('gerritConnectionHint').textContent = entry.pending ? t('Checking authentication without publishing comments…') : entry.message || '';
@@ -497,7 +500,7 @@ function renderConnections() {
   $('lreviewStatus').textContent = installedText(prerequisite);
   $('lreviewStatus').className = `connection-status connection-${installedTone(prerequisite)}`;
   $('lreviewPath').textContent = prerequisite.path || (prerequisite.status === 'missing' ? t('Required for reviews. Install lreview or set its executable path in VS Code settings.') : '');
-  $('lreviewDownload').hidden = !['missing', 'outdated'].includes(prerequisite.status);
+  $('lreviewDownload').hidden = installedTone(prerequisite) !== 'missing';
   const entries = state.connections || [];
   const connected = entries.filter(agentReady);
   $('modelSettings').hidden = !connected.length;
@@ -1252,7 +1255,7 @@ function queueCheckbox(item) {
   box.checked = !!item.selected || !!item.adding;
   const reason = state.busy ? t('Wait for the current review to finish before changing what to review.') :
     item.published ? t('PS {ps} already has a published AI review. A patchset gets one AI review.', { ps: item.ps }) :
-    item.adding ? t('Reading the change from Gerrit…') : state.gerrit?.installed !== true ? t('Install gerrit-cli in AI Settings to review Gerrit changes.') : '';
+    item.adding ? t('Reading the change from Gerrit…') : state.gerrit?.installed !== true ? state.gerrit?.problem || t('Install gerrit-cli in AI Settings to review Gerrit changes.') : '';
   box.disabled = !!reason;
   box.title = reason || (item.selected ? t('Remove from the review') : t('Review PS {ps}', { ps: item.ps }));
   box.setAttribute('aria-label', t('Review change {number}: {subject}', { number: item.number, subject: item.subject }));
@@ -1506,11 +1509,14 @@ const FIX = {
   repository: [t('Choose repository'), 'repository', 'folder'],
   installCli: [t('Install guide'), 'gerritHelp', 'ext'],
   installDashboard: [t('Install guide'), 'dashboardDownload', 'ext'],
+  // The toolkit in the version this extension was made with.
+  installTools: [t('Install guide'), 'lreviewHelp', 'ext'],
 };
 // What the Gerrit CLI connection check found wrong, and how to fix it.
 function gerritProblem() {
   switch (state.gerrit?.status) {
     case 'missing': return [t('Install gerrit-cli: it reads changes from Gerrit and publishes reviews with your account.'), [FIX.utilities, FIX.installCli]];
+    case 'outdated': case 'newer': return [state.gerrit.problem, [FIX.utilities, FIX.installTools]];
     case 'unconfigured': return [t('Gerrit CLI has no Gerrit account yet. Set GERRIT_USER and GERRIT_PASS (an HTTP password from Gerrit settings) in its configuration, then check the connection.'), [FIX.config, FIX.check]];
     case 'disconnected': return [t('Gerrit refused the Gerrit CLI login. Check GERRIT_USER and GERRIT_PASS in its configuration, then check the connection.'), [FIX.config, FIX.check]];
     case 'unavailable': return [t('Gerrit cannot be reached. Check your connection or VPN, then check again.'), [FIX.check]];
@@ -1530,6 +1536,8 @@ function queueProblem(queue) {
     case 'gerrit': return [queue.error, [FIX.check, FIX.config, FIX.retry]];
     case 'timeout': return [queue.error, [FIX.retry, FIX.check]];
     case 'dashboard': return [queue.error, [FIX.utilities, FIX.installDashboard]];
+    // The cards say so first; here the tool has been replaced since.
+    case 'version': return [queue.error, [FIX.retry, FIX.utilities]];
     default: return [queue.error, [FIX.retry]];
   }
 }
@@ -1738,6 +1746,7 @@ function renderQueue(tab) {
   if (!state.repository) setNotice(message, t('Choose a Git repository in Local commits.'), [FIX.repository]);
   else if (queue.projectError) setNotice(message, queue.projectError, [FIX.repository]);
   else if (queue.installed === 'missing') setNotice(message, t('Install gerrit-dashboard to list the changes where you are a reviewer.'), [FIX.utilities, FIX.installDashboard]);
+  else if (state.gerritDashboard?.problem) setNotice(message, state.gerritDashboard.problem, [FIX.utilities, FIX.installTools]);
   // A connection check that already failed says so before any refresh does.
   else if (problem) setNotice(message, ...problem);
   else if (queue.error) setNotice(message, ...queueProblem(queue), true);
@@ -1813,8 +1822,8 @@ patchesTabs.forEach((tab, index) => {
 });
 function renderDashboard() {
   const entry = state.gerritDashboard || {};
-  $('dashboardStatus').textContent = installedText(entry, '');
-  $('dashboardStatus').className = `connection-status connection-${entry.installed ? 'connected' : entry.status === 'missing' ? 'missing' : 'checking'}`;
+  $('dashboardStatus').textContent = installedText(entry);
+  $('dashboardStatus').className = `connection-status connection-${installedTone(entry)}`;
   $('dashboardPath').textContent = entry.path || (entry.status === 'missing' ? t('Optional. Needed only for Waiting Review and In progress. Install it beside lreview or set Lustre Review: Gerrit Dashboard Path.') : '');
   $('dashboardDownload').hidden = entry.status !== 'missing';
 }
@@ -2068,9 +2077,9 @@ function renderPublish() {
   const status = shared ? 'posted' : damaged ? 'damaged' : publication?.status;
   const message = damaged ? t('The record of published reviews is damaged, so nothing is published: a review could be sent twice. Restore it first.') : publication?.message;
   const blocked = !run ? t('Choose a Gerrit review.') : shared ? (shared.signature ? t('Already published by another review as {signature}.', { signature: shared.signature }) : t('Already published by another review.')) :
-    state.lreview?.status === 'outdated' ? t('Update lreview to {version} or newer.', { version: state.lreview.minimum }) :
+    state.lreview?.problem ? state.lreview.problem :
     !state.lreview?.installed ? t('Install lreview in AI Settings.') :
-    !state.gerrit?.installed ? t('Install gerrit-cli in AI Settings.') :
+    !state.gerrit?.installed ? state.gerrit?.problem || t('Install gerrit-cli in AI Settings.') :
     !['ready', 'error'].includes(status) ? message || t('Checking saved review…') : '';
   if (blocked) unlockedPublish = undefined;
   const unlocked = !blocked && unlockedPublish === run.id;
@@ -2698,7 +2707,7 @@ window.addEventListener('message', event => {
     state.authBusy ? t('Wait for agent sign-in or sign-out to finish.') :
     !state.repository ? t('Open a Git repository to review commits.') :
     !state.lreview || state.lreview.status === 'checking' ? t('Checking lreview installation…') :
-    state.lreview.status === 'outdated' ? t('Update lreview to {version} or newer.', { version: state.lreview.minimum }) :
+    state.lreview.problem ? state.lreview.problem :
     !state.lreview.installed ? t('Install lreview or configure Lustre Review: Lreview Path in VS Code settings.') :
     state.gerritPatches?.pending || state.gerritPatches?.adding?.length ? t('Wait for the Gerrit patch details to finish loading.') :
     !state.selected && !state.gerritPatches?.items?.length ? t('Select at least one local commit or add a Gerrit patch.') :

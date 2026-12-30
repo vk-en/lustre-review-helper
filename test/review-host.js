@@ -17,7 +17,7 @@ async function setup(t) {
   await world({});
   const read = `const fs=require('fs'),path=require('path'),args=process.argv.slice(2),world=JSON.parse(fs.readFileSync(${JSON.stringify(file('world.json'))},'utf8'));`;
   const gerritPath = await script(repo.directory, 'gerrit', `${read}
-    if(args[0]==='--version'){console.log('gerrit 0.2.45');process.exit(0);}
+    if(args[0]==='--version'){console.log('gerrit 0.7.5');process.exit(0);}
     if(args[0]==='check'){console.log(JSON.stringify({status:world.gerrit,message:'made up',authenticated:world.gerrit==='connected'}));process.exit(world.gerrit==='connected'?0:1);}
     const number=args[0]==='info'&&Number(/(\\d+)$/.exec(args[1])[1]);
     if(!number)process.exit(4);

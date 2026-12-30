@@ -152,8 +152,10 @@ The checkout above pins the toolkit revision tested with this extension.
 | **Claude Code** | the Claude Code VS Code extension or CLI | `claude auth login`, or **Sign in** |
 | **Augment** | the [Auggie CLI](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli): `npm install -g @augmentcode/auggie` | `auggie auth login`, or **Sign in** |
 
-Reviews need `lreview` 0.7.1 or newer. Check with `lreview --version`.
-Update an existing toolkit clone with the following command.
+The extension works with versions 0.7.0 to 0.9.0 of `lreview`, `gerrit-cli` and
+`gerrit-dashboard`, and does not start older or newer ones. Check with
+`lreview --version`. The following command brings an existing toolkit clone to
+the tested revision.
 
 ```bash
 git fetch --tags && git checkout 628c1df4b1cb54a08b139f2ccb12176ba7c1d250 && ./install.sh --venv

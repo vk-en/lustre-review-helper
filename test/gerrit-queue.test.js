@@ -493,6 +493,9 @@ test('a refresh is shared by windows, reads owner replies once per update and su
   assert.match(missing.get(PROJECT).error, /Install gerrit-dashboard/);
   assert.equal(missing.get(PROJECT).errorCode, 'dashboard', 'the view offers the matching fix');
   assert.equal(missing.get(PROJECT).loaded, true);
+  missing.findDashboard = async () => { throw Object.assign(new Error('Update gerrit-dashboard to 0.7.0 or newer.'), { code: 'version' }); };
+  await missing.refresh(PROJECT, root);
+  assert.deepEqual([missing.get(PROJECT).error, missing.get(PROJECT).errorCode, missing.get(PROJECT).loaded], ['Update gerrit-dashboard to 0.7.0 or newer.', 'version', true]);
   clock += 60000; data = {};
   await queue.refresh(PROJECT, root);
   assert.match(queue.get(PROJECT).error, /unknown format/);

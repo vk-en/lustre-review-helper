@@ -505,7 +505,6 @@
  "Choose a Gerrit review.": "Выберите обзор Gerrit.",
  "Already published by another review as {signature}.": "Уже опубликовано другим обзором как {signature}.",
  "Already published by another review.": "Уже опубликовано другим обзором.",
- "Update lreview to {version} or newer.": "Обновите lreview до версии {version} или новее.",
  "Install lreview in AI Settings.": "Установите lreview в настройках ИИ.",
  "Install gerrit-cli in AI Settings.": "Установите gerrit-cli в настройках ИИ.",
  "Lock Publish to Gerrit": "Заблокировать публикацию в Gerrit",
@@ -1082,5 +1081,9 @@
  "Gerrit cannot merge PS {ps} into {branch}, and it builds on no open changes. It needs a rebase.": "Gerrit не может влить PS {ps} в {branch}, и открытых патчей под ним нет. Нужен rebase.",
  "Not checked for a merge conflict yet: {n}": "Ещё не проверены на конфликт слияния: {n}",
  "Not checked for a merge conflict yet.": "Ещё не проверен на конфликт слияния.",
- "{agent} does not report account limits.": "{agent} не сообщает лимиты учётной записи."
+ "{agent} does not report account limits.": "{agent} не сообщает лимиты учётной записи.",
+ "Update {tool} to {version} or newer.": "Обновите {tool} до версии {version} или новее.",
+ "{tool} {version} is newer than this extension supports. Update the extension, or install {tool} {maximum} or older.": "Версия {tool} {version} новее, чем поддерживает расширение. Обновите расширение или установите {tool} {maximum} либо более раннюю версию.",
+ "{tool} is too new": "{tool}: версия слишком новая",
+ "Version {version} is too new · requires {maximum} or older": "Версия {version} слишком новая · нужна {maximum} или более ранняя"
 }

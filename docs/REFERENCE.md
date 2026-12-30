@@ -32,7 +32,7 @@ use for self-review.
    then on PATH. Only the agent you select needs to be installed.
    For **Augment**, install the official [Auggie CLI](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli)
    (`npm install -g @augmentcode/auggie`) and run `auggie auth login`.
-   `lreview` must be 0.7.1 or newer (`lreview --version`).
+   `lreview` must be a version from 0.7.0 to 0.9.0 (`lreview --version`).
    An Augment IDE login alone does not configure this CLI integration.
 
 3. Install **Lustre Review Helper** from the Visual Studio Marketplace: search
@@ -88,16 +88,22 @@ host. The existing lreview backend depends on POSIX process groups and
   in its tooltip: a missing or outdated utility, no signed-in agent, no
   model. When the panel is narrow the tabs read Acc and Util, then tighten,
   then show icons. The chosen tab is remembered; a review that cannot start
-  opens the tab that holds the fix (Utilities for a missing or old lreview,
+  opens the tab that holds the fix (Utilities for a missing or unsupported lreview,
   Accounts for an agent that is not signed in).
   **Utilities** lists **git**, **lreview**, **gerrit-cli** and **gerrit-dashboard**; **Accounts** has
   connection cards for all three agents. **?** opens the official setup guide; its immediate
   tooltip displays the destination URL. The **lreview** card shows installation
   status, executable path, and version when `lreview --version` provides it.
-  lreview 0.7.1 or newer is required. This is the version of the `lreview`
-  package, not of the toolkit release. With an older one the card turns red,
-  and reviews cannot start from Review or MCP until it is updated.
-  Its **?** always links to GitHub, including when lreview is installed.
+  The extension works with versions 0.7.0 to 0.9.0 of **lreview**, **gerrit-cli** and
+  **gerrit-dashboard**, both included. These are the versions the tools print with
+  `--version`, not the one of the toolkit release; a commit after 0.9.0 in a Git
+  checkout (0.9.1) is already newer. With any other version the card turns red and
+  says what is required, and the extension does not use the tool: with lreview,
+  reviews cannot start from Review or MCP nor be published; with gerrit-cli,
+  nothing is read from or sent to Gerrit; with gerrit-dashboard, Waiting Review and
+  In progress keep their last lists. A newer toolkit needs a newer extension. A
+  version that cannot be read blocks nothing.
+  The **?** of the lreview card always links to GitHub, including when lreview is installed.
   The **git** card shows the version and PATH location of `git`, the one every
   Git call of the extension and lreview runs. Git 2.24 or newer is required
   (the extension relies on `git rev-parse --end-of-options`); an older or
@@ -105,7 +111,7 @@ host. The existing lreview backend depends on POSIX process groups and
   https://git-scm.com/downloads. Review diffs need nothing else: no
   extra tools, network or Gerrit access, only VS Code's built-in diff and
   comments.
-  The **gerrit-dashboard** card shows whether the tool is installed and where.
+  The **gerrit-dashboard** card shows whether the tool is installed, its version and path.
   It is optional: only Waiting Review and In progress under Gerrit patches use
   it. The extension looks for it beside lreview and gerrit-cli, then on PATH and
   in `~/.local/bin`, or uses `lustreReview.gerritDashboardPath`.
@@ -193,10 +199,9 @@ host. The existing lreview backend depends on POSIX process groups and
   cannot merge it (Merge Conflict), one link of the chain turns red, and the
   hover details add a Merge conflict chip. Gerrit tries a change without its
   parents, so in a series that is still open the conflict may end when the
-  parents land; otherwise the change needs a rebase. That needs gerrit-cli 0.2.45 or
-  newer, whose `gerrit info` reports `mergeable`; an older one shows no
-  conflict. Clicking the icon opens the change. Lookups use `gerrit search` and `gerrit info`, run in
-  the background, are shared by all windows and checked again every five
+  parents land; otherwise the change needs a rebase. Clicking the icon opens
+  the change. Lookups use `gerrit search` and `gerrit info`, run in the background,
+  are shared by all windows and checked again every five
   minutes; merged changes are final. Hovering a commit shows its details in
   color: subject, short hash, whether it is merged, its Gerrit state, author,
   date and full hash.
@@ -714,7 +719,7 @@ host. The existing lreview backend depends on POSIX process groups and
   and branch; for a local review the commit, its change on Gerrit (as the link
   icon in Local commits) and `since` for a re-review. The link icon in the
   corner opens the change; a Merge conflict chip marks a change Gerrit cannot
-  merge, with gerrit-cli 0.2.45 or newer. The **Gerrit** row shows build, tests and
+  merge. The **Gerrit** row shows build, tests and
   Code-Review vote slots; **Found** the findings by kind (defect red, minor
   yellow, suggestion blue, typo, style and nit purple, note light blue) and how
   many are in the commit message, as coloured dots with counts when the card is

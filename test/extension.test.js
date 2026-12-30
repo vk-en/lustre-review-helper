@@ -18,7 +18,7 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   t.after(() => { if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome; });
   const gerritConfig = path.join(process.env.HOME, '.config', 'gerrit-cli', '.env');
   await script(repo.directory, 'gerrit', `
-    if(process.argv[2]==='--version'){console.log('gerrit 0.2.24');process.exit(0);}
+    if(process.argv[2]==='--version'){console.log('gerrit 0.7.5');process.exit(0);}
     if(process.argv[2]==='conflicts') {
       const fs = require('fs'), path = require('path'), args = process.argv.slice(3);
       const expected = ['https://review.whamcloud.com/64086', '--repo', __dirname, '--full', '--all'];
@@ -75,6 +75,7 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   `);
   await script(repo.directory, 'gerrit-dashboard', `
     const fs=require('fs'),path=require('path'),args=process.argv.slice(2);
+    if(args[0]==='--version'){console.log('gerrit-dashboard 0.7.8_g628c1df');process.exit(0);}
     if(args.join(' ')!=='refresh --projects fs/lustre-release'||process.env.GERRIT_URL!=='https://review.whamcloud.com'||!process.env.GD_DATA_DIR)process.exit(9);
     const record=(number,extra)=>({number,subject:'LU-'+number+' llite: change',project:'fs/lustre-release',branch:'master',status:'NEW',wip:false,ps:2,
       ps_created:'2026-10-16 10:00:00.000000000',updated:'2026-10-18 09:00:00.000000000',owner:'Gerrit Author',owner_id:7,
@@ -298,7 +299,7 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   await until(() => messages.at(-1).branch === 'review/same-commit');
   await until(() => messages.at(-1).lreview.version === '0.7.1_g628c1df');
   await until(() => messages.at(-1).gerrit.status === 'connected');
-  assert.equal(messages.at(-1).gerrit.version, '0.2.24');
+  assert.equal(messages.at(-1).gerrit.version, '0.7.5');
   assert.equal(messages.at(-1).gerrit.configFile, gerritConfig);
   await receive({type:'ready'});
   await receive({type:'section',value:'settings'});
@@ -416,7 +417,7 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.equal(messages.at(-1).patchesLayout,'cards');
   await receive({type:'patchesLayout',value:'table'});
   assert.equal(messages.at(-1).patchesLayout,'cards');
-  assert.equal(messages.at(-1).gerritDashboard.installed,true);
+  assert.deepEqual([messages.at(-1).gerritDashboard.installed,messages.at(-1).gerritDashboard.version],[true,'0.7.8_g628c1df']);
   await receive({type:'patchesTab',value:'url'});
   await receive({type:'section',value:'commits'});
   assert.equal(messages.at(-1).reviewStatus, 'idle');
@@ -670,11 +671,11 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   `);
   configurationListener({affectsConfiguration:key=>key==='lustreReview' || key==='lustreReview.lreviewPath'});
   await until(() => messages.at(-1).lreview.status === 'outdated');
-  assert.deepEqual([messages.at(-1).lreview.installed, messages.at(-1).lreview.version, messages.at(-1).lreview.minimum], [false, '0.6.9', '0.7.1']);
+  assert.deepEqual([messages.at(-1).lreview.installed, messages.at(-1).lreview.version, messages.at(-1).lreview.minimum], [false, '0.6.9', '0.7.0']);
   await receive({type:'run'});
   assert.equal(messages.at(-1).settingsTab, 'utilities', 'an old lreview opens the Utilities tab');
-  assert.match(errors.pop(), /Update lreview to 0\.7\.1/);
-  await assert.rejects(api.startReview({agent:'claude',commits:['HEAD'],source:'mcp'}), /Update lreview to 0\.7\.1/);
+  assert.match(errors.pop(), /Update lreview to 0\.7\.0/);
+  await assert.rejects(api.startReview({agent:'claude',commits:['HEAD'],source:'mcp'}), /Update lreview to 0\.7\.0/);
   assert.equal(messages.at(-1).busy, false);
   settings.lreviewPath = originalLreview;
   configurationListener({affectsConfiguration:key=>key==='lustreReview' || key==='lustreReview.lreviewPath'});

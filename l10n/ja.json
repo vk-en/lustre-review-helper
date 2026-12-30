@@ -502,7 +502,6 @@
  "Choose a Gerrit review.": "Gerrit のレビューを選んでください。",
  "Already published by another review as {signature}.": "別のレビューによって {signature} として公開済みです。",
  "Already published by another review.": "別のレビューによって公開済みです。",
- "Update lreview to {version} or newer.": "lreview を {version} 以降に更新してください。",
  "Install lreview in AI Settings.": "AI 設定で lreview をインストールしてください。",
  "Install gerrit-cli in AI Settings.": "AI 設定で gerrit-cli をインストールしてください。",
  "Lock Publish to Gerrit": "Gerrit への公開をロック",
@@ -965,5 +964,9 @@
  "Gerrit cannot merge PS {ps} into {branch}, and it builds on no open changes. It needs a rebase.": "Gerrit は PS {ps} を {branch} にマージできず、土台となる未マージの変更もありません。リベースが必要です。",
  "Not checked for a merge conflict yet: {n}": "マージ競合を未確認: {n}",
  "Not checked for a merge conflict yet.": "マージ競合はまだ確認していません。",
- "{agent} does not report account limits.": "{agent} はアカウントの制限を通知しません。"
+ "{agent} does not report account limits.": "{agent} はアカウントの制限を通知しません。",
+ "Update {tool} to {version} or newer.": "{tool} を {version} 以降に更新してください。",
+ "{tool} {version} is newer than this extension supports. Update the extension, or install {tool} {maximum} or older.": "{tool} {version} は、この拡張機能が対応するバージョンより新しいものです。拡張機能を更新するか、{tool} {maximum} 以前をインストールしてください。",
+ "{tool} is too new": "{tool} が新しすぎます",
+ "Version {version} is too new · requires {maximum} or older": "バージョン {version} は新しすぎます · {maximum} 以前が必要です"
 }

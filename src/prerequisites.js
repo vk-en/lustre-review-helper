@@ -9,7 +9,7 @@ function cliVersion(binary, { timeout = 5000, signal } = {}) {
       env: { ...process.env, NO_COLOR: '1', AUGMENT_DISABLE_AUTO_UPDATE: '1' } }, (error, stdout) => {
       // Auggie 1.x prints its commit and build date after the version line.
       const firstLine = stdout.trim().split(/\r?\n/, 1)[0];
-      const version = !error && firstLine.match(/^(?:(?:lreview|gerrit(?:-cli)?|gc|codex(?:-cli)?|claude(?: code)?|auggie)(?:,?\s+version)?\s+)?v?(\d+\.\d+\.\d+(?:[-+][\w.-]+|_g[a-f0-9]{7,40})?)(?:\s+\([^\r\n]*\))?$/i)?.[1];
+      const version = !error && firstLine.match(/^(?:(?:lreview|gerrit(?:-cli|-dashboard)?|gc|codex(?:-cli)?|claude(?: code)?|auggie)(?:,?\s+version)?\s+)?v?(\d+\.\d+\.\d+(?:[-+][\w.-]+|_g[a-f0-9]{7,40})?)(?:\s+\([^\r\n]*\))?$/i)?.[1];
       resolve(version || undefined);
     });
   });
@@ -19,18 +19,29 @@ function cliVersion(binary, { timeout = 5000, signal } = {}) {
 // review diffs and lreview worktrees need nothing newer.
 const GIT_MINIMUM = '2.24';
 const GIT_URL = 'https://git-scm.com/downloads';
-// lreview's package version, not the toolkit's release tag: v1.0.1 holds lreview 0.2.71.
-const LREVIEW_MINIMUM = '0.7.1';
+// lreview, gerrit-cli and gerrit-dashboard come from one toolkit and count from
+// 0.7.0 together. The extension works with these versions, both included. They are
+// the tools' own, not the toolkit's release tag: v1.0.1 holds lreview 0.2.71.
+// Raise the maximum only after trying the extension with the newer tools.
+const TOOLS_MINIMUM = '0.7.0', TOOLS_MAXIMUM = '0.9.0';
 // During development a full commit can pin an unreleased CLI. The release
 // script requires a published toolkit tag containing a compatible lreview.
 const LREVIEW_RELEASE = '628c1df4b1cb54a08b139f2ccb12176ba7c1d250';
 const LREVIEW_URL = `https://github.com/lustre-tools/llm_code_and_review_tools/${LREVIEW_RELEASE.startsWith('v') ? 'releases/tag' : 'tree'}/${LREVIEW_RELEASE}`;
-const atLeast = (version, minimum) => {
+// How a version compares with a limit, as far as the limit goes: below 0, 0 or above.
+const compare = (version, limit) => {
   // A checkout adds its commit: 0.7.1_g628c1df.
-  const [a, b] = [version, minimum].map(value => value.match(/^[\d.]+/)[0].split('.').map(Number));
-  for (let i = 0; i < b.length; i++) if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i];
-  return true;
+  const [a, b] = [version, limit].map(value => value.match(/^[\d.]+/)[0].split('.').map(Number));
+  const at = b.findIndex((part, index) => (a[index] || 0) !== part);
+  return at < 0 ? 0 : (a[at] || 0) - b[at];
 };
+const atLeast = (version, minimum) => compare(version, minimum) >= 0;
+// Whether the extension works with a tool of the toolkit in this version. One
+// that cannot be read is not known to be wrong, so it blocks nothing.
+function toolVersion(version) {
+  const status = !version ? 'installed' : !atLeast(version, TOOLS_MINIMUM) ? 'outdated' : compare(version, TOOLS_MAXIMUM) > 0 ? 'newer' : 'installed';
+  return { status, installed: status === 'installed', version, minimum: TOOLS_MINIMUM, maximum: TOOLS_MAXIMUM };
+}
 
 function gitVersion({ binary = 'git', timeout = 5000 } = {}) {
   return new Promise(resolve => execFile(binary, ['--version'], { timeout, killSignal: 'SIGKILL', maxBuffer: 16384 },
@@ -46,12 +57,9 @@ function lensPlanOption(binary, { timeout = 5000 } = {}) {
     env: { ...process.env, NO_COLOR: '1' } }, (error, stdout) => resolve(error ? undefined : /--lens-plan\b/.test(stdout))));
 }
 
-// A version that cannot be read is not known to be old, so it blocks nothing.
 async function lreviewStatus(binary, { version = cliVersion, lensPlan = lensPlanOption } = {}) {
   const [found, plan] = await Promise.all([version(binary), lensPlan(binary)]);
-  const current = !found || atLeast(found, LREVIEW_MINIMUM);
-  return { status: current ? 'installed' : 'outdated', installed: current, version: found, minimum: LREVIEW_MINIMUM, path: binary,
-    ...(plan === undefined ? {} : { lensPlan: plan }) };
+  return { ...toolVersion(found), path: binary, ...(plan === undefined ? {} : { lensPlan: plan }) };
 }
 
 // Git runs from PATH, as for every other Git call in the extension and lreview.
@@ -66,4 +74,4 @@ async function gitStatus({ version = gitVersion, pathEnv = process.env.PATH } = 
   return { status: current ? 'installed' : 'outdated', installed: current, version: found, minimum: GIT_MINIMUM, path: location };
 }
 
-module.exports = { lreviewStatus, lensPlanOption, cliVersion, gitVersion, gitStatus, GIT_MINIMUM, GIT_URL, LREVIEW_MINIMUM, LREVIEW_RELEASE, LREVIEW_URL, atLeast };
+module.exports = { lreviewStatus, lensPlanOption, cliVersion, toolVersion, gitVersion, gitStatus, GIT_MINIMUM, GIT_URL, TOOLS_MINIMUM, TOOLS_MAXIMUM, LREVIEW_RELEASE, LREVIEW_URL };

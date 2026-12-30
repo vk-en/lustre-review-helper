@@ -36,7 +36,7 @@ test('Gerrit probes accept structured authentication failures and hide unsupport
 test('Gerrit connection checks are deduplicated, explicit, scoped to the checked repository and cancellable', async () => {
   let runs = 0, changed = 0, release;
   const connection = new GerritConnection(async () => '/bin/gerrit', () => changed++, {
-    locate: async cwd => cwd+'/.env', version: async () => '0.2.24',
+    locate: async cwd => cwd+'/.env', version: async () => '0.7.5',
     run: async () => { runs++; await new Promise(resolve => { release = resolve; }); return {status:'connected',message:'Verified'}; },
   });
   const pending = connection.refresh('/repo');
@@ -45,10 +45,27 @@ test('Gerrit connection checks are deduplicated, explicit, scoped to the checked
   assert.equal(runs,1); release(); await Promise.all([pending,same]);
   assert.equal(connection.get('/repo').status,'connected');
   assert.equal(connection.get('/other').status,'unchecked');
-  assert.equal(connection.get('/repo').version,'0.2.24');
+  assert.equal(connection.get('/repo').version,'0.7.5');
   connection.get('/repo'); assert.equal(runs,1,'reading state never starts another check');
   connection.dispose(); await connection.refresh('/repo'); assert.equal(runs,1);
   assert.equal(changed,2);
+});
+
+test('Gerrit CLI in a version the extension does not work with is asked nothing else', async () => {
+  let runs = 0, version = '0.2.45';
+  const connection = new GerritConnection(async () => '/bin/gerrit', () => {}, { locate: async () => '/repo/.env',
+    version: async () => { if (version === 'none') throw new Error('stalled'); return version; }, run: async () => { runs++; return { status: 'connected', message: 'Verified' }; } });
+  await connection.refresh('/repo');
+  const { checkedAt, ...entry } = connection.get('/repo');
+  assert.deepEqual(entry, { status: 'outdated', installed: false, version: '0.2.45', minimum: '0.7.0', maximum: '0.9.0', path: '/bin/gerrit',
+    configFile: '/repo/.env', message: 'Update gerrit-cli to 0.7.0 or newer.', pending: false });
+  version = '0.9.1'; await connection.refresh('/repo');
+  assert.deepEqual([connection.get('/repo').status, connection.get('/repo').installed, runs], ['newer', false, 0]);
+  for (version of ['0.9.0', undefined, 'none']) {
+    await connection.refresh('/repo');
+    assert.deepEqual([connection.get('/repo').status, connection.get('/repo').installed, connection.get('/repo').minimum], ['connected', true, undefined]);
+  }
+  assert.equal(runs, 3);
 });
 
 test('bot labels reject multiline or markup-breaking signatures', () => {

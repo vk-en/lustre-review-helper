@@ -31,7 +31,7 @@ async function setup(t) {
   const stateFile = path.join(repo.directory, 'gerrit-state.json'), callFile = path.join(repo.directory, 'gerrit-calls');
   const gerritPath = await script(repo.directory, 'gerrit', `
     const fs=require('fs'),args=process.argv.slice(2),{offline,changes,conflicts}=JSON.parse(fs.readFileSync(${JSON.stringify(stateFile)},'utf8'));
-    if(args[0]==='--version'){console.log('gerrit 0.2.45');process.exit(0);}
+    if(args[0]==='--version'){console.log('gerrit 0.7.5');process.exit(0);}
     if(args[0]==='check'){console.log(JSON.stringify({status:'connected',authenticated:true}));process.exit(0);}
     fs.appendFileSync(${JSON.stringify(callFile)},args.join(' ')+'\\n');
     if(offline){console.error('GERRIT_PASS=made-up');process.exit(1);}

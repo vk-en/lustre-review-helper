@@ -502,7 +502,6 @@
  "Choose a Gerrit review.": "请选择一次 Gerrit 审查。",
  "Already published by another review as {signature}.": "已由另一次审查以 {signature} 发布。",
  "Already published by another review.": "已由另一次审查发布。",
- "Update lreview to {version} or newer.": "请将 lreview 更新到 {version} 或更高版本。",
  "Install lreview in AI Settings.": "请在 AI 设置中安装 lreview。",
  "Install gerrit-cli in AI Settings.": "请在 AI 设置中安装 gerrit-cli。",
  "Lock Publish to Gerrit": "锁定“发布到 Gerrit”",
@@ -965,5 +964,9 @@
  "Gerrit cannot merge PS {ps} into {branch}, and it builds on no open changes. It needs a rebase.": "Gerrit 无法将 PS {ps} 合并到 {branch}，且它不基于任何未合并的变更。需要变基。",
  "Not checked for a merge conflict yet: {n}": "尚未检查合并冲突：{n}",
  "Not checked for a merge conflict yet.": "尚未检查是否有合并冲突。",
- "{agent} does not report account limits.": "{agent} 不会报告账户限额。"
+ "{agent} does not report account limits.": "{agent} 不会报告账户限额。",
+ "Update {tool} to {version} or newer.": "请将 {tool} 更新到 {version} 或更高版本。",
+ "{tool} {version} is newer than this extension supports. Update the extension, or install {tool} {maximum} or older.": "{tool} {version} 高于此扩展支持的版本。请更新扩展，或安装 {tool} {maximum} 或更早版本。",
+ "{tool} is too new": "{tool} 版本过新",
+ "Version {version} is too new · requires {maximum} or older": "版本 {version} 过新 · 需要 {maximum} 或更早版本"
 }

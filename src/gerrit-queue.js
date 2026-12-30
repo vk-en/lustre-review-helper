@@ -406,7 +406,8 @@ class GerritQueue {
   directory(project) { return path.join(this.dataDir, crypto.createHash('sha256').update(project).digest('hex').slice(0, 16)); }
 
   async run(project, cwd, auto = false) {
-    const dashboard = await this.findDashboard().catch(() => {
+    const dashboard = await this.findDashboard().catch(error => {
+      if (error?.code === 'version') throw error;
       throw Object.assign(new Error(t('Install gerrit-dashboard to list the changes where you are a reviewer. See AI Settings → Utilities.')), { code: 'dashboard' });
     });
     const dataDir = this.directory(project);

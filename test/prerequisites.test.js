@@ -26,6 +26,7 @@ test('agent version probes return only versions, tolerate unsupported output and
     ['auggie', '0.36.0 (commit 7c61e5bb)', '0.36.0'],
     ['auggie', '1.2.2\ncommit: 6f24c7b3\nbuilt:  2026-11-17T04:30:33Z', '1.2.2'],
     ['gerrit', 'gerrit 0.2.24', '0.2.24'],
+    ['gerrit-dashboard', 'gerrit-dashboard 0.7.8_g628c1df', '0.7.8_g628c1df'],
     ['lreview', 'lreview 0.7.1_g628c1df', '0.7.1_g628c1df'],
     ['invalid', 'account secret 1.2.3', undefined],
   ]) {
@@ -39,13 +40,10 @@ test('agent version probes return only versions, tolerate unsupported output and
   assert.equal(await pending, undefined);
 });
 
-test('lreview needs 0.7.1, by its package version, and an unreadable version is not called old', async () => {
-  const status = async found => (await lreviewStatus('/bin/lreview', { version: async () => found })).status;
-  for (const version of ['0.7.1', '0.7.1_g628c1df', '0.10.0', '1.0.0']) assert.equal(await status(version), 'installed', version);
-  for (const version of ['0.2.71', '0.6.9', '0.6.12_g628c1df', '0.7.0', '0.7.0_g628c1df']) assert.equal(await status(version), 'outdated', version);
-  assert.deepEqual(await lreviewStatus('/bin/lreview', { version: async () => '0.2.71' }),
-    { status: 'outdated', installed: false, version: '0.2.71', minimum: '0.7.1', path: '/bin/lreview' });
-  assert.equal(await status(undefined), 'installed');
+test('the status of lreview has the versions the extension works with and its path', async () => {
+  const status = found => lreviewStatus('/bin/lreview', { version: async () => found, lensPlan: async () => undefined });
+  assert.deepEqual(await status('0.2.71'), { status: 'outdated', installed: false, version: '0.2.71', minimum: '0.7.0', maximum: '0.9.0', path: '/bin/lreview' });
+  assert.deepEqual([(await status('0.7.0')).status, (await status('0.9.1')).status, (await status(undefined)).status], ['installed', 'newer', 'installed']);
 });
 
 test('the number of lens reviewers can be chosen when lreview has the option, whatever its version says', async t => {

@@ -15,7 +15,8 @@ const { startBridge } = require('./bridge');
 const { reviewHtml } = require('./view');
 const { finished, title: reviewTitle, summarize, findings: findingCounts, reports: patchReports } = require('./history');
 const { resultKey } = require('./review-targets');
-const { lreviewStatus: readLreviewStatus, gitStatus: readGitStatus, GIT_URL, LREVIEW_URL } = require('./prerequisites');
+const { lreviewStatus: readLreviewStatus, toolVersion, gitStatus: readGitStatus, GIT_URL, LREVIEW_URL } = require('./prerequisites');
+const { versionProblem, ToolVersions } = require('./tool-versions');
 const { ReviewDiff, SCHEME: DIFF_SCHEME } = require('./review-diff');
 const { readComments, readThread, forPatchset } = require('./gerrit-comments');
 const { readConflicts } = require('./gerrit-conflicts');
@@ -75,16 +76,21 @@ async function activate(context) {
     extensionClaudePaths(vscode.extensions.getExtension('Anthropic.claude-code')?.extensionPath));
   const findLreview = () => executable('lreview', config().get('lreviewPath'));
   const findAuggie = () => executable('auggie', config().get('auggiePath'));
-  const findGerritCli = async () => findGerrit(config().get('gerritPath'), await findLreview().catch(() => undefined));
+  // Every use of the tools goes through the checked ones; only the cards in AI
+  // Settings look at whatever is installed.
+  const toolVersions = new ToolVersions();
+  const locateGerritCli = async () => findGerrit(config().get('gerritPath'), await findLreview().catch(() => undefined));
+  const findGerritCli = async () => toolVersions.usable('gerrit-cli', await locateGerritCli());
   // gerrit-dashboard installs beside lreview and gerrit-cli.
-  const findDashboard = async () => {
+  const locateDashboard = async () => {
     const candidates = [];
-    for (const tool of [await findLreview().catch(() => undefined), await findGerritCli().catch(() => undefined)].filter(Boolean)) {
+    for (const tool of [await findLreview().catch(() => undefined), await locateGerritCli().catch(() => undefined)].filter(Boolean)) {
       for (const location of [tool, await fs.realpath(tool).catch(() => tool)]) candidates.push(path.join(path.dirname(location), 'gerrit-dashboard'));
     }
     try { return await executable('gerrit-dashboard', config().get('gerritDashboardPath'), [...new Set(candidates)]); }
     catch { throw new Error(t('gerrit-dashboard was not found. Install it or set Lustre Review: Gerrit Dashboard Path.')); }
   };
+  const findDashboard = async () => toolVersions.usable('gerrit-dashboard', await locateDashboard());
   // Claude Code writes the conflicts report, so a signed-out one writes none.
   const connectedClaude = async account => {
     await (account ? claudeAccounts.check(account) : connections.refresh('claude'));
@@ -109,7 +115,7 @@ async function activate(context) {
       const lreview = await findLreview();
       // MCP clients start reviews without the checks of the Review tab.
       await checkLreview(lreviewStatus.status !== 'installed');
-      if (lreviewStatus.status === 'outdated') throw new Error(updateLreview());
+      if (versionProblem('lreview', lreviewStatus)) throw new Error(versionProblem('lreview', lreviewStatus));
       const conflictReport = config().get('conflictReport', false) === true;
       // Read once: the whole review runs under the account chosen at its start.
       const account = claudeAccountId;
@@ -157,7 +163,6 @@ async function activate(context) {
   let currentReview = context.workspaceState.get('currentReview');
   let lreviewStatus = { status: 'checking', installed: false };
   let lreviewCheckedAt = 0, lreviewPending;
-  const updateLreview = () => t('Update lreview to {version} or newer.', { version: lreviewStatus.minimum });
   async function checkLreview(force = false) {
     if (disposed) return;
     if (lreviewPending) { await lreviewPending; if (!force) return; }
@@ -166,7 +171,7 @@ async function activate(context) {
       try {
         const binary = await findLreview();
         if (!(await fs.stat(binary)).isFile()) throw new Error('Not an executable file.');
-        lreviewStatus = await readLreviewStatus(binary);
+        lreviewStatus = await readLreviewStatus(binary, { version: file => toolVersions.read(file, true) });
       } catch { lreviewStatus = { status: 'missing', installed: false }; }
       lreviewCheckedAt = Date.now(); update();
     })();
@@ -188,7 +193,8 @@ async function activate(context) {
     if (disposed) return;
     if (dashboardPending) { await dashboardPending; if (!force) return; }
     if (!force && Date.now() - dashboardCheckedAt < 30000) return;
-    dashboardPending = findDashboard().then(binary => ({ status: 'installed', installed: true, path: binary }), () => ({ status: 'missing', installed: false }))
+    dashboardPending = locateDashboard().then(async binary => ({ ...toolVersion(await toolVersions.read(binary, true)), path: binary }))
+      .catch(() => ({ status: 'missing', installed: false }))
       .then(status => { dashboardStatus = status; dashboardCheckedAt = Date.now(); update(); });
     try { await dashboardPending; } finally { dashboardPending = undefined; }
   }
@@ -265,11 +271,11 @@ async function activate(context) {
   const accountActions = new Set();
   const finders = { codex: findCodex, claude: findClaude, auggie: findAuggie };
   const gerritCwd = () => selectedRepository?.path || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || require('node:os').homedir();
-  const gerrit = new GerritConnection(findGerritCli, () => update());
+  const gerrit = new GerritConnection(locateGerritCli, () => update(), { version: binary => toolVersions.read(binary, true) });
   const gerritPatches = new GerritPatches({ find: findGerritCli,
     cwd: () => selectedRepository?.path, changed: () => update(), outdated: () => refreshQueue() });
-  const gerritReady = repo => findGerritCli().then(binary => probeGerrit(binary, repo), () => ({ status: 'missing', message: t('Install gerrit-cli in AI Settings.') }));
-  const publication = new GerritPublication({ service, find: findLreview, registry, check: repo => gerritReady(repo), changed: () => update() });
+  const gerritReady = repo => findGerritCli().then(binary => probeGerrit(binary, repo), error => ({ status: 'missing', message: error.code === 'version' ? error.message : t('Install gerrit-cli in AI Settings.') }));
+  const publication = new GerritPublication({ service, find: async () => toolVersions.usable('lreview', await findLreview()), registry, check: repo => gerritReady(repo), changed: () => update() });
   // Runs whose finished patches are being published automatically.
   const publishingRuns = new Set();
   const sendingReports = new Map();
@@ -783,6 +789,7 @@ async function activate(context) {
     const active = activeRun();
     const review = active || (latest?.repository === selectedRepository?.id ? latest : undefined);
     const logReview = review || (entries[0] && service.runs.get(entries[0].runId));
+    const connection = gerrit.get(gerritCwd());
     // What the next review would be signed with, for the preview.
     const next = signatures(service.signature, { modelName: model?.name || model?.id || 'model', effort, lenses: useLenses(), lreviewVersion: lreviewStatus.version });
     return { type: 'state', repository: selectedRepository?.path, repositoryId: selectedRepository?.id, branch,
@@ -799,13 +806,13 @@ async function activate(context) {
       claudeAccounts: claudeAccounts.all().map(entry => ({ ...entry, inUse: accountInUse(entry.id), pending: accountActions.has(entry.id), signingIn: accountTerminals.has(entry.id) })),
       // Undefined is the main sign-in.
       claudeAccount: claudeAccountId ? claudeAccounts.get(claudeAccountId) : undefined, claudeStatus: agentStatus('claude'), agentStatus: agentStatus(agent),
-      authBusy: authActions.size > 0, lreview: lreviewStatus, git: gitState, diffScope, unreadCount: unread().length,
-      gerrit: gerrit.get(gerritCwd()), gerritBotName: config().get('gerritBotName', ''),
+      authBusy: authActions.size > 0, lreview: { ...lreviewStatus, problem: versionProblem('lreview', lreviewStatus) }, git: gitState, diffScope, unreadCount: unread().length,
+      gerrit: { ...connection, problem: versionProblem('gerrit-cli', connection) }, gerritBotName: config().get('gerritBotName', ''),
       gerritSignatureDetails: config().get('gerritSignatureDetails', false) === true,
       gerritSignature: next.signature, ...(autoPublish && next.fullSignature ? { gerritAutoSignature: next.fullSignature } : {}),
       conflictReport: config().get('conflictReport', false) === true, lensPlan: lensPlan(),
       language: languageInfo(), gerritPatches: gerritPatches.get(), patchesTab, patchesLayout: patchesLayout(), queue: queueView(),
-      queueFilters, queueDefaults: QUEUE_DEFAULTS, queueAuthors: chosenAuthors(queueAuthors, projectInfo?.project), gerritDashboard: dashboardStatus,
+      queueFilters, queueDefaults: QUEUE_DEFAULTS, queueAuthors: chosenAuthors(queueAuthors, projectInfo?.project), gerritDashboard: { ...dashboardStatus, problem: versionProblem('gerrit-dashboard', dashboardStatus) },
       reviewLogId: logReview?.id,
       accountLimits: { ...limitsShown()[0].get(limitsShown()[1]), agent: active?.agent || agent },
       busy: starting || !!active, activeId: active?.id,
@@ -945,7 +952,7 @@ async function activate(context) {
       const batch = { repository: selectedRepository.id, commits: checked(), gerritPatches: gerritPatches.get().items };
       if (!batch.commits.length && !batch.gerritPatches.length) throw new Error(t('Select at least one local commit or add a Gerrit patch.'));
       await checkLreview(true);
-      if (!lreviewStatus.installed) { await setSection('settings', true, 'utilities'); throw new Error(lreviewStatus.status === 'outdated' ? updateLreview() : t('Install lreview or set Lustre Review: Lreview Path in VS Code settings before reviewing.')); }
+      if (!lreviewStatus.installed) { await setSection('settings', true, 'utilities'); throw new Error(versionProblem('lreview', lreviewStatus) || t('Install lreview or set Lustre Review: Lreview Path in VS Code settings before reviewing.')); }
       if (agent === 'claude' && claudeAccountId && await claudeAccounts.check(claudeAccountId) !== 'connected') {
         await setSection('settings', true, claudeAccounts.has(claudeAccountId) ? 'accounts' : 'agent'); throw new Error(accountProblem(claudeAccountId));
       }

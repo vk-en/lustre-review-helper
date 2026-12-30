@@ -503,7 +503,6 @@
  "Choose a Gerrit review.": "Wählen Sie ein Gerrit-Review.",
  "Already published by another review as {signature}.": "Bereits von einem anderen Review als {signature} veröffentlicht.",
  "Already published by another review.": "Bereits von einem anderen Review veröffentlicht.",
- "Update lreview to {version} or newer.": "Aktualisieren Sie lreview auf {version} oder neuer.",
  "Install lreview in AI Settings.": "Installieren Sie lreview in den KI-Einstellungen.",
  "Install gerrit-cli in AI Settings.": "Installieren Sie gerrit-cli in den KI-Einstellungen.",
  "Lock Publish to Gerrit": "Veröffentlichen in Gerrit sperren",
@@ -1004,5 +1003,9 @@
  "Gerrit cannot merge PS {ps} into {branch}, and it builds on no open changes. It needs a rebase.": "Gerrit kann PS {ps} nicht in {branch} mergen, und er baut auf keinen offenen Changes auf. Ein Rebase ist nötig.",
  "Not checked for a merge conflict yet: {n}": "Noch nicht auf Merge-Konflikte geprüft: {n}",
  "Not checked for a merge conflict yet.": "Noch nicht auf einen Merge-Konflikt geprüft.",
- "{agent} does not report account limits.": "{agent} meldet keine Kontolimits."
+ "{agent} does not report account limits.": "{agent} meldet keine Kontolimits.",
+ "Update {tool} to {version} or newer.": "Aktualisieren Sie {tool} auf {version} oder neuer.",
+ "{tool} {version} is newer than this extension supports. Update the extension, or install {tool} {maximum} or older.": "{tool} {version} ist neuer, als diese Erweiterung unterstützt. Aktualisieren Sie die Erweiterung oder installieren Sie {tool} {maximum} oder älter.",
+ "{tool} is too new": "{tool} ist zu neu",
+ "Version {version} is too new · requires {maximum} or older": "Version {version} ist zu neu · {maximum} oder älter erforderlich"
 }

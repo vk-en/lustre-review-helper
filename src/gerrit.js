@@ -3,7 +3,8 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { executable } = require('./codex');
-const { cliVersion } = require('./prerequisites');
+const { cliVersion, toolVersion } = require('./prerequisites');
+const { versionProblem } = require('./tool-versions');
 const { configFile, runGerrit } = require('./gerrit-cli');
 const { t } = require('./l10n');
 
@@ -65,9 +66,10 @@ class GerritConnection {
       try { binary = await this.find(); } catch { /* Not installed. */ }
       let entry = { installed: !!binary, path: binary, configFile: file, status: 'missing', message: t('Install gerrit-cli to check the connection and publish reviews.') };
       if (binary && !signal.aborted) {
-        const [version, check] = await Promise.allSettled([this.version(binary, { signal }), this.run(binary, cwd, { signal })]);
-        entry = { ...entry, ...(check.status === 'fulfilled' ? check.value : { status: 'unknown', message: t('Connection check unavailable. Try again.') }),
-          version: version.status === 'fulfilled' ? version.value : undefined };
+        const tool = toolVersion(await Promise.resolve(this.version(binary, { signal })).catch(() => undefined)), problem = versionProblem('gerrit-cli', tool);
+        // Nothing else is asked of a version the extension does not work with.
+        entry = problem ? { ...entry, ...tool, message: problem } : { ...entry,
+          ...await this.run(binary, cwd, { signal }).catch(() => ({ status: 'unknown', message: t('Connection check unavailable. Try again.') })), version: tool.version };
       }
       if (!this.disposed && !signal.aborted) { this.entry = { ...entry, checkedAt: Date.now(), pending: false }; this.changed(); }
     })().finally(() => { this.pending = undefined; });

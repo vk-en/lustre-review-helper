@@ -231,7 +231,7 @@ test('Send Build works on the ticked changes of the open list only', async t => 
   await gerrit();
   const read = `const fs=require('fs'),path=require('path'),args=process.argv.slice(2),file=${JSON.stringify(file('gerrit.json'))},items=JSON.parse(fs.readFileSync(file,'utf8')),number=Number(/(\\d+)$/.exec(args[1])?.[1]);`;
   const gerritPath = await script(repo.directory, 'gerrit-build', `${read}
-    if(args[0]==='--version')console.log('gerrit 0.2.45');
+    if(args[0]==='--version')console.log('gerrit 0.7.5');
     else if(args[0]==='check')console.log(JSON.stringify({status:'connected',message:'made up',authenticated:true}));
     else if(args[0]==='info')console.log(JSON.stringify({change_number:number,project:${JSON.stringify(PROJECT)},branch:'master',status:'NEW',subject:'LU-'+number+' change',owner:'Owner',current_patchset:3,patchsets:[{number:3}],current_revision:'a'.repeat(40)}));
     else if(args[0]==='comments')console.log(JSON.stringify({threads:items[number].comments.map(({author,...said})=>({root_comment:{...said,author:{name:author}},replies:[]})),review_messages:[]}));
@@ -241,6 +241,7 @@ test('Send Build works on the ticked changes of the open list only', async t => 
       fs.writeFileSync(file,JSON.stringify(items));console.log('{"success":true}');
     } else process.exit(4);`);
   const gerritDashboardPath = await script(repo.directory, 'dashboard', `${read}
+    if(args[0]==='--version'){console.log('gerrit-dashboard 0.7.8');process.exit(0);}
     const reviews=Object.entries(items).map(([number,{build,comments}])=>({number:Number(number),subject:'LU-'+number+' change',project:${JSON.stringify(PROJECT)},branch:'master',status:'NEW',ps:3,owner:'Owner',owner_id:1,
       updated:comments.at(-1)?.updated||'2026-10-16 10:00:00',ps_history:[{ps:3,date:'2026-10-16 10:00:00'}],build:{state:build,when:'2026-10-16 11:00:00'},test:{state:build==='SUCCESS'?'PASS':'NONE'},gate:build==='SUCCESS'?'OK':'FAIL',review:{humans:[],my_vote:0},activity:{me:comments.at(-1)?.updated||''}}));
     const dir=path.join(process.env.GD_DATA_DIR,'users','me');fs.mkdirSync(dir,{recursive:true});
