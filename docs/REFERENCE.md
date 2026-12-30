@@ -886,7 +886,7 @@ Available tools:
 | `list_models` | Models and efforts for `agent: "codex"` (default), `"claude"`, or `"auggie"` |
 | `start_review` | Start with the chosen `agent` and `model`; returns a job id immediately. `since` re-reviews one commit against the commit reviewed before |
 | `get_review` | Status, findings (file, line, message), assessment and errors; `progress` per commit while a batch runs; once finished, `reports` with each commit's `gerrit_state`; `include_log: true` adds the last 20,000 characters of the log |
-| `find_reviews` | Earlier reviews of commits, by SHA, branch or other ref, by `subject` text, or by Gerrit `change` (number or URL); the newest match carries `gerrit_state` |
+| `find_reviews` | Earlier reviews of commits, by SHA, branch or other ref, by `subject` text, or by Gerrit `change` (number or URL); the first match carries `gerrit_state` |
 | `get_selected_review` | The review chosen in Reports & History, with findings, report file and `gerrit_state` |
 | `get_gerrit_queue` | The Waiting Review and In progress lists of Gerrit patches: per change its state since my review, CI, votes, ready for landing, and this extension's or other people's AI reviews; `refresh: true` reads Gerrit again |
 | `list_reviews` | Recent runs, including sidebar runs |
@@ -899,10 +899,13 @@ server's instructions tell the agent the path:
 1. `find_reviews` without `commits` looks up the current branch's commits that
    are not yet on its remote base branch, the same base Show merged uses: the
    local patch or the whole series, else HEAD. Name a SHA, branch or subject
-   to look up something else. A commit matches its own review and the reviews
-   of its earlier versions with the same Change-Id, so amending or rebasing
-   does not lose them; Gerrit reviews of the same change are found the same
-   way. The newest match per commit carries its assessment and findings.
+   to look up something else. `match` says how a review was found, best first:
+   `same commit`; `earlier version`, with the same Change-Id for the same
+   branch, so amending or rebasing does not lose it; `same Change-Id`, when the
+   branch of one of the two is not known, as a port to another branch has the
+   Change-Id too. A review known to be for another branch is left out. Gerrit
+   reviews of the same change are found the same way. The first match per
+   commit carries its assessment and findings.
    `get_selected_review` returns the review chosen in the sidebar instead.
 2. The agent fixes the code and amends the commit.
 3. `start_review` for that commit with `since` set to the earlier review's

@@ -17,9 +17,64 @@ test('agents see which agent wrote a result, also when it was not the chosen one
     { agent: 'claude', model: 'claude-sonnet-5-6', effort: 'default', lenses: undefined, account: undefined, from: 'codex' });
 });
 
+const lookup = (repo, runs) => ({ runs: new Map(runs.map(run => [run.id, run])), repository: () => ({ id: 'repo', path: repo.directory }) });
+const saved = (id, day, results, rest = {}) => ({ id, repository: 'repo', status: 'completed', startedAt: `2026-10-${day}T10:00:00Z`, agent: 'codex', model: 'gpt', mode: 'full',
+  commits: results.map(result => result.target || result.sha), results: results.map(result => ({ status: 'findings', message: id, comments: [], ...result })), ...rest });
+
+test('a port with the same Change-Id never takes the place of the review of a commit itself', async t => {
+  const repo = await repository(t), change = `LU-5 fix\n\nChange-Id: I${'5'.repeat(40)}`, project = 'fs/lustre-release';
+  repo.git('remote', 'add', 'origin', `https://review.whamcloud.com/${project}`);
+  const base = await repo.commit('one\n', 'LU-1 base'), tree = repo.git('rev-parse', `${base}^{tree}`);
+  const commit = (parent, message) => repo.git('commit-tree', tree, '-p', parent, '-m', message);
+  const left = commit(base, 'LU-6 left'), right = commit(base, 'LU-7 right');
+  repo.git('update-ref', 'refs/remotes/origin/left', left); repo.git('update-ref', 'refs/remotes/origin/right', right);
+  const onLeft = commit(left, change), onRight = commit(right, change), amended = commit(left, `LU-5 fix, amended\n\nChange-Id: I${'5'.repeat(40)}`);
+  const found = async (runs, sha, limit) => (await findReviews(lookup(repo, runs), { commits: [sha], limit })).commits[0].reviews.map(review => [review.review, review.match]);
+  for (const [first, second] of [['16', '17'], ['17', '16']]) {
+    const runs = [saved('for-left', first, [{ sha: onLeft }]), saved('for-right', second, [{ sha: onRight }])];
+    assert.deepEqual(await found(runs, onLeft, 1), [['for-left', 'same commit']]);
+    assert.deepEqual(await found(runs, onRight, 1), [['for-right', 'same commit']]);
+    assert.deepEqual(await found(runs, onRight, 5), [['for-right', 'same commit']], 'the other branch is known, so its review is left out');
+    assert.deepEqual(await found(runs, amended, 5), [['for-left', 'earlier version']]);
+    assert.deepEqual(await found([runs[1]], amended, 5), []);
+  }
+  // The same with a Gerrit patch, which knows its branch and project.
+  const patch = (branch, name = project) => saved('patch', '18', [{ sha: onLeft, target: 'gerrit:5:1' }], { gerritPatches: [{ id: 'gerrit:5:1', number: 5, patchset: 1, project: name, branch }] });
+  assert.deepEqual(await found([patch('left')], amended), [['patch', 'earlier version']]);
+  assert.deepEqual(await found([patch('right')], amended), []);
+  assert.deepEqual(await found([patch('left', 'ex/lustre-release')], amended), []);
+
+  // Both branches hold the starting point: nothing says which one a commit is for.
+  const shared = commit(base, change), rebased = commit(base, `LU-5 fix, again\n\nChange-Id: I${'5'.repeat(40)}`);
+  const unsure = saved('unsure', '19', [{ sha: shared }]);
+  assert.deepEqual(await found([unsure], rebased), [['unsure', 'same Change-Id']]);
+  assert.deepEqual(await found([unsure, saved('older', '16', [{ sha: onLeft }])], amended, 1), [['older', 'earlier version']], 'a certain match goes before a newer uncertain one');
+  // Unless the reviews saved it when they started.
+  const landsOn = branch => ({ landsOn: { [shared]: { project, branch } } }), own = saved('own', '18', [{ sha: rebased, status: 'clean' }], { landsOn: { [rebased]: { project, branch: 'left' } } });
+  assert.deepEqual(await found([{ ...unsure, ...landsOn('left') }, own], rebased), [['own', 'same commit'], ['unsure', 'earlier version']]);
+  assert.deepEqual(await found([{ ...unsure, ...landsOn('right') }, own], rebased), [['own', 'same commit']]);
+});
+
+test('a local commit and a Gerrit patch with the same SHA keep their own state', async t => {
+  const repo = await repository(t), sha = await repo.commit('one\n', 'LU-1 one'), key = 'gerrit:7:2';
+  const stateOf = async (run, target) => ({ of: `${run.id} ${target}` });
+  const results = [{ sha }, { sha, target: key }];
+  for (const order of [results, [...results].reverse()]) {
+    const service = lookup(repo, [saved('both', '16', order, { gerritPatches: [{ id: key, number: 7, patchset: 2, project: 'fs/lustre-release' }] })]);
+    const [patch] = (await findReviews(service, { change: '7' }, { stateOf })).reviews;
+    assert.deepEqual([patch.gerrit.change, patch.gerrit_state.of], [7, `both ${key}`]);
+    const both = (await findReviews(service, { commits: [sha] }, { stateOf })).commits[0].reviews;
+    assert.deepEqual(both.map(review => review.gerrit?.change).sort(), [7, undefined], 'the local review is there too');
+    assert.equal(both[0].gerrit_state.of, `both ${both[0].gerrit ? key : sha}`);
+  }
+  const failing = lookup(repo, [saved('one', '16', [{ sha }])]);
+  assert.equal('gerrit_state' in (await findReviews(failing, { commits: [sha] }, { stateOf: async () => { throw new Error('offline'); } })).commits[0].reviews[0], false);
+});
+
 test('agents find the review of a commit, of its amended version and of the local series', async t => {
   const repo = await repository(t);
   const base = await repo.commit('base\n', 'LU-1 base: landed');
+  repo.git('remote', 'add', 'origin', 'https://review.whamcloud.com/fs/lustre-release');
   repo.git('update-ref', 'refs/remotes/origin/main', base);
   await fs.writeFile(path.join(repo.directory, 'file.c'), 'first try\n');
   repo.git('commit', '-qam', `LU-2 llite: fix readahead\n\nChange-Id: I${'2'.repeat(40)}`);

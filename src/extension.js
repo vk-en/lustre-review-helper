@@ -1058,8 +1058,6 @@ async function activate(context) {
   const agentLink = (project, view) => ({ link: view.state, ...(view.reason ? { reason: { changeId: 'no Change-Id', missing: 'not on Gerrit', project: 'no Gerrit project' }[view.reason] || view.reason } : {}),
     ...(view.number ? { change: view.number, url: changeUrl(project, view.number) } : {}), ...(view.ps ? { patchset: view.ps } : {}),
     ...(view.branch ? { branch: view.branch } : {}), ...(view.conflict ? { merge_conflict: true } : {}) });
-  // The report of one reviewed commit or patch of a run.
-  const reportOf = (run, sha) => run ? patchReports(run).find(report => report.results?.[0]?.sha === sha) : undefined;
   // A report's Gerrit state, as General information shows it. Waits for a
   // read in progress (at most 20 s), else gives what is known.
   async function agentReportState(report) {
@@ -1095,16 +1093,7 @@ async function activate(context) {
       ...(item.aiOthers?.length ? { other_ai_reviews: item.aiOthers.map(({ author, signature, count, at }) => ({ author, signature, count, at })) } : {}) };
   };
   const bridge = await startBridge(service, connectionFile, {
-    findReviews: async args => {
-      const found = await findReviews(service, args);
-      // The newest match of each commit or change carries its Gerrit state.
-      const newest = [...(found.commits || []).map(commit => commit.reviews[0]), found.reviews?.[0]].filter(Boolean);
-      await Promise.all(newest.map(async entry => {
-        const state = await agentReportState(reportOf(service.runs.get(entry.review), entry.reviewed_commit)).catch(() => undefined);
-        if (state) entry.gerrit_state = state;
-      }));
-      return found;
-    },
+    findReviews: args => findReviews(service, args, { stateOf: (run, key) => agentReportState(patchReports(run).find(report => report.reportSha === key)) }),
     selectedReview: async () => {
       const report = selectedReport();
       if (!report) return null;

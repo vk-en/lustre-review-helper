@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { until } = require('./helpers');
 const { setup } = require('./review-host');
+const { bridgeRequest } = require('../src/bridge');
 
 const page = require('node:fs').readFileSync(path.join(__dirname, '..', 'media', 'review.js'), 'utf8');
 
@@ -13,7 +14,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 600));
 const open = (host, run) => host.receive({ type: 'gerritHistory', id: host.last().gerritHistory.find(entry => entry.runId === run).id });
 
 test('finished Gerrit reviews are published only when asked to, each once and through the checks of the button', async t => {
-  const { world, posted, saved, activate, registry } = await setup(t);
+  const { file, world, posted, saved, activate, registry } = await setup(t);
   let { api, errors, stop, receive, last, review } = await activate();
   assert.equal(last().autoPublish, false, 'off until the user turns it on');
   const manual = await review([100]);
@@ -38,6 +39,9 @@ test('finished Gerrit reviews are published only when asked to, each once and th
   const row = number => last().gerritHistory.find(entry => entry.gerrit.change === number && entry.runId !== manual);
   await until(() => row(101)?.gerrit.published && row(102)?.gerrit.published);
   assert.equal(row(103).gerrit.published, false);
+  // The local commit of this batch has the same SHA as its patches.
+  const { reviews: [found] } = await bridgeRequest(file('storage/connection.json'), 'find_reviews', { change: '102' });
+  assert.deepEqual([found.review, found.gerrit_state.change, found.gerrit_state.published], [batch, 102, true]);
 
   // A patchset gets one AI review, also without a click. The next patch goes on.
   await world({});

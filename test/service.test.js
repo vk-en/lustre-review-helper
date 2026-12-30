@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { ReviewService, artifact, collectResults } = require('../src/service');
-const { reviewDetails } = require('../src/review-lookup');
+const { findReviews, reviewDetails } = require('../src/review-lookup');
+const { postTarget } = require('../src/publication');
 const { reports, summarize } = require('../src/history');
 const { repository, script, temporary, until } = require('./helpers');
 
@@ -570,6 +571,13 @@ test('a report for a previous patchset survives a restart before the manifest id
     assert.equal(result.sha, undefined);
     assert.equal((await owner.reportFiles(id)).length, 1);
     await assert.rejects(owner.finding(id, 0, 0), /revision is unavailable/);
+    // Agents find it by its change. No commit is made up for it.
+    const { reviews: [byChange] } = await findReviews(owner, { change: '64086' });
+    assert.deepEqual([byChange.review, byChange.gerrit.patchset, byChange.findings.length, byChange.reviewed_commit], [id, 2, 1, undefined]);
+    assert.match(byChange.note, /before lreview confirmed the commit/);
+    assert.deepEqual((await findReviews(owner, { commits: ['HEAD'] })).commits[0].reviews, []);
+    assert.equal((await reviewDetails(owner, owner.get(id), reports(owner.get(id))[0])).report_files.length, 1);
+    await assert.rejects(postTarget(owner, id, 'gerrit:64086:2'));
   }
   await fs.writeFile(path.join(repo.directory, 'finish-batch'), '');
   await until(() => service.get(id).status === 'completed');
