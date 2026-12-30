@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- Reviews require **lreview 0.7.1 or later**. Check your installation in
+  **AI Settings → Utilities**.
+- Expand a running review to see the main reviewer and individual lenses.
+  The timer includes time spent waiting for lenses. Usage counts include
+  interrupted attempts and show a lower bound when billing is incomplete.
+  Choose the number of lens reviewers in **AI Settings → Agent**, or turn
+  lenses off before starting a review.
+- Open each completed report as soon as it is ready. Completed reviews stay
+  available if another commit in the batch fails or runs out of tokens.
+- **Publish Gerrit reviews when finished (no vote)** is optional and off by
+  default. When enabled at batch completion, it sends finished Gerrit reviews
+  for their reviewed patchsets. Turning it off cancels pending sends. Windows
+  in the same profile share a record to prevent duplicate posts.
+- Filter Gerrit queues by author and see the state of each author's changes.
+  Check conflicts on Gerrit patches and matching local commits. An optional
+  conflicts report uses a separate Claude Code session.
+- Backport reports identify inherited findings. History automatically removes
+  reports for landed or abandoned work. A cached abandonment alone cannot
+  trigger deletion.
+- Select a Claude Code account for reviews, customize the review signature
+  and see estimates for additional Codex models.
+
 - On Claude accounts billed for usage, such as Team and Enterprise, the
   **Review** tab shows **Monthly spend**: what is left of your personal limit,
   what you have spent and when it resets.
