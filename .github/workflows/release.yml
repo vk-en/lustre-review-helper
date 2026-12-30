@@ -12,11 +12,10 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      # Without this secret the release goes to GitHub only.
-      VSCE_PAT: ${{ secrets.VSCE_PAT }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -33,5 +32,11 @@ jobs:
           node scripts/release.js --notes "${GITHUB_REF_NAME#v}" > notes.md
           gh release create "$GITHUB_REF_NAME" dist/*.vsix --title "Lustre Review Helper ${GITHUB_REF_NAME#v}" --notes-file notes.md
       - name: Publish to the Visual Studio Marketplace
-        if: env.VSCE_PAT != ''
-        run: npx vsce publish --packagePath dist/*.vsix
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -z "$VSCE_PAT" ]; then
+            echo "VSCE_PAT is unset. Skipping Marketplace publication."
+            exit 0
+          fi
+          ./node_modules/.bin/vsce publish --packagePath dist/*.vsix
