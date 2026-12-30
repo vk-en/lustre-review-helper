@@ -82,10 +82,15 @@ test('no MCP answer passes on a secret an agent printed, whichever tool gives it
   const run = { id: 'r', repository: 'repo', status: 'failed', error: printed, log: `${'line of a log\n'.repeat(1500)}${printed}\n`,
     results: [{ sha, status: 'failed', error: printed, diagnostic: printed, message: '', comments: [] },
       { sha: 'b'.repeat(40), status: 'findings', message: 'The key is token=abc', comments: [{ file: 'f.c', line: 1, message: '(defect) password = "x" is logged here' }] }] };
+  // A review names commits and people. That is its text, not what a program printed.
+  const written = `(minor) Fixes: ${'c'.repeat(40)}, Change-Id: I${'d'.repeat(40)}, Signed-off-by: Some One <some.one@host.example>`;
+  run.results[1].comments.push({ file: '/COMMIT_MSG', line: 7, message: written });
+  run.subjects = [{ sha, subject: 'LU-1 mail: some.one@host.example' }];
+  const found = { review: 'r', reviewed_commit: sha, subject: run.subjects[0].subject, assessment: written, findings: [{ file: '/COMMIT_MSG', line: 7, message: written }] };
   const { log, results, ...listed } = run;
   const service = { repository: () => ({ id: 'repo' }), get: () => structuredClone(run), cancel: async () => structuredClone(run), start: async () => structuredClone(run), history: () => [listed],
     models: async () => { throw new Error(printed); } };
-  const extras = { findReviews: async () => ({ commits: [{ commit: sha, reviews: [{ review: 'r', error: printed }] }] }), selectedReview: async () => ({ review: 'r', error: printed }) };
+  const extras = { findReviews: async () => ({ commits: [{ commit: sha, reviews: [{ ...found, error: printed }] }] }), selectedReview: async () => ({ ...found, error: printed }) };
   const answers = await Promise.all([['get_review', { id: 'r' }], ['get_review', { id: 'r', include_log: true }], ['cancel_review', { id: 'r' }], ['start_review', {}],
     ['list_reviews', {}], ['find_reviews', {}], ['get_selected_review', {}]].map(([name, args]) => callTool(service, name, args, extras)));
   for (const answer of answers) {
@@ -93,6 +98,8 @@ test('no MCP answer passes on a secret an agent printed, whichever tool gives it
     assert.ok(JSON.stringify(answer).includes('Incorrect API key provided: ***'), 'and the reason is still there');
   }
   assert.deepEqual(answers[0].results[1], run.results[1], 'findings are given as they were written');
+  assert.deepEqual([answers[0].subjects, answers[0].results[0].sha], [run.subjects, sha]);
+  for (const { error, ...review } of [answers[5].commits[0].reviews[0], answers[6]]) assert.deepEqual(review, found);
   assert.ok(answers[1].log.endsWith('Incorrect API key provided: ***\n'));
   // A cut in the middle of a key must not leave its end behind.
   const cut = { ...run, log: `api_key=${'Ab9'.repeat(20)}\n${'x '.repeat(9985)}` };

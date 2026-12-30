@@ -8,8 +8,9 @@ const PRIVATE_KEY = /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[\s\S]*?(?:-----END 
 const KNOWN = /\b(?:(?:sk|pk|rk|ghp|gho|ghs|glpat|github_pat|xox[a-z])[-_][\w-]{8,}|AKIA[0-9A-Z]{16}|AIza[\w-]{20,}|eyJ[\w-]{8,}(?:\.[\w-]+){1,2})/g;
 
 // A long run of characters is taken for a key, except the names of reviews and
-// files: words, numbers and commit hashes, such as gerrit-review-<hash>_<short>.
-const HASH = /(?<![a-z0-9])[a-f0-9]{40}(?:_[a-f0-9]{7,12})?(?![a-z0-9])/gi;
+// files: words, numbers, Change-Ids and commit hashes, such as
+// gerrit-review-<hash>_<short>.
+const HASH = /(?<![a-z0-9])I?[a-f0-9]{40}(?:_[a-f0-9]{7,12})?(?![a-z0-9])/gi;
 const WORD = /^(?:[a-z]{0,20}|[A-Z]{1,20}|[A-Z][a-z]{1,19}|(?:ps)?\d{1,6})$/;
 const long = text => text.replace(HASH, '').split(/[-_+=]+/).every(part => WORD.test(part)) ? text : '***';
 

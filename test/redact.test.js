@@ -29,7 +29,10 @@ test('keys, sign-in data and addresses are taken out of what a program printed',
 });
 
 test('what a log needs to be understood stays: commits, names of reviews, files and numbers', () => {
-  for (const text of [`commit ${sha} is missing`, `[${sha}_a1a1a1a] 2 finding(s) (0m03s) -> gerrit-review-${sha}_a1a1a1a.json`,
+  const other = 'b2c3d4e5f6'.repeat(4);
+  for (const text of [`commit ${sha} is missing`, 'commit a1a1a1a is missing', `${sha}..${other}`, `git show ${sha}^!`, `sha: "${sha}"`, `/runs/${sha}/file.c`,
+    `Change-Id: I${sha}`, `no change for I${other}.`, 'refs/changes/86/64086/2', 'bad revision origin/b_es6_0',
+    `[${sha}_a1a1a1a] 2 finding(s) (0m03s) -> gerrit-review-${sha}_a1a1a1a.json`,
     '[64086_ps2] clean', 'the concurrency-lifecycle-data-semantics-build lens failed', 'token count: 512, limit reached',
     '/a/folder/with-quite-a-long-name-in-the-middle/file.js:12']) assert.equal(redact(text), text);
 });
