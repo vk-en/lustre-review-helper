@@ -5,15 +5,15 @@ const { slugTarget } = require('./review-targets');
 const number = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 const sum = values => values.some(v => v != null) ? values.reduce((a, b) => a + (b || 0), 0) : null;
 
-// All three filenames have the same stem, including the invocation id.
+// All worker filenames have the same stem, including the invocation id.
 // Ignore prompts, telemetry and any unrelated JSONL files in the directory.
 function workerLog(name) {
   if (/^(?:conflicts|validation)-/.test(name)) return;
-  const match = /^(.+)\.(log|before-lenses\.jsonl|lens-([a-z-]+)\.jsonl)$/.exec(name);
+  const match = /^(.+)\.(log|stalled\.jsonl|before-lenses\.jsonl|lens-([a-z-]+)\.jsonl)$/.exec(name);
   if (!match) return;
   const stem = match[1];
   const slug = stem.replace(/^kreview-/, '').replace(/-\d{8}-\d{6}\.\d+(?:-\d+)?(?:\.fallback)?$/, '').replace(/-light$/, '');
-  return { log: stem + '.log', slug, lens: match[3], before: match[2] === 'before-lenses.jsonl' };
+  return { log: stem + '.log', slug, lens: match[3], before: match[2] === 'before-lenses.jsonl', stalled: match[2] === 'stalled.jsonl' };
 }
 
 // A missing measurement is different from a reported zero. Credits and USD
@@ -157,7 +157,27 @@ function reviewUsage(run, workers, done, metrics, final) {
   for (const key of run.commits) {
     const entry = done.find(e => e.target === key);
     if (entry || groups.has(key) || run.progress?.items?.[key]?.lenses) {
-      byCommit[key] = commitUsage(run, key, groups.get(key) || [], entry, metrics, final);
+      const group = groups.get(key) || [];
+      const active = group.filter(w => !w.stalled);
+      const usage = commitUsage(run, key, active, entry, metrics, final);
+      // A retry moves its first log to .stalled.jsonl. The manifest covers
+      // only the retry and its lenses. A resumed thread is cumulative.
+      const attempts = group.filter(w => w.stalled && !active.some(other =>
+        (w.session && w.session === other.session) || (w.ino && w.ino === other.ino)));
+      if (attempts.length) {
+        const previous = attempts.map(worker => {
+          const measured = measure(worker, metrics);
+          if (run.agent === 'claude' && measured.tokens == null) {
+            measured.tokens = sum([...worker.mainMessages.values()]);
+          }
+          return measured;
+        });
+        // The interrupted requests have no guaranteed final count.
+        for (const part of [usage, usage.workers?.[0]]) {
+          if (part) Object.assign(part, totals([part, ...previous]), { tokensPartial: true, costPartial: true });
+        }
+      }
+      byCommit[key] = usage;
     }
   }
   const usage = totals(run.commits.map(key => byCommit[key] || {}));

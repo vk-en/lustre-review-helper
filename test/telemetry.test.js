@@ -362,3 +362,29 @@ test('a Claude lens cut off halfway is failed, although its answer is not marked
   await fs.appendFile(file, notified('lifecycle','failed') + line({type:'result',total_cost_usd:1}));
   assert.deepEqual(await states({final:true}), ['completed','failed','failed','failed'], 'the review itself went on');
 });
+
+test('a stalled attempt contributes once alongside the retry and its lenses', async t => {
+  const directory = await temporary(t), dir = path.join(directory, 'artifacts');
+  await fs.mkdir(dir);
+  const usage = new LiveUsage({ directory, commits: ['one'], agent: 'auggie' });
+  const request = (requestId, totalTokens, cost) => line({ type: 'message_end', message: {
+    role: 'assistant', requestId, usage: { totalTokens },
+    billingMetadata: { transaction_id: requestId, usage_unit: 2, cost_usd: String(cost) },
+  } });
+  const log = path.join(dir,'one.log');
+  await fs.writeFile(log, request('original', 300, 0.30));
+  assert.equal((await usage.poll()).tokens, 300);
+  await fs.rename(log, path.join(dir,'one.stalled.jsonl'));
+  await fs.writeFile(log, request('retry', 30, 0.50));
+  await fs.writeFile(path.join(dir, 'one.lens-data.jsonl'), request('lens', 100, 0.20) +
+    line({ type: 'billing', usage_unit: 'usd', total_cost: 0.2 }));
+  await fs.writeFile(path.join(dir, 'summary.json'), JSON.stringify({
+    one: { local:true, sha:'one', log:'one.log', cost_usd:0.70, status:'clean' },
+  }));
+  for (const pass of [await usage.poll(), await usage.poll({ final:true })]) {
+    assert.equal(pass.tokens, 430);
+    assert.equal(pass.costUsd, 1);
+    assert.equal(pass.costPartial, true);
+    assert.deepEqual(pass.byCommit.one.workers.map(w => w.tokens), [330, 100]);
+  }
+});
