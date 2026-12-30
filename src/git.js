@@ -110,28 +110,16 @@ async function mergedCommits(repo, commits) {
   return { base, merged };
 }
 
-// The remote branch a commit was based on: the point where it joins the
-// branches of the given remote, and the closest branch that holds it. Works
-// for any commit, also one no longer on a branch (an amended version).
-// A commit those branches already hold has landed.
-async function commitBase(repo, sha, remote) {
-  const lines = (await git(repo, ['rev-list', '--boundary', '--max-count=2000', sha, '--not', `--remotes=${remote}`, '--'])).split('\n').filter(Boolean);
-  if (!lines.length) return { landed: true };
-  const fork = lines.find(line => line.startsWith('-'))?.slice(1);
-  if (!fork) return {};
-  const refs = (await git(repo, ['for-each-ref', '--format=%(refname:short)', '--contains', fork, `refs/remotes/${remote}/`])).split('\n')
-    .map(ref => ref.trim()).filter(ref => ref && !ref.endsWith('/HEAD')).slice(0, 50);
-  if (!refs.length) return {};
-  const distance = await Promise.all(refs.map(async ref => ({ ref, count: Number((await git(repo, ['rev-list', '--count', `${fork}..${ref}`, '--'])).trim()) })));
-  return { base: distance.sort((a, b) => a.count - b.count || a.ref.localeCompare(b.ref))[0].ref };
+async function mainRemote(repo) {
+  const remotes = (await git(repo, ['remote'])).split('\n').filter(Boolean);
+  return remotes.includes('origin') ? 'origin' : remotes[0];
 }
 
 // The remote branches each commit can be meant for: those that hold the point
 // where it joins the remote, by name without the remote. A topic branch made
 // from origin/b_es6_0 gives b_es6_0, and any snapshot of it that has that point.
 async function holdingBranches(repo, shas) {
-  const found = new Map(), remotes = (await git(repo, ['remote'])).split('\n').filter(Boolean);
-  const remote = remotes.includes('origin') ? 'origin' : remotes[0];
+  const found = new Map(), remote = await mainRemote(repo);
   if (!remote) return found;
   const root = `refs/remotes/${remote}/`, queue = [...new Set(shas)];
   const next = async () => {
@@ -149,32 +137,60 @@ async function holdingBranches(repo, shas) {
   return found;
 }
 
-// Reviewed commits whose work landed: the commit itself is on a branch of the
-// Gerrit remote, or its Change-Id is on the branch it was based on, after a
-// rebase or cherry-pick on submit. Each commit is checked against its own
-// base, so a backport is not taken for the change it was ported from, and an
-// amended version that is simply off the current branch has not landed.
-// Returns the landed commits and the base of each commit that has one.
-async function landedCommits(repo, commits) {
-  const landed = new Set(), bases = new Map();
-  if (!commits.length) return { landed, bases };
-  const current = await branchBase(repo).catch(() => undefined);
-  if (!current) return { landed, bases };
-  const remote = current.includes('/') ? current.slice(0, current.indexOf('/')) : current;
-  const ids = new Map();
-  for (const commit of commits) {
-    const found = await commitBase(repo, commit.sha, remote).catch(() => ({}));
-    if (found.landed) { landed.add(commit.sha); continue; }
-    if (!found.base) continue;
-    bases.set(commit.sha, found.base);
-    if (!commit.changeId) continue;
-    if (!ids.has(found.base)) {
-      ids.set(found.base, new Set(changeIds(await git(repo, ['log', '-z', '--max-count=5000', '--format=%(trailers:key=Change-Id,valueonly)', found.base, '--']).catch(() => ''))
-        .flatMap(record => record.split('\n').map(id => id.trim())).filter(Boolean)));
-    }
-    if (ids.get(found.base).has(commit.changeId)) landed.add(commit.sha);
+// The branch a commit was made for, by name without the remote: the upstream of
+// the branch that has the commit, or the only one it can be meant for. A topic
+// branch from a point several branches share, without an upstream, has none:
+// the distance to them does not tell. held: holdingBranches of the commits.
+async function targetBranches(repo, shas, held) {
+  const found = new Map();
+  if (!shas.length) return found;
+  held ||= await holdingBranches(repo, shas);
+  const head = (await git(repo, ['symbolic-ref', '--quiet', 'HEAD']).catch(() => '')).trim();
+  for (const sha of new Set(shas)) {
+    const names = held.get(sha);
+    if (!names?.length) continue;
+    const local = (await git(repo, ['for-each-ref', '--format=%(refname)%00%(upstream)', '--contains', sha, 'refs/heads']).catch(() => ''))
+      .split('\n').filter(Boolean).map(line => line.split('\0')).filter(([, upstream]) => upstream.startsWith('refs/remotes/'));
+    const current = local.filter(([name]) => name === head), tracking = current.length ? current : local;
+    const upstreams = [...new Set(tracking.map(([, upstream]) => upstream.split('/').slice(3).join('/')))];
+    // An upstream that does not have the starting point contradicts it.
+    const target = upstreams.length ? upstreams.length === 1 && names.includes(upstreams[0]) && upstreams[0] : names.length === 1 && names[0];
+    if (target) found.set(sha, target);
   }
-  return { landed, bases };
+  return found;
 }
 
-module.exports = { git, repositoryRoot, currentBranch, resolveCommit, listCommits, safeGitPath, readFileAtCommit, branchBase, mergedCommits, landedCommits, commitBase, holdingBranches };
+// Reviewed commits whose work landed: the commit itself is on a branch of the
+// remote, or its Change-Id is on the branch it was made for, after a rebase or
+// cherry-pick on submit. commit.target names that branch when its review saved
+// it. Without one, the Change-Id has to be on every branch the commit can be
+// meant for: on a neighbouring one it may be the change this one was ported
+// from. An amended version that is simply off the current branch has not landed.
+async function landedCommits(repo, commits) {
+  const landed = new Set(), targets = new Map();
+  if (!commits.length) return { landed, targets };
+  const remote = await mainRemote(repo).catch(() => undefined);
+  if (!remote) return { landed, targets };
+  const root = `refs/remotes/${remote}/`, shas = commits.map(commit => commit.sha);
+  const held = await holdingBranches(repo, shas), guessed = await targetBranches(repo, commits.filter(commit => !commit.target).map(commit => commit.sha), held);
+  const ids = new Map();
+  const landedOn = async branch => {
+    if (!ids.has(branch)) {
+      ids.set(branch, new Set(changeIds(await git(repo, ['log', '-z', '--max-count=5000', '--format=%(trailers:key=Change-Id,valueonly)', root + branch, '--']).catch(() => ''))
+        .flatMap(record => record.split('\n').map(id => id.trim())).filter(Boolean)));
+    }
+    return ids.get(branch);
+  };
+  for (const { sha, changeId, target = guessed.get(sha) } of commits) {
+    if (target) targets.set(sha, target);
+    const outside = await git(repo, ['rev-list', '--max-count=1', sha, '--not', `--remotes=${remote}`, '--']).catch(() => undefined);
+    if (outside !== undefined && !outside.trim()) { landed.add(sha); continue; }
+    const branches = target ? [target] : held.get(sha) || [];
+    if (!changeId || !branches.length) continue;
+    const found = await Promise.all(branches.map(landedOn));
+    if (found.every(set => set.has(changeId))) landed.add(sha);
+  }
+  return { landed, targets };
+}
+
+module.exports = { git, repositoryRoot, currentBranch, resolveCommit, listCommits, safeGitPath, readFileAtCommit, branchBase, mergedCommits, landedCommits, targetBranches, holdingBranches };

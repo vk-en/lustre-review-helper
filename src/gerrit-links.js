@@ -157,23 +157,28 @@ class GerritLinks {
   }
 
   // Whether the change of a reviewed commit is closed: 'merged', 'abandoned' or
-  // undefined. commit.base: the closest remote branch. Often that is not the
-  // branch the commit was made for: the branch of a release stays where the
-  // commit started while its main branch moves on. So the change may be on any
-  // branch the commit can be meant for, if it closed after the commit was
-  // made. A newer commit is new work, such as a port to one of the others.
+  // undefined. Only a change that is the commit's own counts: a backport keeps
+  // the Change-Id of a change that landed elsewhere. So it holds this very
+  // commit, or is on the branch the commit was made for (commit.target), or on
+  // the only one it can be meant for (commit.branches). The branch of a release
+  // stays where the commit started while its main branch moves on, so a snapshot
+  // of the branch of the change counts as that branch, for a commit made before
+  // the change closed. A newer one is new work, such as a port to the release.
+  // With several other branches left, nobody knows: undefined.
   closed(project, commit) {
     const entry = commit.changeId && this.entries.get(this.key(project, commit.changeId));
-    const change = entry && !entry.error ? ownChange(entry.changes, commit) : undefined;
+    const { target, branches: held = [], committedAt } = commit;
+    const branches = target ? [target, ...held.filter(name => snapshot(target, name))] : held;
+    const change = entry && !entry.error ? ownChange(entry.changes, { ...commit, branches }) : undefined;
     const state = { MERGED: 'merged', ABANDONED: 'abandoned' }[change?.status];
     if (!state) return undefined;
     if (state === 'abandoned') {
       const key = this.key(project, commit.changeId);
       if (this.pending.has(key) || this.confirmed.get(key) !== entry.checkedAt || this.now() - entry.checkedAt >= FRESH) return undefined;
     }
-    if (change.revision === commit.sha || (change.branch && change.branch === commit.base)) return state;
-    const { branches = [], committedAt } = commit;
-    return branches.includes(change.branch) && (branches.length === 1 || committedAt < change.closedAt) ? state : undefined;
+    const meant = target ? [target] : held;
+    if (change.revision === commit.sha || (meant.length === 1 && meant[0] === change.branch)) return state;
+    return meant.length && meant.every(name => name === change.branch || snapshot(name, change.branch)) && committedAt < change.closedAt ? state : undefined;
   }
 
   // age: how old an answer about an open or missing change may be.

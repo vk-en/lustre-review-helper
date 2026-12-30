@@ -513,13 +513,14 @@ host. The existing lreview backend depends on POSIX process groups and
   was cancelled, every review of a Gerrit change that landed or was abandoned,
   and every review of a local commit that landed on the
   base branch (or whose change landed or was abandoned) is
-  deleted with its files, not hidden, as soon as that is known. Each local
-  commit is checked against the remote branches it can be meant for, those that
-  hold the point it starts from, not the one
-  checked out now, so a backport with the Change-Id of a change landed on
-  another branch keeps its reviews. When there are several such branches, such
-  as a main branch and the branch of a release, the change must have closed
-  after the commit was made: a newer commit may be a port to one of the others.
+  deleted with its files, not hidden, as soon as that is known. A local commit
+  is checked only against the branch it was made for, so a backport with the
+  Change-Id of a change landed on another branch keeps its reviews. That branch
+  is saved with the review: the upstream of your branch, or else the only remote
+  branch that holds the point the commit starts from. When that is not certain,
+  as for an older review of a commit several branches can be meant for, the
+  review stays until the change is on all of them. A branch cut from the branch of the change
+  is not a different one for a commit made before the change closed.
   A local commit
   not on Gerrit yet, or with another version there, keeps its reviews. In a batch only those reviews
   go; the others stay. A batch still shown on Review stays until Review lets it

@@ -148,7 +148,7 @@ test('a reviewed commit is closed with the change on a branch it can be meant fo
   let status = 'MERGED';
   const options = { file, findGerrit: async () => cli, search: async () => [{ number: 7, status, ...(status === 'NEW' ? {} : { closedAt }) }],
     read: async () => ({ change_number: 7, change_id: id('1'), project: PROJECT, branch: 'b_es6_0', status, current_revision: sha('f') }) };
-  const links = new GerritLinks(options), commit = { sha: sha('a'), changeId: id('1'), base: 'b_es6_0.rel1', branches: ['b_es6_0', 'b_es6_0.rel1'], committedAt: before };
+  const links = new GerritLinks(options), commit = { sha: sha('a'), changeId: id('1'), branches: ['b_es6_0', 'b_es6_0.rel1'], committedAt: before };
   assert.equal(links.closed(PROJECT, commit), undefined, 'not known yet');
   await links.check(PROJECT, [commit], root);
   const closed = extra => links.closed(PROJECT, { ...commit, ...extra });
@@ -156,9 +156,13 @@ test('a reviewed commit is closed with the change on a branch it can be meant fo
   assert.equal(closed({ committedAt: after }), undefined, 'made after the landing: a port to the other branch');
   assert.equal(closed({ committedAt: undefined }), undefined);
   assert.equal(closed({ committedAt: after, branches: ['b_es6_0'] }), 'merged', 'it can be meant for nothing else');
-  assert.equal(closed({ committedAt: after, base: 'b_es6_0' }), 'merged');
+  assert.equal(closed({ committedAt: after, target: 'b_es6_0' }), 'merged', 'made for the branch it landed on');
+  assert.equal(closed({ target: 'b_es6_0.rel1' }), 'merged', 'a snapshot of that branch');
+  assert.equal(closed({ committedAt: after, target: 'b_es6_0.rel1' }), undefined);
+  assert.equal(closed({ target: 'b_es7_0', branches: ['b_es6_0', 'b_es7_0'] }), undefined, 'made for the neighbouring branch');
+  assert.equal(closed({ branches: ['b_es6_0', 'b_es7_0'] }), undefined, 'it can be a backport to the other branch');
   assert.equal(closed({ committedAt: after, sha: sha('f') }), 'merged', 'the very commit that landed');
-  assert.equal(closed({ branches: ['b_es7_0'], base: 'b_es7_0' }), undefined, 'a backport elsewhere');
+  assert.equal(closed({ branches: ['b_es7_0'] }), undefined, 'a backport elsewhere');
   assert.equal(closed({ branches: undefined }), undefined, 'the branches are not known');
   assert.equal(closed({ changeId: undefined }), undefined);
   const other = new GerritLinks(options); await other.load();

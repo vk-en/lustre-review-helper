@@ -48,13 +48,13 @@ async function setup(t) {
   const calls = async () => (await fs.readFile(callFile, 'utf8').catch(() => '')).split('\n').filter(Boolean);
 
   const runs = path.join(repo.directory, 'storage', 'runs'), names = new Map();
-  const review = async (name, { sha, number }) => {
+  const review = async (name, { sha, number, landsOn }) => {
     const run = crypto.randomUUID(), key = number ? `gerrit:${number}:1` : sha, directory = path.join(runs, run);
     names.set(run, name);
     await fs.mkdir(path.join(directory, 'artifacts'), { recursive: true });
     await fs.writeFile(path.join(directory, 'run.json'), JSON.stringify({ id: run, repo: root, directory, agent: 'codex', status: 'completed', mode: 'full',
       repository: crypto.createHash('sha256').update(root).digest('hex').slice(0, 16), startedAt: '2026-12-01T10:00:00.000Z', finishedAt: '2026-12-01T10:05:00.000Z',
-      commits: [key], subjects: [{ sha: key, subject: name }], log: '',
+      commits: [key], subjects: [{ sha: key, subject: name }], log: '', ...(landsOn ? { landsOn: { [sha]: { project: PROJECT, branch: landsOn } } } : {}),
       ...(number ? { gerritPatches: [{ id: key, number, patchset: 1, project: PROJECT, branch: 'b9_0', revision: 'e'.repeat(40), subject: name,
         url: `https://review.whamcloud.com/c/${PROJECT}/+/${number}/1` }] } : {}),
       results: [{ sha: sha || 'e'.repeat(40), ...(number ? { target: key } : {}), status: 'clean', comments: [] }] }));
@@ -63,7 +63,7 @@ async function setup(t) {
   const kept = async () => (await fs.readdir(runs)).map(run => names.get(run)).sort();
 
   const activate = shown => extension(t, { directory: repo.directory, root, head: start, settings: { gerritPath }, shown });
-  return { directory: repo.directory, start, commit, gerrit, calls, review, kept, activate };
+  return { directory: repo.directory, git: repo.git, start, commit, gerrit, calls, review, kept, activate };
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 400));
 
@@ -213,5 +213,40 @@ test('a cached abandonment cannot delete a local report before Gerrit confirms i
     clock.ahead += HOUR + 1000;
     minute();
     await until(async () => !(await kept()).length);
+  } finally { await stop(); }
+});
+
+test('the report of an open backport stays when the original lands on a closer branch', async t => {
+  const { directory, git, start, commit, gerrit, review, kept, activate } = await setup(t), now = Date.now(), day = 24 * HOUR;
+  const remote = (name, sha) => git('update-ref', `refs/remotes/origin/${name}`, sha);
+  remote('main', commit(start, 'LU-2 fix', 2));
+  remote('stable', commit(commit(start, 'LU-9 stable'), 'LU-9 stable again'));
+  const saved = commit(start, 'LU-2 fix, backport', 2, now - 9 * day), old = commit(start, 'LU-2 fix, first backport', 2, now - 8 * day);
+  await review('saved', { sha: saved, landsOn: 'stable' });
+  const run = await review('old', { sha: old });
+  await fs.mkdir(path.join(directory, 'storage', 'runs', run, 'artifacts', 'markdown'));
+  await fs.writeFile(path.join(directory, 'storage', 'runs', run, 'artifacts', 'markdown', 'old.md'), '# Review');
+  await fs.writeFile(path.join(directory, 'storage', 'runs', run, 'artifacts', 'summary.json'),
+    JSON.stringify({ old: { local: true, sha: old, status: 'clean', markdown: 'markdown/old.md' } }));
+  // Gerrit knows only the original, which landed after both were made.
+  await gerrit({ changes: [{ number: 302, changeId: id(2), branch: 'main', status: 'MERGED', closed: gerritDate(now - day) }] });
+  const { minute, clock, errors, stop, receive, last } = await activate([]);
+  try {
+    await until(() => last().history?.length === 2);
+    minute(); await settle();
+    assert.deepEqual(await kept(), ['old', 'saved']);
+    const { id: report } = last().history.find(entry => entry.id.startsWith(run));
+    await receive({ type: 'section', value: 'history' });
+    await receive({ type: 'history', id: report });
+    await until(() => last().run?.hasReport);
+    await receive({ type: 'reports' });
+    assert.deepEqual(errors, [], 'it opens');
+
+    // The backport lands: the saved branch is enough, the old review still names none.
+    remote('stable', commit(git('rev-parse', 'refs/remotes/origin/stable'), 'LU-2 fix, landed', 2));
+    clock.ahead = 601000;
+    minute(); await until(async () => !(await kept()).includes('saved'));
+    await settle();
+    assert.deepEqual(await kept(), ['old'], 'nothing says which branch it was made for');
   } finally { await stop(); }
 });

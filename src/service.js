@@ -6,7 +6,7 @@ const crypto = require('node:crypto');
 const { spawn, execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { EventEmitter } = require('node:events');
-const { resolveCommit, listCommits, readFileAtCommit, git } = require('./git');
+const { resolveCommit, listCommits, readFileAtCommit, targetBranches, git } = require('./git');
 const { BatchProgress } = require('./progress');
 const { createAgentLauncher, executable } = require('./codex');
 const { LiveUsage } = require('./telemetry');
@@ -15,7 +15,7 @@ const { subjects: reviewSubjects } = require('./history');
 const { gerritTarget, summaryEntry, resultKey } = require('./review-targets');
 const { reviewSignature, signedReport } = require('./signature');
 const { t } = require('./l10n');
-const { verifyPatchProjects } = require('./gerrit-project');
+const { repositoryProject, verifyPatchProjects } = require('./gerrit-project');
 
 const ACTIVE = new Set(['running', 'cancelling']);
 const SHA = /^[a-f0-9]{40,64}$/;
@@ -97,6 +97,14 @@ async function samePatch(repo, earlier, sha) {
   if (earlier === sha) return true;
   try { return /^\s*1:\s+[0-9a-f]+\s+=\s+1:\s+[0-9a-f]+/.test(await git(repo, ['range-diff', '--no-color', '--creation-factor=999', `${earlier}^!`, `${sha}^!`])); }
   catch { return false; }
+}
+
+// The Gerrit project and branch each local commit is made for, saved with its
+// review: later, more branches can hold its starting point, and its Change-Id
+// can land on a neighbouring one. Only what is certain now is saved.
+async function landingBranches(repo, commits) {
+  const [branches, project] = await Promise.all([targetBranches(repo, commits).catch(() => new Map()), repositoryProject(repo).catch(() => undefined)]);
+  return Object.fromEntries([...branches].map(([sha, branch]) => [sha, { ...(project ? { project } : {}), branch }]));
 }
 
 function reviewArguments(options, runDirectory) {
@@ -435,6 +443,7 @@ class ReviewService extends EventEmitter {
       const subjects = localCommits.length ? (await git(repo.path, ['log', '--no-walk', '--format=%H%x00%s', ...localCommits, '--']))
         .trim().split('\n').map(line => { const [sha, subject] = line.split('\0'); return { sha, subject }; }) : [];
       subjects.push(...patches.map(p => ({sha:p.id, subject:p.subject})));
+      const landsOn = localCommits.length ? await landingBranches(repo.path, localCommits) : {};
       const agent = input.agent || 'codex';
       if (!['codex', 'claude', 'auggie'].includes(agent)) throw new Error('Review agent must be codex, claude or auggie.');
       const settings = await this.settings(agent);
@@ -469,6 +478,7 @@ class ReviewService extends EventEmitter {
       }
       const run = { id, repository: repo.id, repo: repo.path, commits, subjects, tickets: tickets(subjects.map(c => c.subject)),
         ...(patches.length ? {gerritPatches:patches, localCommits} : {}), ...(since ? { since } : {}),
+        ...(Object.keys(landsOn).length ? { landsOn } : {}),
         agent, ...(account && agent === 'claude' ? { account } : {}), ...(account && agent !== 'claude' && conflictReport ? { conflictAccount: account } : {}),
         model: model.id, modelName: model.name, effort, mode, lenses,
         ...(settings.lreviewVersion ? { lreviewVersion: settings.lreviewVersion } : {}), status: 'running', startedAt: new Date().toISOString(),
@@ -694,7 +704,7 @@ class ReviewService extends EventEmitter {
     if (run.gerritPatches) run.gerritPatches = run.gerritPatches.filter(patch => keep(patch.id));
     if (run.subjects) run.subjects = run.subjects.filter(subject => keep(subject.sha));
     if (Array.isArray(run.localCommits)) run.localCommits = run.localCommits.filter(keep);
-    for (const key of drop) { delete run.progress?.items?.[key]; delete run.usage?.byCommit?.[key]; }
+    for (const key of drop) { delete run.landsOn?.[key]; delete run.progress?.items?.[key]; delete run.usage?.byCommit?.[key]; }
     await removeArtifacts(path.join(directory, 'artifacts'), patterns);
     await this.persist(run);
     return true;

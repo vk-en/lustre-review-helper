@@ -143,6 +143,27 @@ test('selected commits are pinned, run with real argv, and returned to both clie
   assert.equal(JSON.parse(await fs.readFile(path.join(result.directory, 'run.json'))).status, 'completed');
 });
 
+test('the branch a commit was made for is saved with its review only when it is certain', async t => {
+  const { repo, first, second, service } = await setup(t);
+  const third = await repo.commit('newest\n', 'LU-3: newest');
+  repo.git('update-ref', 'refs/remotes/origin/stable', first);
+  const review = async () => {
+    const run = await service.start({ commits: ['HEAD~1', 'HEAD'] });
+    await until(() => service.get(run.id).status === 'completed');
+    return JSON.parse(await fs.readFile(path.join(run.directory, 'run.json')));
+  };
+  const run = await review(), landsOn = { project: 'fs/lustre-release', branch: 'stable' };
+  assert.deepEqual(run.landsOn, { [second]: landsOn, [third]: landsOn });
+  await service.discard(run.id, [second]);
+  assert.deepEqual(service.get(run.id).landsOn, { [third]: landsOn });
+
+  repo.git('update-ref', 'refs/remotes/origin/main', first);
+  assert.equal((await review()).landsOn, undefined, 'it can be meant for either');
+  repo.git('config', `branch.${repo.git('branch', '--show-current')}.remote`, 'origin');
+  repo.git('config', `branch.${repo.git('branch', '--show-current')}.merge`, 'refs/heads/main');
+  assert.equal((await review()).landsOn[third].branch, 'main');
+});
+
 test('a review stays active until its final run.json is in place', async t => {
   const { service } = await setup(t);
   const run = await service.start({ commits: ['HEAD'] });

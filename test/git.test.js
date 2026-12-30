@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { repository } = require('./helpers');
-const { listCommits, currentBranch, resolveCommit, readFileAtCommit, safeGitPath, branchBase, mergedCommits, landedCommits, holdingBranches } = require('../src/git');
+const { listCommits, currentBranch, resolveCommit, readFileAtCommit, safeGitPath, branchBase, mergedCommits, landedCommits, targetBranches, holdingBranches } = require('../src/git');
 
 test('recent commits are bounded, newest first, and preserve unusual subjects', async t => {
   const repo = await repository(t);
@@ -96,6 +96,7 @@ test('the branches a commit can be meant for are those that hold its starting po
 test('a reviewed commit landed when its own base branch has it or its Change-Id; an amended version or a backport has not', async t => {
   const repo = await repository(t);
   const id = n => `I${String(n).repeat(40)}`;
+  repo.git('remote', 'add', 'origin', 'https://example.invalid/origin.git');
   const base = await repo.commit('one\n', 'LU-1 base');
   const landed = await repo.commit('two\n', `LU-2 landed\n\nChange-Id: ${id(2)}`);
   const picked = await repo.commit('three\n', `LU-3 picked\n\nChange-Id: ${id(3)}`);
@@ -113,8 +114,33 @@ test('a reviewed commit landed when its own base branch has it or its Change-Id;
     { sha: firstTry, changeId: id(4) }, { sha: backport, changeId: id(3) }]);
   assert.deepEqual([...found.landed].sort(), [base, landed, picked].sort(),
     'the amended first try is off the current branch but has not landed, and the backport is checked against its own branch');
-  assert.equal(found.bases.get(firstTry), 'origin/main');
-  assert.equal(found.bases.get(backport), 'origin/stable');
+  assert.equal(found.targets.get(firstTry), 'main');
+  assert.equal(found.targets.get(backport), 'stable');
   repo.git('update-ref', '-d', 'refs/remotes/origin/main'); repo.git('update-ref', '-d', 'refs/remotes/origin/stable');
   assert.deepEqual([...(await landedCommits(repo.directory, [{ sha: base }])).landed], [], 'no base branch, nothing landed');
+});
+
+test('a backport is not taken for landed when its change is on the neighbouring branch only', async t => {
+  const repo = await repository(t), id = `I${'5'.repeat(40)}`;
+  repo.git('remote', 'add', 'origin', 'https://example.invalid/origin.git');
+  const base = await repo.commit('one\n', 'LU-1 base');
+  const tree = repo.git('rev-parse', `${base}^{tree}`);
+  const commit = (parent, subject, change) => repo.git('commit-tree', tree, '-p', parent, '-m', change ? `${subject}\n\nChange-Id: ${change}` : subject);
+  const remote = (name, sha) => repo.git('update-ref', `refs/remotes/origin/${name}`, sha);
+  // main is closer to the commit than the branch it is for: one commit against two.
+  const main = commit(base, 'LU-5 fix', id), stable = commit(commit(base, 'LU-6 stable'), 'LU-7 stable');
+  remote('main', main); remote('stable', stable);
+  const backport = await repo.commit('two\n', `LU-5 fix, backport\n\nChange-Id: ${id}`);
+  const landed = async target => [...(await landedCommits(repo.directory, [{ sha: backport, changeId: id, target }])).landed];
+  assert.equal((await targetBranches(repo.directory, [backport])).size, 0, 'two branches hold its start, and nothing says which one it is for');
+  assert.deepEqual(await landed(), [], 'an old review without a branch stays');
+  assert.deepEqual([await landed('stable'), await landed('main')], [[], [backport]], 'the saved branch decides');
+  repo.git('branch', '--set-upstream-to=origin/stable');
+  assert.deepEqual([...await targetBranches(repo.directory, [backport])], [[backport, 'stable']]);
+  assert.deepEqual(await landed(), [], 'the upstream of its branch decides for an old review');
+  repo.git('switch', '-qc', 'other', base); repo.git('branch', '-q', '--track', 'second', 'origin/main'); repo.git('branch', '-qf', 'second', backport);
+  repo.git('branch', '-q', '--set-upstream-to=origin/main', 'second');
+  assert.equal((await targetBranches(repo.directory, [backport])).size, 0, 'two branches with different upstreams have it');
+  remote('stable', commit(stable, 'LU-5 fix', id));
+  assert.deepEqual([await landed(), await landed('stable')], [[backport], [backport]], 'on every branch, it landed whichever was meant');
 });

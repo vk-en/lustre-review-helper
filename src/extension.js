@@ -657,21 +657,31 @@ async function activate(context) {
       const linkStates = new Map();
       const local = localCommits(own, repo);
       for (const sha of local) await identify(repo.path, sha);
+      // The branch each commit was made for, as its review saved it. Reviews
+      // that disagree, or that were made for another project, say nothing.
+      const project = repo.id === selectedRepository?.id ? projectInfo?.project : await repositoryProject(repo.path).catch(() => undefined);
+      const targets = new Map(), unclear = new Set();
+      for (const run of own) for (const [sha, saved] of Object.entries(run.landsOn || {})) {
+        if (saved.project && project && saved.project !== project || (targets.get(sha) ?? saved.branch) !== saved.branch) unclear.add(sha);
+        targets.set(sha, saved.branch);
+      }
+      const clear = local.filter(sha => !unclear.has(sha));
       const last = localChecks.get(repo.id);
-      if (!last || Date.now() - last.at >= 600000 || local.some(sha => !last.known.has(sha))) {
-        const found = await landedCommits(repo.path, local.map(sha => ({ sha, changeId: localChangeIds.get(sha) || undefined })))
-          .catch(() => ({ landed: new Set(), bases: new Map() }));
-        localChecks.set(repo.id, { at: Date.now(), known: new Set(local), ...found });
+      if (!last || Date.now() - last.at >= 600000 || clear.some(sha => !last.known.has(sha))) {
+        const found = await landedCommits(repo.path, clear.map(sha => ({ sha, changeId: localChangeIds.get(sha) || undefined, target: targets.get(sha) })))
+          .catch(() => ({ landed: new Set(), targets: new Map() }));
+        localChecks.set(repo.id, { at: Date.now(), known: new Set(clear), ...found });
       }
       const checked = localChecks.get(repo.id);
-      // A change that landed or was abandoned counts only on a branch the commit
-      // can be meant for: a backport keeps the Change-Id of a change landed elsewhere.
-      const project = repo.id === selectedRepository?.id ? projectInfo?.project : undefined;
-      if (project) await locate(repo.path, local.map(sha => ({ sha })));
-      if (project) for (const sha of local) {
-        const base = checked.bases.get(sha), changeId = localChangeIds.get(sha) || undefined;
-        const closed = links.closed(project, located(repo.path, { sha, changeId, committedAt: localDates.get(sha), base: base?.slice(base.indexOf('/') + 1) }));
-        if (closed) linkStates.set(sha, closed);
+      // A change that landed or was abandoned counts only on the branch the
+      // commit was made for: a backport keeps the Change-Id of a change landed elsewhere.
+      if (repo.id === selectedRepository?.id && project) {
+        await locate(repo.path, clear.map(sha => ({ sha })));
+        for (const sha of clear) {
+          const closed = links.closed(project, located(repo.path, { sha, changeId: localChangeIds.get(sha) || undefined,
+            committedAt: localDates.get(sha), target: checked.targets.get(sha) }));
+          if (closed) linkStates.set(sha, closed);
+        }
       }
       // Two open repositories can contain the same commit on different branches.
       for (const [id, keys] of cleanupPlan({ runs: own, statuses, links: linkStates, landed: checked.landed })) drop.set(id, keys);
