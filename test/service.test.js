@@ -599,7 +599,8 @@ test('the conflicts report of lreview is kept without its error text', async t =
   assert.deepEqual((await collect({ status: 'failed', report: null, error: 'advisor: SECRET', cost_usd: null })).conflictReport, { failed: true, costUsd: null });
   assert.deepEqual((await collect({ status: 'error', error: 'gerrit conflicts exited 1: SECRET' })).conflictReport, { failed: true, costUsd: null });
   assert.deepEqual((await collect({ status: 'report', report: '' })).conflictReport, { failed: true, costUsd: null });
-  for (const record of [null, undefined, { status: 'clean', collisions: [] }]) assert.equal((await collect(record)).conflictReport, undefined);
+  assert.deepEqual((await collect({ status: 'clean', collisions: [] })).conflictReport, { clean: true }, 'asked for, and not needed');
+  for (const record of [null, undefined]) assert.equal((await collect(record)).conflictReport, undefined);
   const conflicts = { checkedAt: '2026-12-29T00:00:00.000Z', data: { rows: [] } };
   const kept = await collect(null, [{ target: 'gerrit:64086:2', sha, status: 'clean', conflicts }]);
   assert.deepEqual(kept.conflicts, conflicts, 'reading the results again keeps what was found beside the review');

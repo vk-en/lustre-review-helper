@@ -169,7 +169,7 @@ for (const agent of ['auggie', 'codex', 'claude']) test(`installed lreview start
 // Installed lreview with Gerrit, gerrit-cli and the agents replaced. Without
 // `claude` on PATH it used to find the conflicts and then fail to report them.
 for (const [agent, wanted] of [['auggie', 'on'], ['auggie', 'off'], ['auggie', 'signed out'], ['codex', 'on'], ['codex', 'off'], ['codex', 'signed out'], ['codex', 'account'], ['claude', 'account'],
-  ['claude', 'on'], ['claude', 'off']]) test(`installed lreview, ${agent} review of a conflicting Gerrit patch, conflicts report ${wanted}`, {
+  ['claude', 'on'], ['claude', 'off'], ['codex', 'not needed']]) test(`installed lreview, ${agent} review of a ${wanted === 'not needed' ? 'clean' : 'conflicting'} Gerrit patch, conflicts report ${wanted}`, {
   skip: !process.env.LREVIEW_TEST_EXECUTABLE && 'Set LREVIEW_TEST_EXECUTABLE to an installed lreview.',
 }, async t => {
   let service;
@@ -206,7 +206,7 @@ if client:
   const gerrit = await script(tools, 'gerrit', `
     if (process.argv[2] !== 'conflicts') process.exit(2);
     console.log(JSON.stringify({ change: 101, patchset: 1, branch: 'master', status: 'ok', silent_only: [], watch: [], errors: [],
-      counts: { candidates: 1, tried: 1 }, conflicts: [{ cn: 202, subject: 'Other change', files: ['file.c'], landing: 'conflict/conflict' }] }));
+      counts: { candidates: 1, tried: 1 }, conflicts: ${JSON.stringify(wanted === 'not needed' ? [] : [{ cn: 202, subject: 'Other change', files: ['file.c'], landing: 'conflict/conflict' }])} }));
   `);
   const reviewer = `
     const cp = require('child_process'), fs = require('fs');
@@ -243,7 +243,7 @@ if client:
   service = new ReviewService({ storage: path.join(repo.directory, 'runs'),
     findConflicts: async patch => ({ number: patch.number, rows: [{ number: 202, kind: 'merge' }] }),
     settings: async () => ({ lreview: process.env.LREVIEW_TEST_EXECUTABLE, promptsDir: prompts, jobs: 1, timeout: 60, mode: 'light',
-      conflictReport: wanted !== 'off', gerrit, ...(['on', 'account'].includes(wanted) ? { claude } : {}), ...(wanted === 'account' ? { account } : {}), [agent]: binary }),
+      conflictReport: wanted !== 'off', gerrit, ...(['on', 'account', 'not needed'].includes(wanted) ? { claude } : {}), ...(wanted === 'account' ? { account } : {}), [agent]: binary }),
     discoverModels: async () => [{ id: agent === 'codex' ? 'gpt-6.1-sol' : 'opus', name: 'Test', isDefault: true, efforts: ['medium'] }] });
   await service.initialize();
   service.setRepositories([repo.directory]);
@@ -269,8 +269,8 @@ if client:
     const summary = JSON.parse(await fs.readFile(path.join(done.directory, 'artifacts', 'summary.json'), 'utf8'));
     assert.equal(Object.values(summary)[0].conflicts.status, 'report');
   } else {
-    assert.equal(started, '', 'no Claude session without permission');
-    assert.equal(result.conflictReport, undefined);
+    assert.equal(started, '', 'no Claude session without permission or conflicts');
+    assert.deepEqual(result.conflictReport, wanted === 'not needed' ? { clean: true } : undefined);
     assert.doesNotMatch(text, /Landing conflicts/);
     assert.equal(/No conflicts report: Claude Code is not connected/.test(done.log), wanted === 'signed out');
   }

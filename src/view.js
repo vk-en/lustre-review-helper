@@ -154,7 +154,7 @@ function pageHtml(webview, vscode, extensionUri, l10n, language) {
       <section aria-label="Conflicts report">
         <hr class="settings-divider">
         <span id="conflictReportWrap" class="button-tip setting-tip"><label class="signature-details"><input id="conflictReport" type="checkbox" aria-describedby="conflictReportHint conflictReportTip"><span>Write a conflicts report</span></label><span id="conflictReportTip" role="tooltip" hidden></span></span>
-        <p id="conflictReportHint" class="hint">For a Gerrit patch that conflicts with other open changes, Claude Code writes how to resolve it, whichever agent reviews. The report is published with the review. Works only with Claude Code for now.</p><p id="conflictReportAccount" class="hint" hidden></p>
+        <p id="conflictReportHint" class="hint">If the review of a Gerrit patch finds conflicts with other open changes, Claude Code writes how to resolve them, whichever agent reviews. The report is published with the review. Without conflicts, and for local commits, there is none. Works only with Claude Code for now.</p><p id="conflictReportAccount" class="hint" hidden></p>
       </section>
       <section class="statistics-settings" aria-label="Reset usage statistics">
         <hr class="settings-divider">

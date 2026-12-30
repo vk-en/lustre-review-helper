@@ -210,7 +210,9 @@ async function finishedResult(run, key, slug, item) {
 }
 
 // What became of the conflicts report; lreview's own error text stays in the log.
+// clean: it was asked for, and there was nothing to resolve.
 function conflictReport(record) {
+  if (record?.status === 'clean') return { clean: true };
   if (!['report', 'failed', 'error'].includes(record?.status)) return;
   const text = record.status === 'report' && typeof record.report === 'string' ? record.report.trim() : '';
   return { ...(text ? { text } : { failed: true }), costUsd: Number.isFinite(record.cost_usd) ? record.cost_usd : null };

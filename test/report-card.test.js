@@ -39,6 +39,25 @@ test('conflicts are offered for an open change: a Gerrit review, or a local comm
   assert.equal(hasOpenChange({}), false);
 });
 
+test('the card says that no conflicts report was needed, until the conflicts are checked again', () => {
+  const element = (tag, text) => ({ text, children: [], append(...items) { this.children.push(...items); }, addEventListener() {} });
+  const names = ['element', 't', 'send', 'foldable', 'known', 'price', 'conflictList'];
+  const patchConflicts = Function(...names, `${cut('function patchConflicts(', '\n}\n')}\nreturn patchConflicts;`)(element, text => text, () => {},
+    (key, text) => element('details', text), value => value !== null, value => `$${value}`, section => section.append(element('p', 'The list')));
+  const lines = (conflictReport, conflictScan) => patchConflicts({ id: 'r', conflictScan, results: [{ conflicts: { data: {} }, conflictReport }] }).children.slice(1).map(item => item.text);
+  assert.deepEqual(lines({ clean: true }), ['The list', 'No conflicts report was needed.']);
+  assert.deepEqual(lines({ clean: true }, { data: {} }), ['The list'], 'the new check has its own result');
+  assert.deepEqual(lines(undefined), ['The list'], 'not asked for');
+  assert.deepEqual(lines({ failed: true }), ['Claude Code could not write the conflicts report. See the review log.', 'The list']);
+  assert.deepEqual(lines({ text: 'Move it.', costUsd: 1 }), ['Conflicts report by Claude Code · $1', 'The list']);
+});
+
+test('a Merge Conflict is explained alike on every card, with the open patches below it', () => {
+  assert.equal(page.match(/conflictWords\(/g).length, 3);
+  const words = Function('t', `${cut('const conflictWords =', '{ ps, branch });\n')}return conflictWords;`)((text, values) => text.replace(/\{(\w+)\}/g, (all, name) => values[name]));
+  assert.match(words(2, 'b_es7_0'), /^Gerrit cannot merge PS 2 into b_es7_0 on its own\. If it builds on patches that are still open, .*Otherwise it needs a rebase\.$/);
+});
+
 test('files with inherited problems are listed like the others', () => {
   const findingFiles = Function(`${cut('const FINDING_ORDER =', ';\n')}${cut('const commitFile =', ';\n')}${cut('const findingKind =', ';\n')}${cut('function findingFiles(', '\n}\n')}\nreturn findingFiles;`)();
   assert.deepEqual(findingFiles({ results: [{ comments: [{ file: 'COMMIT_MSG', message: '(minor) No Fixes: tag.' },

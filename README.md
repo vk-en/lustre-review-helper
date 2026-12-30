@@ -324,8 +324,8 @@ track of who reviewed what, which patchset you reviewed and what changed since.
 - Every review remembers the patchset it reviewed. When Gerrit has a newer
   one, it shows `PS 2 → 3`: **orange** when the new patchset changes a file
   with findings, grey when it leaves them alone.
-- A **Merge conflict** chip when Gerrit can no longer merge the change into
-  its branch.
+- A **Merge conflict** chip when Gerrit cannot merge the change into its
+  branch on its own: it needs a rebase, or the open patches below it to land.
 - **Hide outdated** leaves out the reviews Gerrit has moved past.
 
 </td>

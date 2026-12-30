@@ -1393,6 +1393,10 @@ function linkWords(commit) {
       link.reason === 'project' ? t('This repository has no Gerrit project.') : t('No change on Gerrit has this commit’s Change-Id.')];
   }
 }
+// Gerrit tries each change without its parents, so a patch in the middle of an
+// open series can have a Merge Conflict that ends when its parents land.
+const conflictWords = (ps, branch) =>
+  t('Gerrit cannot merge PS {ps} into {branch} on its own. If it builds on patches that are still open, they may only have to land first. Otherwise it needs a rebase.', { ps, branch });
 function commitCard(commit) {
   const [label, tone, words] = linkWords(commit);
   const chips = element('div', undefined, 'tip-row');
@@ -1404,9 +1408,7 @@ function commitCard(commit) {
   const when = new Date(commit.date);
   if (!Number.isNaN(when.getTime())) { const time = element('span', undefined, 'qowner'); time.append(qicon('clock'), element('span', when.toLocaleString(LOCALE))); meta.append(time); }
   const branch = link.branch || state.mergedBase?.replace(/^[^/]+\//, '') || t('its branch');
-  const conflict = link.conflict ? [element('div', link.state === 'current' ?
-    t('Gerrit cannot merge patchset {ps} into {branch}. Rebase onto the latest {branch} and upload a new patchset.', { ps: link.ps, branch }) :
-    t('Gerrit cannot merge patchset {ps} into {branch}. Once your local version is rebased onto the latest {branch}, upload it as a new patchset.', { ps: link.ps, branch }), 'tip-line bad')] : [];
+  const conflict = link.conflict ? [element('div', conflictWords(link.ps, branch), 'tip-line bad')] : [];
   return [element('div', commit.subject, 'tip-subject'), chips, element('div', words, `tip-line ${tone}`), ...conflict, meta,
     element('div', commit.sha, 'tip-sha'), element('div', commit.gerrit?.number ? t('Click the subject to open the diff, the link to open Gerrit.') : t('Click the subject to open the diff.'), 'tip-hint')];
 }
@@ -1751,6 +1753,8 @@ function patchConflicts(run) {
   } else if (report?.failed) section.append(element('p', t('Claude Code could not write the conflicts report. See the review log.'), 'hint error'));
   const data = scan ? scan.data : saved?.data;
   if (data) conflictList(section, run, data, { busy: scan?.busy, checkedAt: data === saved?.data ? saved.checkedAt : undefined });
+  // Of the review, so not under the results of a later check.
+  if (report?.clean && !scan) section.append(element('p', t('No conflicts report was needed.'), 'hint'));
   return section;
 }
 function conflictList(section, run, data, { busy, checkedAt }) {
@@ -1818,14 +1822,14 @@ function renderHistoryStats(run, id = 'historyStats') {
       touched.length ? t('The newer patchset changes a file with findings.') : live.changed ? t('The newer patchset leaves the files with findings alone.') : t('Checking which files the newer patchset changed…')));
     else strip.append(chip(`PS ${patch.patchset}`, 'ps'));
     if (live.status === 'MERGED') strip.append(chip(t('Merged'), 'blue', 'check'));
-    if (live.conflict) strip.append(chip(t('Merge conflict'), 'bad', 'alert', t('Gerrit cannot merge PS {ps} into {branch}: it needs a rebase.', { ps: live.current || patch.patchset, branch: patch.branch || t('its branch') })));
+    if (live.conflict) strip.append(chip(t('Merge conflict'), 'bad', 'alert', conflictWords(live.current || patch.patchset, patch.branch || t('its branch'))));
     if (live.status === 'ABANDONED') strip.append(chip(t('Abandoned'), 'muted'));
     if (live.replyAt) strip.append(chip(t('Owner {age}', { age: age(live.replyAt) }), 'replied', 'reply', t('The owner replied {date}', { date: shortDate(live.replyAt) })));
     if (patch.owner) strip.append(place('person', patch.owner, t('Change owner')));
     if (patch.branch) strip.append(place('branch', patch.branch, t('Target branch: {branch}', { branch: patch.branch })));
   } else {
     strip.append(chip(String(live.sha || run.reportSha || '').slice(0, 7), 'ps sha'), linkChip(live.link));
-    if (live.link?.conflict) strip.append(chip(t('Merge conflict'), 'bad', 'alert', t('Gerrit cannot merge PS {ps} into {branch}: rebase and upload a new patchset.', { ps: live.link.ps, branch: live.link.branch || t('its branch') })));
+    if (live.link?.conflict) strip.append(chip(t('Merge conflict'), 'bad', 'alert', conflictWords(live.link.ps, live.link.branch || t('its branch'))));
     if (run.since) strip.append(chip(t('since {sha}', { sha: run.since.slice(0, 7) }), 'blue', 'since', t('Reviewed only what changed since {sha}', { sha: run.since })));
   }
   top.append(strip);

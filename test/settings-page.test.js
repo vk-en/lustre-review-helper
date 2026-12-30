@@ -67,7 +67,7 @@ test('the conflicts report can be chosen only while Claude Code is connected, an
   }
   // The tooltip is drawn by .button-tip on hover and on focus.
   assert.match(other, /<span id="conflictReportWrap" class="button-tip[^"]*"><label[^>]*><input id="conflictReport" type="checkbox"/);
-  assert.match(other, /<p id="conflictReportHint" class="hint">[^<]*Works only with Claude Code for now\.<\/p>/);
+  assert.match(other, /<p id="conflictReportHint" class="hint">[^<]*Without conflicts, and for local commits, there is none\. Works only with Claude Code for now\.<\/p>/);
 });
 
 test('the signature is set at the end of the Agent tab, connected agent or not', () => {

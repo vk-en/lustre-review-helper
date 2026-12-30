@@ -182,8 +182,9 @@ host. The existing lreview backend depends on POSIX process groups and
   another version), blue once merged, grey when there is no Change-Id or no
   such change, or when Gerrit gave no clear answer (the hover details say which). When the commit is the change's current patchset but Gerrit
   cannot merge it (Merge Conflict), one link of the chain turns red, and the
-  hover details add a Merge conflict chip with a hint to rebase onto the
-  latest branch and upload a new patchset. That needs gerrit-cli 0.2.45 or
+  hover details add a Merge conflict chip. Gerrit tries a change without its
+  parents, so in a series that is still open the conflict may end when the
+  parents land; otherwise the change needs a rebase. That needs gerrit-cli 0.2.45 or
   newer, whose `gerrit info` reports `mergeable`; an older one shows no
   conflict. Clicking the icon opens the change. Lookups use `gerrit search` and `gerrit info`, run in
   the background, are shared by all windows and checked again every five
@@ -310,7 +311,9 @@ host. The existing lreview backend depends on POSIX process groups and
   so for reviews by Codex and Augment too, on Claude's default model, and for
   reviews by Claude Code on the review's model. The report is on the review's
   card, in its Markdown report and in the message published to Gerrit. Its cost
-  is shown on the card and is not part of the review's own cost. The checkbox
+  is shown on the card and is not part of the review's own cost. Without
+  conflicts no session starts, and the card says that no report was needed.
+  Local commits get no report. The checkbox
   needs a connected Claude Code; without one it is disabled and says why, and
   reviews run without the report. MCP reviews follow the same setting.
   A square log icon, Start review and (during reviews) Cancel share a row
