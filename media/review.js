@@ -1220,7 +1220,7 @@ function queueCheckbox(item) {
   box.disabled = !!reason;
   box.title = reason || (item.selected ? t('Remove from the review') : t('Review PS {ps}', { ps: item.ps }));
   box.setAttribute('aria-label', t('Review change {number}: {subject}', { number: item.number, subject: item.subject }));
-  box.addEventListener('change', () => send('queueSelect', { number: item.number, checked: box.checked }));
+  box.addEventListener('change', () => send('queueSelect', { number: item.number, ps: item.ps, checked: box.checked }));
   return box;
 }
 function iconButton(name, label, className, action) {
@@ -2635,7 +2635,7 @@ window.addEventListener('message', event => {
     !state.lreview || state.lreview.status === 'checking' ? t('Checking lreview installation…') :
     state.lreview.status === 'outdated' ? t('Update lreview to {version} or newer.', { version: state.lreview.minimum }) :
     !state.lreview.installed ? t('Install lreview or configure Lustre Review: Lreview Path in VS Code settings.') :
-    state.gerritPatches?.pending ? t('Wait for the Gerrit patch details to finish loading.') :
+    state.gerritPatches?.pending || state.gerritPatches?.adding?.length ? t('Wait for the Gerrit patch details to finish loading.') :
     !state.selected && !state.gerritPatches?.items?.length ? t('Select at least one local commit or add a Gerrit patch.') :
     connection === 'checking' ? t('Checking the agent connection…') :
     connection !== 'connected' && state.agent === 'claude' && state.claudeAccount ? state.claudeAccount.status === 'removed' ?

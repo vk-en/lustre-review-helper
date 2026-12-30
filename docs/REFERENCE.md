@@ -198,7 +198,8 @@ host. The existing lreview backend depends on POSIX process groups and
   minutes; merged changes are final. Hovering a commit shows its details in
   color: subject, short hash, whether it is merged, its Gerrit state, author,
   date and full hash.
-  Selection survives refreshes and clears when a review finishes. Its header shows the selected commit count,
+  Selection survives refreshes. When a review started here finishes, its commits
+  leave the selection. Its header shows the selected commit count,
   including when Commits is collapsed.
 - **Gerrit patches:** three folder tabs. **Gerrit URL** adds a change by its
   URL, as described below. **Waiting Review** lists the open changes of the
@@ -245,7 +246,9 @@ host. The existing lreview backend depends on POSIX process groups and
   signs in List and Cards, dots one above the other in Groups, next to the
   build and tests mark.
   Tick a change to add its current patchset to the next review, as if its URL
-  was added. A change whose current patchset already has a published AI review
+  was added. The review gets the patchset the row shows: when a newer one was
+  uploaded, before or after the tick, the change is not selected any more and a
+  message says so. A change whose current patchset already has a published AI review
   cannot be ticked. A purple icon marks a finished AI review of the current
   patchset that is not published yet, from any window of the project: in this
   window it opens the report in Reports & History, otherwise it names the
@@ -284,7 +287,9 @@ host. The existing lreview backend depends on POSIX process groups and
   Each entry shows the full subject (including its ticket), the change owner
   returned by Gerrit CLI, and its change/patchset number. Use **×** to remove it.
   The header shows the count even when collapsed. The preparation list clears
-  on window reload and when a review finishes (including cancellation or failure).
+  on window reload; when a review started here finishes, however it ends, its
+  patches leave the list. A review an agent runs through MCP leaves the list and
+  the selected commits as they are.
   Duplicate changes are rejected. All entries
   in this list are selected for the next review; remove an entry to exclude it.
 - **Review:** shows **N local commit(s) selected** with titles and short SHAs,

@@ -957,5 +957,9 @@
  "Allow publishing PS {ps} of change #{number} again?": "¿Permitir publicar de nuevo el PS {ps} del cambio #{number}?",
  "Only when Gerrit has neither the comments nor the drafts of this review. A second publication repeats them.": "Solo si en Gerrit no están ni los comentarios ni los borradores de esta revisión. Una segunda publicación los repetiría.",
  "It is there": "Está allí",
- "It is not there": "No está allí"
+ "It is not there": "No está allí",
+ "PS {ps} is current now, not PS {listed}. Select the change again once the list shows it.": "El patchset actual es ahora PS {ps}, no PS {listed}. Vuelva a seleccionar el cambio cuando la lista lo muestre.",
+ "New patchsets were uploaded, so these changes are no longer selected: {list}. Select them again to review them.": "Se subieron patchsets nuevos, así que estos cambios ya no están seleccionados: {list}. Vuelva a seleccionarlos para revisarlos.",
+ "PS {ps} was uploaded, so the change is no longer selected. Select it again to review it.": "Se subió el PS {ps}, así que el cambio ya no está seleccionado. Vuelva a seleccionarlo para revisarlo.",
+ "Change #{number} has PS {ps} now. Select it again to review it.": "El cambio #{number} tiene ahora el PS {ps}. Vuelva a seleccionarlo para revisarlo."
 }

@@ -1035,5 +1035,9 @@
  "Allow publishing PS {ps} of change #{number} again?": "Разрешить повторную публикацию PS {ps} изменения #{number}?",
  "Only when Gerrit has neither the comments nor the drafts of this review. A second publication repeats them.": "Только если в Gerrit нет ни комментариев, ни черновиков этого обзора. Повторная публикация их продублирует.",
  "It is there": "Он там есть",
- "It is not there": "Его там нет"
+ "It is not there": "Его там нет",
+ "PS {ps} is current now, not PS {listed}. Select the change again once the list shows it.": "Теперь актуален PS {ps}, а не PS {listed}. Отметьте изменение снова, когда список его покажет.",
+ "New patchsets were uploaded, so these changes are no longer selected: {list}. Select them again to review them.": "Загружены новые патчсеты, поэтому отметка снята с изменений: {list}. Отметьте их снова, чтобы отправить на обзор.",
+ "PS {ps} was uploaded, so the change is no longer selected. Select it again to review it.": "Загружен PS {ps}, поэтому отметка с изменения снята. Отметьте его снова, чтобы отправить на обзор.",
+ "Change #{number} has PS {ps} now. Select it again to review it.": "У изменения #{number} теперь PS {ps}. Отметьте его снова, чтобы отправить на обзор."
 }

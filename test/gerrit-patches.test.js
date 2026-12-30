@@ -153,27 +153,55 @@ test('changes ticked in the review lists are read in parallel, and a failure nam
       return { number, url: `${origin}/${number}/1`, patchset: 1, subject: `Change ${number}`, owner: 'Owner',
         project: number === 4 ? 'other/project' : 'fs/lustre-release', branch: 'master' };
     } });
-  const all = [patches.addChange(1), patches.addChange(2), patches.addChange(3), patches.addChange(1), patches.addChange(4)];
+  const all = [patches.addChange(1, 1), patches.addChange(2, 1), patches.addChange(3, 1), patches.addChange(1, 1), patches.addChange(4, 1)];
   assert.deepEqual(patches.get().adding.sort(), [1, 2, 3, 4]);
   await patches.add(`${origin}/2`);
   assert.match(patches.get().message, /already in the list/, 'a pasted URL of a change being added is refused');
+  const idle = patches.idle();
   release(); await Promise.all(all);
+  assert.deepEqual((await idle).map(message => message.slice(0, 10)).sort(), ['Change #3:', 'Change #4:'], 'a review waits for them and learns what failed');
+  assert.deepEqual(await patches.idle(), []);
   assert.deepEqual(patches.get().items.map(item => item.number).sort(), [1, 2]);
   assert.deepEqual(reads.sort(), [`${origin}/1`, `${origin}/2`, `${origin}/3`, `${origin}/4`]);
   assert.deepEqual(patches.get().adding, []);
   assert.equal(patches.get().error, true);
   assert.match(patches.get().message, /^Change #(3|4): /);
-  await patches.addChange(1);
+  await patches.addChange(1, 1);
   assert.equal(reads.length, 4, 'a change already in the list is not read again');
-  await patches.addChange(0); await patches.addChange(1.5);
+  await patches.addChange(0, 1); await patches.addChange(1.5, 1); await patches.addChange(5);
   assert.equal(reads.length, 4);
 
   // Clearing the list abandons changes still being read.
   let hold; const held = new Promise(resolve => { hold = resolve; });
   const slow = new GerritPatches({ find: async () => 'gerrit', cwd: () => repo.directory, changed: () => {},
     read: async () => { await held; return { number: 9, url: `${origin}/9/1`, patchset: 1, subject: 'Late', project: 'fs/lustre-release' }; } });
-  const late = slow.addChange(9);
+  const late = slow.addChange(9, 1);
   slow.clear();
   hold(); await late;
   assert.deepEqual(slow.get().items, []);
+});
+
+test('only the patchset a row showed is added, and it leaves when the row moves on', async t => {
+  const repo = await repository(t), outdated = [];
+  repo.git('remote', 'add', 'origin', 'https://review.whamcloud.com/fs/lustre-release');
+  let current = 2;
+  const patches = new GerritPatches({ find: async () => 'gerrit', cwd: () => repo.directory, changed: () => {}, outdated: number => outdated.push(number),
+    read: async (binary, url) => { const [, number, patchset = current] = /\/(\d+)(?:\/(\d+))?$/.exec(url); return { number: Number(number), url, patchset: Number(patchset), subject: 'x', project: 'fs/lustre-release' }; } });
+  const items = () => patches.get().items.map(item => [item.number, item.patchset]);
+  await patches.addChange(1, 1);
+  assert.deepEqual([items(), outdated], [[], [1]]);
+  assert.match(patches.get().message, /^Change #1: PS 2 is current now, not PS 1\./);
+  await patches.add(`${origin}/2/1`);
+  await patches.addChange(1, 2); await patches.addChange(3, 2);
+  assert.equal(patches.get().error, false);
+  assert.deepEqual(items(), [[2, 1], [1, 2], [3, 2]]);
+  const rows = ps => [{ number: 1, ps }, { number: 2, ps }, { number: 3, ps: 2 }];
+  assert.equal(patches.follow(rows(2)), undefined, 'a patchset added by URL stays');
+  assert.match(patches.follow(rows(3)), /^Change #1: PS 3 was uploaded/);
+  assert.deepEqual(items(), [[2, 1], [3, 2]]);
+  await patches.addChange(2, 2);
+  assert.deepEqual(items(), [[3, 2], [2, 2]], 'ticked in the list, it replaces the older patchset');
+
+  patches.take([{ number: 3, patchset: 2 }, { number: 2, patchset: 1 }]);
+  assert.deepEqual(items(), [[2, 2]], 'a finished review takes only its own patches');
 });

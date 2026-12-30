@@ -399,9 +399,9 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.deepEqual(messages.at(-1).queueFilters.waiting,['ready'],'the other filter stays');
   assert.deepEqual(JSON.parse(JSON.stringify(saved.get('queueAuthors'))),{'fs/lustre-release':{waiting:['Gerrit Author'],progress:[]}});
   await receive({type:'queueAuthors',project:'fs/lustre-release',tab:'waiting',authors:[]});
-  await receive({type:'queueSelect',number:99999,checked:true});
+  await receive({type:'queueSelect',number:99999,ps:2,checked:true});
   assert.equal(messages.at(-1).gerritPatches.items.length,0,'only listed changes can be ticked');
-  await receive({type:'queueSelect',number:64086,checked:true});
+  await receive({type:'queueSelect',number:64086,ps:2,checked:true});
   await until(() => messages.at(-1).gerritPatches.items.length===1 && !messages.at(-1).gerritPatches.adding.length);
   assert.equal(messages.at(-1).queue.waiting[0].selected,true);
   assert.equal(messages.at(-1).gerritPatches.items[0].patchset,2);
@@ -606,7 +606,8 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.equal(messages.at(-1).unreadCount, 2, 'its reports stay NEW');
   await receive({type:'section',value:'history'});
   assert.equal(messages.at(-1).section, 'history');
-  assert.equal(messages.at(-1).selected,0,'completion clears local selection');
+  assert.equal(messages.at(-1).selected,2,'the review of an agent leaves the choice made in the panel');
+  for (const {sha} of messages.at(-1).commits) await receive({type:'selection',repository:repositoryId,sha,checked:false});
   await receive({type:'selection',repository:repositoryId,sha:commits[0].sha,checked:true});
   assert.equal(messages.at(-1).statsRun, undefined, 'new selection clears old statistics');
   assert.equal(messages.at(-1).run.id, firstReportId, 'report history is retained');

@@ -918,5 +918,9 @@
  "Allow publishing PS {ps} of change #{number} again?": "允许再次发布变更 #{number} 的 PS {ps} 吗？",
  "Only when Gerrit has neither the comments nor the drafts of this review. A second publication repeats them.": "仅当 Gerrit 中既没有此审查的评论也没有草稿时才允许。再次发布会造成重复。",
  "It is there": "Gerrit 中已有",
- "It is not there": "Gerrit 中没有"
+ "It is not there": "Gerrit 中没有",
+ "PS {ps} is current now, not PS {listed}. Select the change again once the list shows it.": "当前补丁集已是 PS {ps}，而不是 PS {listed}。待列表显示后请重新选择该变更。",
+ "New patchsets were uploaded, so these changes are no longer selected: {list}. Select them again to review them.": "已上传新的补丁集，因此以下变更不再被选中：{list}。如需审查请重新选择。",
+ "PS {ps} was uploaded, so the change is no longer selected. Select it again to review it.": "已上传 PS {ps}，因此该变更不再被选中。如需审查请重新选择。",
+ "Change #{number} has PS {ps} now. Select it again to review it.": "变更 #{number} 现在是 PS {ps}。如需审查请重新选择。"
 }

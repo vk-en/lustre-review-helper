@@ -918,5 +918,9 @@
  "Allow publishing PS {ps} of change #{number} again?": "変更 #{number} の PS {ps} の再公開を許可しますか？",
  "Only when Gerrit has neither the comments nor the drafts of this review. A second publication repeats them.": "Gerrit にこのレビューのコメントも下書きもない場合だけ許可してください。再度公開すると重複します。",
  "It is there": "Gerrit にある",
- "It is not there": "Gerrit にない"
+ "It is not there": "Gerrit にない",
+ "PS {ps} is current now, not PS {listed}. Select the change again once the list shows it.": "現在のパッチセットは PS {listed} ではなく PS {ps} です。一覧に表示されたら、もう一度変更を選択してください。",
+ "New patchsets were uploaded, so these changes are no longer selected: {list}. Select them again to review them.": "新しいパッチセットがアップロードされたため、次の変更の選択を解除しました: {list}。レビューするにはもう一度選択してください。",
+ "PS {ps} was uploaded, so the change is no longer selected. Select it again to review it.": "PS {ps} がアップロードされたため、この変更の選択を解除しました。レビューするにはもう一度選択してください。",
+ "Change #{number} has PS {ps} now. Select it again to review it.": "変更 #{number} は現在 PS {ps} です。レビューするにはもう一度選択してください。"
 }

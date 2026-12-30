@@ -482,7 +482,7 @@ class ReviewService extends EventEmitter {
         agent, ...(account && agent === 'claude' ? { account } : {}), ...(account && agent !== 'claude' && conflictReport ? { conflictAccount: account } : {}),
         model: model.id, modelName: model.name, effort, mode, lenses,
         ...(settings.lreviewVersion ? { lreviewVersion: settings.lreviewVersion } : {}), status: 'running', startedAt: new Date().toISOString(),
-        source: input.source === 'mcp' ? 'mcp' : 'vscode', results: [], log: '',
+        source: ['mcp', 'panel'].includes(input.source) ? input.source : 'vscode', results: [], log: '',
         directory };
       preparedRun = run;
       run.signature = this.signature(run);

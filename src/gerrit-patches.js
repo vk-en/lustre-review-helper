@@ -53,20 +53,33 @@ async function readPatch(binary, input, cwd, { signal, timeout = 30000 } = {}) {
 }
 
 class GerritPatches {
-  constructor({ find, cwd, changed, read = readPatch }) {
-    Object.assign(this, { find, cwd, changed, read });
+  constructor({ find, cwd, changed, read = readPatch, outdated = () => {} }) {
+    Object.assign(this, { find, cwd, changed, read, outdated });
     this.items = [];
     // This is a preparation queue, not history. Never restore it on activation.
     this.generation = 0;
     this.pending = false; this.message = ''; this.error = false;
     // Changes ticked in Waiting Review or In progress, read in parallel.
     this.adding = new Set();
+    // Additions still being read. Each ends with its error, if it has one.
+    this.work = new Set();
     this.abort = new AbortController();
+  }
+  track(work) {
+    this.work.add(work);
+    return work.finally(() => this.work.delete(work)).then(() => {});
+  }
+  // Waits for every addition, so a review started right after a click gets it.
+  // Returns why some of them failed.
+  async idle() {
+    const errors = [];
+    while (this.work.size) errors.push(...await Promise.all(this.work));
+    return errors.filter(Boolean);
   }
   get() { return { items: this.items, pending: this.pending, adding: [...this.adding], message: this.message, error: this.error, addedUrl: this.addedUrl,
     ...(this.errorChange ? { change: this.errorChange } : {}) }; }
-  async add(input) {
-    if (this.disposed || this.pending) return;
+  add(input) { return this.disposed || this.pending ? Promise.resolve() : this.track(this.addUrl(input)); }
+  async addUrl(input) {
     this.setRepository(this.cwd(), false);
     this.pending = true; this.error = false; this.errorChange = undefined; this.message = t('Reading patch details…'); this.addedUrl = undefined; this.changed();
     const generation = this.generation, signal = this.abort.signal;
@@ -85,13 +98,18 @@ class GerritPatches {
       const next = [...this.items, item];
       this.items = next; this.addedUrl = input.trim(); this.message = t('Added change #{number}.', { number: item.number });
     } catch (e) {
-      if (generation === this.generation) { this.error = true; this.message = e.message; }
+      if (generation === this.generation) { this.error = true; this.message = e.message; return this.message; }
     } finally { if (generation === this.generation) { this.pending = false; if (!this.disposed) this.changed(); } }
   }
-  // A change ticked in Waiting Review or In progress: read its current
-  // patchset from Gerrit, as for a pasted URL.
-  async addChange(number) {
-    if (this.disposed || !Number.isSafeInteger(number) || number < 1 || this.adding.has(number) || this.items.some(p => p.number === number)) return;
+  // A change ticked in Waiting Review or In progress, with the patchset its row
+  // showed. The change is read from Gerrit, as for a pasted URL. When another
+  // patchset is current by now, nobody chose that one: it is not added.
+  addChange(number, patchset) {
+    if (this.disposed || !Number.isSafeInteger(number) || number < 1 || !Number.isSafeInteger(patchset) || patchset < 1 ||
+      this.adding.has(number) || this.items.some(p => p.number === number && p.patchset === patchset)) return Promise.resolve();
+    return this.track(this.addListed(number, patchset));
+  }
+  async addListed(number, patchset) {
     this.setRepository(this.cwd(), false);
     const cwd = this.cwd(), generation = this.generation, signal = this.abort.signal;
     this.adding.add(number); this.error = false; this.errorChange = undefined; this.message = ''; this.changed();
@@ -104,10 +122,35 @@ class GerritPatches {
       await verifyPatchProjects(cwd, [item]);
       if (this.disposed || generation !== this.generation) return;
       if (this.cwd() !== cwd) throw new Error(t('The selected repository changed. Select the change again.'));
-      if (!this.items.some(p => p.number === number)) this.items = [...this.items, item];
+      if (item.patchset !== patchset) {
+        this.outdated(number);
+        throw new Error(t('PS {ps} is current now, not PS {listed}. Select the change again once the list shows it.', { ps: item.patchset, listed: patchset }));
+      }
+      // In place of another patchset of the change, added by its URL.
+      this.items = [...this.items.filter(p => p.number !== number), { ...item, listed: true }];
     } catch (e) {
-      if (generation === this.generation) { this.error = true; this.errorChange = number; this.message = t('Change #{number}: {message}', { number, message: e.message }); }
+      if (generation === this.generation) { this.error = true; this.errorChange = number; this.message = t('Change #{number}: {message}', { number, message: e.message }); return this.message; }
     } finally { if (generation === this.generation) { this.adding.delete(number); if (!this.disposed) this.changed(); } }
+  }
+  // The lists show newer patchsets: a change ticked there before is not the
+  // one its row names any more. A patchset added by URL was asked for by number.
+  // Returns what to tell the user when one was dropped.
+  follow(rows) {
+    const newer = new Map(rows.map(row => [row.number, row.ps]));
+    const gone = this.items.filter(item => item.listed && newer.get(item.number) > item.patchset);
+    if (!gone.length) return undefined;
+    this.items = this.items.filter(item => !gone.includes(item));
+    const [{ number }] = gone;
+    this.error = true; this.errorChange = number;
+    this.message = gone.length > 1 ? t('New patchsets were uploaded, so these changes are no longer selected: {list}. Select them again to review them.', { list: gone.map(item => `#${item.number}`).join(', ') }) :
+      t('Change #{number}: {message}', { number, message: t('PS {ps} was uploaded, so the change is no longer selected. Select it again to review it.', { ps: newer.get(number) }) });
+    return this.message;
+  }
+  // The patches a finished review took from the list.
+  take(patches) {
+    const done = new Set(patches.map(patch => `${patch.number}/${patch.patchset}`));
+    this.items = this.items.filter(item => !done.has(`${item.number}/${item.patchset}`));
+    if (!this.pending && !this.adding.size) { this.error = false; this.errorChange = undefined; this.message = ''; this.addedUrl = undefined; }
   }
   setRepository(repository, notify = true) {
     if (this.repository === repository) return;

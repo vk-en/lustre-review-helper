@@ -250,7 +250,7 @@ async function activate(context) {
   const gerritCwd = () => selectedRepository?.path || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || require('node:os').homedir();
   const gerrit = new GerritConnection(findGerritCli, () => update());
   const gerritPatches = new GerritPatches({ find: findGerritCli,
-    cwd: () => selectedRepository?.path, changed: () => update() });
+    cwd: () => selectedRepository?.path, changed: () => update(), outdated: () => refreshQueue() });
   const gerritReady = repo => findGerritCli().then(binary => probeGerrit(binary, repo), () => ({ status: 'missing', message: t('Install gerrit-cli in AI Settings.') }));
   const publication = new GerritPublication({ service, find: findLreview, registry, check: repo => gerritReady(repo), changed: () => update() });
   // Runs whose finished patches are being published automatically.
@@ -260,7 +260,9 @@ async function activate(context) {
   // Changes where the Gerrit account is a reviewer; the last refresh of each
   // project is shared by all windows.
   const queue = new GerritQueue({ file: path.join(context.globalStorageUri.fsPath, 'gerrit-reviews.json'),
-    dataDir: path.join(context.globalStorageUri.fsPath, 'gerrit-dashboard'), findDashboard, findGerrit: findGerritCli, changed: () => update() });
+    dataDir: path.join(context.globalStorageUri.fsPath, 'gerrit-dashboard'), findDashboard, findGerrit: findGerritCli, changed: () => queueChanged() });
+  // A review being prepared or running keeps what it was started with.
+  const queueChanged = () => { if (!starting && !activeRun()) gerritPatches.follow(queueItems()); update(); };
   await queue.load().catch(error => output.appendLine(`Gerrit reviews: ${error.message}`));
   // The Gerrit change of each local commit, for the link icon in Local commits.
   const links = new GerritLinks({ file: path.join(context.globalStorageUri.fsPath, 'gerrit-links.json'), findGerrit: findGerritCli, changed: () => update() });
@@ -302,8 +304,8 @@ async function activate(context) {
   };
   const queueView = () => {
     const project = projectInfo?.project, data = queue.get(project), patches = gerritPatches.get();
-    const chosen = new Set(patches.items.map(item => item.number)), adding = new Set(patches.adding);
-    const decorate = item => ({ ...item, selected: chosen.has(item.number), adding: adding.has(item.number), ...queueMarks(project, item) });
+    const chosen = new Map(patches.items.map(item => [item.number, item.patchset])), adding = new Set(patches.adding);
+    const decorate = item => ({ ...item, selected: chosen.get(item.number) === item.ps, adding: adding.has(item.number), ...queueMarks(project, item) });
     return { project, projectError: projectInfo?.error, installed: dashboardStatus.status, refreshing: data.refreshing, error: data.error, errorCode: data.errorCode,
       loaded: data.loaded, refreshedAt: data.refreshedAt, account: data.account, waiting: data.waiting.map(decorate), progress: data.progress.map(decorate) };
   };
@@ -888,8 +890,12 @@ async function activate(context) {
     starting = true; reviewError = false; notice = t('Preparing review…'); update();
     try {
       if (!selectedRepository) throw new Error(t('Choose a local Git repository in Local commits first.'));
-      if (!checked().length && !gerritPatches.get().items.length) throw new Error(t('Select at least one local commit or add a Gerrit patch.'));
-      if (gerritPatches.get().pending) throw new Error(t('Wait for the Gerrit patch details to finish loading.'));
+      // Patches added a moment ago belong to this review; the rest of the
+      // choice cannot change from here on.
+      const failed = [...await gerritPatches.idle(), gerritPatches.follow(queueItems())].filter(Boolean);
+      if (failed.length) throw new Error(failed.join('\n'));
+      const batch = { repository: selectedRepository.id, commits: checked(), gerritPatches: gerritPatches.get().items };
+      if (!batch.commits.length && !batch.gerritPatches.length) throw new Error(t('Select at least one local commit or add a Gerrit patch.'));
       await checkLreview(true);
       if (!lreviewStatus.installed) { await setSection('settings', true, 'utilities'); throw new Error(lreviewStatus.status === 'outdated' ? updateLreview() : t('Install lreview or set Lustre Review: Lreview Path in VS Code settings before reviewing.')); }
       if (agent === 'claude' && claudeAccountId && await claudeAccounts.check(claudeAccountId) !== 'connected') {
@@ -899,8 +905,7 @@ async function activate(context) {
       await setSection('review', true);
       if (!model) await chooseModel();
       if (!model) return;
-      const review = await service.start({ repository: selectedRepository.id, commits: checked(),
-        gerritPatches: gerritPatches.get().items, agent, model: model.id, effort, mode, lenses: useLenses() });
+      const review = await service.start({ ...batch, source: 'panel', agent, model: model.id, effort, mode, lenses: useLenses() });
       showReview(review);
       notice = '';
     } catch (error) { reviewError = true; throw error; }
@@ -1592,8 +1597,9 @@ async function activate(context) {
             // Resend state so a checkbox clicked during a review shows the kept selection.
             if (starting || activeRun()) { update(); break; }
             if (!message.checked) { await gerritPatches.remove(item.number); break; }
+            if (message.ps !== item.ps) { update(); throw new Error(t('Change #{number} has PS {ps} now. Select it again to review it.', { number: item.number, ps: item.ps })); }
             if (registry.find(projectInfo.project, item.number, item.ps)) { update(); throw new Error(t('PS {ps} of change #{number} already has a published AI review. A patchset gets one AI review.', { ps: item.ps, number: item.number })); }
-            await gerritPatches.addChange(item.number);
+            await gerritPatches.addChange(item.number, item.ps);
             break;
           }
           case 'openCommitChange': {
@@ -1713,10 +1719,16 @@ async function activate(context) {
   const onFinished = guarded(async (id, generation) => {
     const run = service.runs.get(id);
     reviewError = false; notice = '';
-    if (run.repository === selectedRepository?.id) selected.clear();
-    gerritPatches.clear(false);
-    draftKey = draft();
-    await context.workspaceState.update(`selected:${run.repository}`, []);
+    // Only what this review took from the panel. The review of an agent took
+    // nothing: what the user prepares meanwhile stays.
+    if (run.source === 'panel') {
+      const done = new Set(run.commits), key = `selected:${run.repository}`, here = run.repository === selectedRepository?.id;
+      const left = (here ? [...selected] : context.workspaceState.get(key, [])).filter(sha => !done.has(sha));
+      if (here) selected = new Set(left);
+      gerritPatches.take(run.gerritPatches || []);
+      draftKey = draft();
+      await context.workspaceState.update(key, left);
+    }
     // Finished, unpublished Gerrit reviews become visible to other windows.
     if (run.gerritPatches?.length) await registry.record(run).catch(error => output.appendLine(`Published reviews: ${error.message}`));
     const automatic = autoOpenReports;
@@ -1804,7 +1816,7 @@ async function activate(context) {
     if (disposed) return;
     void statistics.sync().then(update).catch(e => output.appendLine(`Usage statistics: ${e.message}`));
     void registry.refresh().then(async changed => { if (!changed) return; await publication.sync(); update(); await guarded(warnDamaged)(); }).catch(() => {});
-    void queue.reload().then(changed => { if (changed) update(); }).catch(() => {});
+    void queue.reload().then(changed => { if (changed) queueChanged(); }).catch(() => {});
     void links.reload().then(changed => { if (changed) update(); }).catch(() => {});
   }, 5000);
   // Every five minutes, by whichever window of the project gets there first:

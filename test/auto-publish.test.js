@@ -3,83 +3,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { repository, script, until, extension } = require('./helpers');
+const { until } = require('./helpers');
+const { setup } = require('./review-host');
 
-const PROJECT = 'fs/lustre-release';
 const page = require('node:fs').readFileSync(path.join(__dirname, '..', 'media', 'review.js'), 'utf8');
 
-// The whole extension with stand-ins for lreview, gerrit and an agent. What the
-// stand-in for `lreview post` is asked to send is written down, never sent.
-async function setup(t) {
-  const repo = await repository(t), root = repo.git('rev-parse', '--show-toplevel');
-  repo.git('remote', 'add', 'origin', `https://review.whamcloud.com/${PROJECT}`);
-  const head = await repo.commit('start\n', 'LU-1 local work');
-  const file = name => path.join(repo.directory, name);
-  const world = async state => fs.writeFile(file('world.json'), JSON.stringify({ gerrit: 'connected', results: {}, refused: [], ...state }));
-  await world({});
-  const read = `const fs=require('fs'),path=require('path'),args=process.argv.slice(2),world=JSON.parse(fs.readFileSync(${JSON.stringify(file('world.json'))},'utf8'));`;
-  const gerritPath = await script(repo.directory, 'gerrit', `${read}
-    if(args[0]==='--version'){console.log('gerrit 0.2.45');process.exit(0);}
-    if(args[0]==='check'){console.log(JSON.stringify({status:world.gerrit,message:'made up',authenticated:world.gerrit==='connected'}));process.exit(world.gerrit==='connected'?0:1);}
-    const number=args[0]==='info'&&Number(/(\\d+)$/.exec(args[1])[1]);
-    if(!number)process.exit(4);
-    console.log(JSON.stringify({change_number:number,project:${JSON.stringify(PROJECT)},branch:'master',status:'NEW',subject:'LU-'+number+' change',owner:'Someone',current_patchset:1,patchsets:[{number:1}],current_revision:${JSON.stringify(head)}}));
-  `);
-  const auggiePath = await script(repo.directory, 'auggie', `
-    if(process.argv[2]==='--version')console.log('1.2.2');
-    else if(process.argv.slice(2).join(' ')==='auth status')console.log('Logged in.');
-    else if(process.argv.slice(2).join(' ')==='model list --json')console.log(JSON.stringify({defaultModelId:'test',models:[{id:'test',selectableEffortLevels:[]}]}));
-    else process.exit(2);
-  `);
-  const lreviewPath = await script(repo.directory, 'lreview', `${read}
-    if(args.includes('--version')){console.log('lreview 0.7.1');process.exit(0);}
-    if(args.join(' ')==='run --help'){console.log('--lenses [--lens-plan {auto,one,all}]');process.exit(0);}
-    const dest=args[args.indexOf('--results-dir')+1],summaryFile=path.join(dest,'summary.json');
-    if(args[0]==='post'){
-      const summary=JSON.parse(fs.readFileSync(summaryFile,'utf8'));
-      fs.appendFileSync(${JSON.stringify(file('posted.jsonl'))},JSON.stringify(args.filter(arg=>arg!==dest))+'\\n');
-      if(world.slow)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,world.slow);
-      if(world.refused.includes(Number(args[1]))){console.error('GERRIT_PASS=made-up');process.exit(1);}
-      summary[args[1]].posted=true;fs.writeFileSync(summaryFile,JSON.stringify(summary));process.exit(0);
-    }
-    if(args.includes('--post'))process.exit(4);
-    fs.mkdirSync(path.join(dest,'markdown'),{recursive:true});
-    const summary={},entry=(key,name,value)=>{
-      if(['clean','findings'].includes(value.status)){value.markdown='markdown/'+name+'.md';fs.writeFileSync(path.join(dest,value.markdown),'# Review');}
-      if(value.status==='findings'){value.json=name+'.json';fs.writeFileSync(path.join(dest,value.json),JSON.stringify({message:'Assessment',comments:{'file.c':[{line:1,message:'(defect) Check this'}]}}));}
-      summary[key]=value;if(value.status==='failed')process.exitCode=1;
-    };
-    for(const arg of args){
-      const patch=/\\/\\+\\/(\\d+)\\/1$/.exec(arg);
-      if(patch)entry(patch[1],patch[1]+'_ps1',{sha:${JSON.stringify(head)},local:false,number:Number(patch[1]),patchset:1,repository:${JSON.stringify(PROJECT)},base_url:'https://review.whamcloud.com',mode:'full',status:world.results[patch[1]]||'clean'});
-      else if(/^[a-f0-9]{40}$/.test(arg))entry(arg,arg,{sha:arg,local:true,status:'clean'});
-    }
-    const end=()=>{fs.writeFileSync(summaryFile,JSON.stringify(summary));process.exit();};
-    console.log('run started');
-    if(world.wait)process.on('SIGINT',()=>{process.exitCode=130;end();}),setInterval(()=>{},1000);else setTimeout(end,world.delay||0);
-  `);
-  const posted = async () => (await fs.readFile(file('posted.jsonl'), 'utf8').catch(() => '')).split('\n').filter(Boolean).map(JSON.parse);
-  const saved = new Map([['agent', 'auggie'], ['model:auggie', { id: 'test', name: 'Test', efforts: [] }], ['autoOpenReports', false]]);
-  const activate = async (storage, answer) => {
-    const host = await extension(t, { directory: repo.directory, root, head, saved, storage, answer, settings: { gerritPath, auggiePath, lreviewPath } });
-    await until(() => host.last().connections?.find(entry => entry.agent === 'auggie')?.status === 'connected' && host.last().gerrit?.status === 'connected');
-    // Reviews the patches, and the local commit too when asked, to the end of the batch.
-    const review = async (numbers, { local = false, during = async () => {} } = {}) => {
-      const { api, errors, receive, last } = host;
-      await receive({ type: 'selection', repository: last().repositoryId, sha: head, checked: local });
-      for (const number of numbers) await receive({ type: 'addGerritPatch', url: `https://review.whamcloud.com/${number}/1` });
-      const before = last().statsRun?.id;
-      await receive({ type: 'run' });
-      const { id } = last().statsRun;
-      assert.notEqual(id, before, errors.join('\n'));
-      await during(id);
-      await until(() => ['completed', 'failed', 'cancelled'].includes(api.getReview(id).status));
-      return id;
-    };
-    return { ...host, review };
-  };
-  return { head, world, posted, saved, activate, file, registry: async () => JSON.parse(await fs.readFile(path.join(repo.directory, 'global', 'publications.json'), 'utf8')).publications };
-}
 // Long enough for a publication that must not happen.
 const settle = () => new Promise(resolve => setTimeout(resolve, 600));
 const open = (host, run) => host.receive({ type: 'gerritHistory', id: host.last().gerritHistory.find(entry => entry.runId === run).id });
