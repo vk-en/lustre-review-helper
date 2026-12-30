@@ -4,6 +4,17 @@ const { changeUrl } = require('./gerrit-patches');
 const SHA = /^[a-f0-9]{40,64}$/;
 const resultKey = result => result.target || result.sha;
 
+// Who wrote a result, where that is not what the run was started with. When a
+// provider refuses a review, lreview can repeat it with the fallback agent of
+// its own configuration, which gets none of the settings chosen for the run.
+function reviewedBy(run, result) {
+  if (result?.agent && result.agent !== run.agent) {
+    return { agent: result.agent, account: undefined, model: result.model || undefined, modelName: undefined,
+      effort: result.effort || undefined, lenses: !!result.lenses, fallbackFrom: run.agent };
+  }
+  return result && Object.hasOwn(result, 'lenses') ? { lenses: !!result.lenses } : {};
+}
+
 // Before summary.json exists, both the console and worker filenames use
 // <change>_ps<N> or <ref (up to 40 characters)>_<short SHA>. The extension
 // passes the full SHA as the local ref. Never guess on a short SHA collision.
@@ -39,4 +50,4 @@ function summaryEntry(summary, key, patches = []) {
     entry.local === true && entry.sha === key));
 }
 
-module.exports = { gerritTarget, summaryEntry, resultKey, slugTarget };
+module.exports = { gerritTarget, summaryEntry, resultKey, reviewedBy, slugTarget };

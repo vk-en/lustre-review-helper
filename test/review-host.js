@@ -53,7 +53,7 @@ async function setup(t) {
     };
     for(const arg of args){
       const patch=/\\/\\+\\/(\\d+)\\/(\\d+)$/.exec(arg);
-      if(patch)entry(patch[1],patch[1]+'_ps'+patch[2],{sha:${JSON.stringify(head)},local:false,number:Number(patch[1]),patchset:Number(patch[2]),repository:${JSON.stringify(PROJECT)},base_url:'https://review.whamcloud.com',mode:'full',status:world.results[patch[1]]||'clean'});
+      if(patch)entry(patch[1],patch[1]+'_ps'+patch[2],{sha:${JSON.stringify(head)},local:false,number:Number(patch[1]),patchset:Number(patch[2]),repository:${JSON.stringify(PROJECT)},base_url:'https://review.whamcloud.com',mode:'full',status:world.results[patch[1]]||'clean',...world.entry?.[patch[1]]});
       else if(/^[a-f0-9]{40}$/.test(arg))entry(arg,arg,{sha:arg,local:true,status:'clean'});
     }
     const end=()=>{fs.writeFileSync(summaryFile,JSON.stringify(summary));process.exit();};
@@ -62,8 +62,8 @@ async function setup(t) {
   `);
   const posted = async () => (await fs.readFile(file('posted.jsonl'), 'utf8').catch(() => '')).split('\n').filter(Boolean).map(JSON.parse);
   const saved = new Map([['agent', 'auggie'], ['model:auggie', { id: 'test', name: 'Test', efforts: [] }], ['autoOpenReports', false]]);
-  const activate = async (storage, answer) => {
-    const host = await extension(t, { directory: repo.directory, root, head, saved, storage, answer, settings: { gerritPath, auggiePath, lreviewPath } });
+  const activate = async (storage, answer, settings) => {
+    const host = await extension(t, { directory: repo.directory, root, head, saved, storage, answer, settings: { gerritPath, auggiePath, lreviewPath, ...settings } });
     await until(() => host.last().connections?.find(entry => entry.agent === 'auggie')?.status === 'connected' && host.last().gerrit?.status === 'connected');
     // Reviews the patches, and the local commit too when asked, to the end of the batch.
     const review = async (numbers, { local = false, during = async () => {} } = {}) => {

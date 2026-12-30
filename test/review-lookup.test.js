@@ -6,6 +6,17 @@ const path = require('node:path');
 const { findReviews, reviewDetails } = require('../src/review-lookup');
 const { repository } = require('./helpers');
 
+test('agents see which agent wrote a result, also when it was not the chosen one', async () => {
+  const run = { id: 'run', status: 'completed', startedAt: '2026-10-16T10:00:00Z', agent: 'codex', model: 'gpt', modelName: 'GPT', effort: 'high', lenses: true, account: { name: 'Team' }, commits: [] };
+  const details = result => reviewDetails({ reportFiles: async () => [] }, run, { status: 'completed', results: [{ sha: 'a'.repeat(40), status: 'clean', ...result }] });
+  const facts = ({ agent, model, effort, lenses, account, fallback_from: from }) => ({ agent, model, effort, lenses, account, from });
+  assert.deepEqual(facts(await details({})), { agent: 'codex', model: 'GPT', effort: 'high', lenses: true, account: 'Team', from: undefined }, 'saved before lreview named the agent');
+  assert.deepEqual(facts(await details({ agent: 'codex', model: 'gpt-resolved', effort: 'high', lenses: 'codex: locking' })),
+    { agent: 'codex', model: 'GPT', effort: 'high', lenses: true, account: 'Team', from: undefined });
+  assert.deepEqual(facts(await details({ agent: 'claude', model: 'claude-sonnet-5-6', lenses: null })),
+    { agent: 'claude', model: 'claude-sonnet-5-6', effort: 'default', lenses: undefined, account: undefined, from: 'codex' });
+});
+
 test('agents find the review of a commit, of its amended version and of the local series', async t => {
   const repo = await repository(t);
   const base = await repo.commit('base\n', 'LU-1 base: landed');

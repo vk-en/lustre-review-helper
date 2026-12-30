@@ -12,7 +12,7 @@ const { createAgentLauncher, executable } = require('./codex');
 const { LiveUsage } = require('./telemetry');
 const { startClaudeMetrics } = require('./claude-metrics');
 const { subjects: reviewSubjects } = require('./history');
-const { gerritTarget, summaryEntry, resultKey } = require('./review-targets');
+const { gerritTarget, summaryEntry, resultKey, reviewedBy } = require('./review-targets');
 const { reviewSignature, signedReport } = require('./signature');
 const { t } = require('./l10n');
 const { repositoryProject, verifyPatchProjects } = require('./gerrit-project');
@@ -250,10 +250,12 @@ async function collectResults(directory, commits, patches = [], missingStatus = 
     const sha = entry.sha;
     const result = { sha, ...(key !== sha ? {target:key} : {}), subject: entry.subject, status: entry.status,
       severity: entry.severity, error: entry.error, tokens: entry.tokens, costUsd: entry.cost_usd,
+      ...Object.fromEntries(['agent', 'model', 'effort'].filter(name => typeof entry[name] === 'string' && entry[name]).map(name => [name, entry[name]])),
       ...(Object.hasOwn(entry, 'lenses') ? { lenses: typeof entry.lenses === 'string' ? entry.lenses : null } : {}),
       duration: entry.duration_s, message: '', comments: [] };
     if (previous && (previous.sha === sha || !previous.sha) && previous.markdown) result.markdown = previous.markdown;
     if (previous?.sha === sha && previous.conflicts) result.conflicts = previous.conflicts;
+    if (previous?.sha === sha && previous.signature) result.signature = previous.signature;
     const report = conflictReport(entry.conflicts);
     if (report) result.conflictReport = report;
     if (entry.status === 'findings') {
@@ -311,6 +313,24 @@ class ReviewService extends EventEmitter {
     this.disposed = false;
   }
 
+  // The run is signed when it starts. A result another agent wrote, or one
+  // without the lens reviewers, gets a signature of its own that says so.
+  signResults(run) {
+    let added = false;
+    for (const result of run.results || []) {
+      const own = reviewedBy(run, result);
+      if (result.signature || !successful(result) || !own.fallbackFrom && (own.lenses ?? !!run.lenses) === !!run.lenses) continue;
+      result.signature = this.signature({ ...run, ...own });
+      added = true;
+    }
+    return added;
+  }
+
+  signatureOf(id, key) {
+    const run = this.runs.get(id);
+    return run.results?.find(result => resultKey(result) === key)?.signature || run.signature;
+  }
+
   async initialize() {
     await fs.mkdir(this.storage, { recursive: true, mode: 0o700 });
     for (const name of await fs.readdir(this.storage)) {
@@ -321,13 +341,16 @@ class ReviewService extends EventEmitter {
           run.gerritPatches?.some(p => gerritTarget(p).id === s))) continue;
         // The first extension releases only supported Codex and omitted agent.
         run.agent ||= 'codex';
-        if (ACTIVE.has(run.status)) {
+        const interrupted = ACTIVE.has(run.status);
+        if (interrupted) {
           run.status = 'interrupted';
           run.error = 'VS Code closed before this review finished. Inspect its log before running it again.';
         }
         if (['failed', 'interrupted', 'cancelled'].includes(run.status)) {
           try { run.results = await collectResults(path.join(this.storage, name, 'artifacts'), run.commits, run.gerritPatches, run.status, run.results); }
           catch { /* Keep saved results if artifacts were removed or are incomplete. */ }
+          // Once: the signature must not follow later changes of the settings.
+          if (interrupted && this.signResults(run)) await this.persist(run);
         }
         // Older run.json files dropped unresolved. Recover it from the original
         // report when available, including when only part of a batch survives.
@@ -592,6 +615,7 @@ class ReviewService extends EventEmitter {
           await checkpoints;
           run.results = await collectResults(path.join(directory, 'artifacts'), commits, patches,
             run.status === 'cancelling' ? 'cancelled' : 'failed', run.results);
+          this.signResults(run);
           addConflicts();
         };
         const checking = checkConflicts().catch(error => log(`Conflict check stopped: ${error.message}\n`));
@@ -772,9 +796,10 @@ class ReviewService extends EventEmitter {
         if (!file) continue;
         if ((await fs.stat(file)).isFile()) {
           await fs.access(file, fs.constants.R_OK);
-          if (run.signature && !ACTIVE.has(run.status)) {
+          const signature = result?.signature || run.signature;
+          if (signature && !ACTIVE.has(run.status)) {
             const original = await fs.readFile(file, 'utf8');
-            const signed = signedReport(original, run.signature);
+            const signed = signedReport(original, signature);
             if (signed !== original) await fs.writeFile(file, signed);
           }
           files.push(file);

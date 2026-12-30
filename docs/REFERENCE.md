@@ -639,6 +639,11 @@ host. The existing lreview backend depends on POSIX process groups and
   in its Markdown report, as plain text (reports signed in bold by earlier
   versions are converted when opened). The same signature prefixes published comments.
   Older reports capture a signature when first indexed or opened after upgrading.
+  When a provider refuses a review and lreview repeats it with the
+  `fallback_agent` of its own configuration, that result is signed with the
+  agent's model, without the reasoning and lenses it did not get. Its card names
+  the agent that wrote it and the one that refused, and it is not published
+  automatically: check it, then use the button.
 - **General information:** the chosen report's card. Under the subject a
   strip shows the change: for a Gerrit review its number, the reviewed
   patchset (or `PS 8 → 9` when Gerrit has a newer one), an owner reply, owner

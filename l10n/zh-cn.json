@@ -922,5 +922,7 @@
  "PS {ps} is current now, not PS {listed}. Select the change again once the list shows it.": "当前补丁集已是 PS {ps}，而不是 PS {listed}。待列表显示后请重新选择该变更。",
  "New patchsets were uploaded, so these changes are no longer selected: {list}. Select them again to review them.": "已上传新的补丁集，因此以下变更不再被选中：{list}。如需审查请重新选择。",
  "PS {ps} was uploaded, so the change is no longer selected. Select it again to review it.": "已上传 PS {ps}，因此该变更不再被选中。如需审查请重新选择。",
- "Change #{number} has PS {ps} now. Select it again to review it.": "变更 #{number} 现在是 PS {ps}。如需审查请重新选择。"
+ "Change #{number} has PS {ps} now. Select it again to review it.": "变更 #{number} 现在是 PS {ps}。如需审查请重新选择。",
+ "{from} refused this review, so lreview used {agent} instead. Check it, then publish it from Reports & History.": "{from} 拒绝了此审查，因此 lreview 改用了 {agent}。请检查后在“报告与历史”中发布。",
+ "{from} refused this review, so lreview used {agent} instead.": "{from} 拒绝了此审查，因此 lreview 改用了 {agent}。"
 }

@@ -1986,6 +1986,7 @@ function renderHistoryStats(run, id = 'historyStats') {
   if (run.signature) quiet.append(fact('quiet', 'sig', run.signature, t('Signature')));
   quiet.append(fact('quiet', 'clock', shortDate(run.startedAt), t('Started')));
   facts.append(line, quiet);
+  if (run.fallbackFrom) facts.append(element('p', t('{from} refused this review, so lreview used {agent} instead.', { from: agentName(run.fallbackFrom), agent: agentName(run.agent) }), 'hint'));
   if (summary.findings?.partial) facts.append(element('p', t('Partial results: counts include only completed commits.'), 'hint'));
   if (!summary.findings) facts.append(element('p', t('Finding counts are unavailable: this review has no completed result.'), 'hint'));
   if (summary.costLabel?.includes('estimate') || summary.costLabel === 'Est. cost') facts.append(element('p', t('Estimated at API prices. Your bill may differ.'), 'hint'));

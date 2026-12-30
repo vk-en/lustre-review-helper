@@ -1,6 +1,6 @@
 'use strict';
 
-const { resultKey } = require('./review-targets');
+const { resultKey, reviewedBy } = require('./review-targets');
 
 const known = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const finished = run => !['running', 'cancelling'].includes(run.status);
@@ -19,7 +19,7 @@ function reports(run) {
     const progress = run.progress?.items?.[commit.sha];
     const { log, ...metadata } = run;
     return { ...metadata, id: single ? run.id : `${run.id}:${commit.sha}`, runId: run.id, reportSha: commit.sha,
-      ...(result && Object.hasOwn(result, 'lenses') ? { lenses: !!result.lenses } : {}),
+      ...reviewedBy(run, result), ...(result?.signature ? { signature: result.signature } : {}),
       gerritPatch: run.gerritPatches?.find(patch => patch.id === commit.sha),
       commits: [commit.sha], subjects: [commit], results: result ? [result] : [],
       status: completed ? 'completed' : ['timeout', 'stalled', 'invalid-json'].includes(result?.status) ? 'failed' : result?.status || run.status,

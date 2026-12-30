@@ -89,7 +89,7 @@ async function activate(context) {
     await (account ? claudeAccounts.check(account) : connections.refresh('claude'));
     return claudeStatus(account) === 'connected' ? findClaude().catch(() => undefined) : undefined;
   };
-  const agentLabel = value => ({ codex: 'Codex', claude: 'Claude Code', auggie: 'Augment' })[value];
+  const agentLabel = value => ({ codex: 'Codex', claude: 'Claude Code', auggie: 'Augment' })[value] || value;
   const service = new ReviewService({ storage: path.join(storage, 'runs'),
     signature: run => reviewSignature(config().get('gerritBotName', ''), run, config().get('gerritSignatureDetails', false)),
     account: agent => agent === 'claude' ? claudeAccountId : undefined,
@@ -928,14 +928,14 @@ async function activate(context) {
     const report = snapshot.historyTab === 'gerrit' ? snapshot.gerritRun : snapshot.run;
     const result = report?.results?.[0], run = report && service.runs.get(report.runId);
     const wanted = run && ['clean', 'findings'].includes(result?.status) && result.sha && result.comments?.length && gitState.installed ?
-      JSON.stringify([report.id, result.sha, result.comments.length, run.signature || '']) : '';
+      JSON.stringify([report.id, result.sha, result.comments.length, report.signature || '']) : '';
     if (wanted === commentsIdentity) return;
     commentsIdentity = wanted;
     const sequence = ++commentsSequence;
     if (!wanted) { reviewDiff.clear(); return; }
     try {
       await reviewDiff.show({ key: report.id, repo: run.repo, sha: result.sha, comments: result.comments,
-        author: run.signature || '[AI review]' }, () => !disposed && sequence === commentsSequence);
+        author: report.signature || '[AI review]' }, () => !disposed && sequence === commentsSequence);
     } catch (error) {
       if (sequence !== commentsSequence) return;
       reviewDiff.clear();
@@ -957,7 +957,7 @@ async function activate(context) {
       .then(data => forPatchset(data, patch.patchset, result.comments || []))
       .catch(error => { output.appendLine(`Gerrit comments for #${patch.number}: ${error.message}`); return null; }) : undefined;
     await reviewDiff.open({ key: report.id, repo: run.repo, sha: result.sha, comments: result.comments || [], discussions,
-      author: run.signature || '[AI review]', scope: ['commented', 'all'].includes(scope) ? scope : diffScope, ...(only ? { only } : {}),
+      author: report.signature || '[AI review]', scope: ['commented', 'all'].includes(scope) ? scope : diffScope, ...(only ? { only } : {}),
       title: `${t('Review')} · ${subject}${report.gerritPatch ? ` · PS ${report.gerritPatch.patchset}` : ''}` });
   }
 
@@ -1360,6 +1360,11 @@ async function activate(context) {
       for (const report of ready) {
         if (!allowed()) break;
         const name = `#${report.gerritPatch.number} PS ${report.gerritPatch.patchset}`;
+        // Not the agent the user chose for this review: the user decides.
+        if (report.fallbackFrom) {
+          failures.push(`${name}: ${t('{from} refused this review, so lreview used {agent} instead. Check it, then publish it from Reports & History.', { from: agentLabel(report.fallbackFrom), agent: agentLabel(report.agent) })}`);
+          continue;
+        }
         try { names[await publishReport(report, allowed)]?.push(name); }
         catch (e) { failures.push(`${name}: ${e.message}`); }
       }

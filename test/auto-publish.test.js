@@ -60,6 +60,44 @@ test('finished Gerrit reviews are published only when asked to, each once and th
   await stop();
 });
 
+test('a review lreview repeated with its fallback agent is signed with that agent and waits for the button', async t => {
+  const { world, posted, saved, activate, registry } = await setup(t), settings = { gerritSignatureDetails: true };
+  saved.set('autoPublish', true); saved.set('lenses', true);
+  let { api, errors, stop, receive, last, review } = await activate(undefined, undefined, settings);
+  const ran = { agent: 'auggie', model: 'test', effort: null, lenses: 'auggie: locking, memory', fallback_from: null };
+  await world({ results: { 402: 'findings' }, entry: { 401: ran,
+    402: { agent: 'claude', model: 'claude-sonnet-5-6', effort: null, lenses: null, fallback_from: 'auggie' } } });
+  const batch = await review([401, 402]);
+  await until(() => errors.length);
+  assert.deepEqual(errors.splice(0), ['Not published automatically. #402 PS 1: Augment refused this review, so lreview used Claude Code instead. Check it, then publish it from Reports & History.']);
+  const signatures = ['[AI review - test - Default - lenses - v.0.7.1]', '[AI review - claude-sonnet-5-6 - Default - v.0.7.1]'];
+  assert.deepEqual((await posted()).map(args => [args[1], args.at(-1)]), [['401', signatures[0]]]);
+  assert.equal(api.getReview(batch).signature, signatures[0]);
+
+  const shown = async () => {
+    await until(() => last().gerritHistory.length === 2);
+    const row = number => last().gerritHistory.find(entry => entry.gerrit.change === number);
+    assert.deepEqual([401, 402].map(number => [row(number).agent, row(number).model]), [['auggie', 'test'], ['claude', 'claude-sonnet-5-6']]);
+    const cards = [];
+    for (const number of [401, 402]) {
+      await receive({ type: 'gerritHistory', id: row(number).id });
+      const { agent, lenses, signature, fallbackFrom } = last().gerritRun;
+      cards.push([agent, lenses, signature, fallbackFrom]);
+    }
+    assert.deepEqual(cards, [['auggie', true, signatures[0], undefined], ['claude', false, signatures[1], 'auggie']]);
+  };
+  await shown();
+  await stop();
+  // The bot name of today is not the one of that review.
+  ({ api, errors, stop, receive, last, review } = await activate(undefined, undefined, { ...settings, gerritBotName: 'Later' }));
+  await shown();
+  await receive({ type: 'publishGerrit', id: last().gerritRun.id });
+  assert.deepEqual((await posted()).map(args => [args[1], args.at(-1)]), [['401', signatures[0]], ['402', signatures[1]]]);
+  assert.deepEqual((await registry()).map(entry => [entry.change, entry.signature]).sort(), [[401, signatures[0]], [402, signatures[1]]]);
+  assert.deepEqual(errors, []);
+  await stop();
+});
+
 test('nothing is published without a connection, after Cancel or after the choice is taken back', async t => {
   const { world, posted, saved, activate, registry } = await setup(t);
   saved.set('autoPublish', true); saved.set('autoOpenReports', true);

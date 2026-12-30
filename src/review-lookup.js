@@ -1,6 +1,7 @@
 'use strict';
 
 const { git, resolveCommit, listCommits, mergedCommits } = require('./git');
+const { reviewedBy } = require('./review-targets');
 
 // Finds earlier reviews of local commits for an agent that fixes their
 // findings. A commit matches its own review, or the review of an earlier
@@ -38,10 +39,11 @@ function entry(run, result, match, withFindings) {
   const comments = result.comments || [];
   const findings = comments.filter(comment => comment.unresolved !== false);
   const location = ({ file, line, message }) => ({ file, line, message });
+  const by = { ...run, ...reviewedBy(run, result) };
   return { review: run.id, run_status: run.status, status: result.status, match, reviewed_commit: result.sha,
     subject: result.subject || run.subjects?.find(item => item.sha === (result.target || result.sha))?.subject,
-    started_at: run.startedAt, finished_at: run.finishedAt, agent: run.agent, ...(run.account ? { account: run.account.name } : {}), model: run.modelName || run.model,
-    effort: run.effort || 'default', mode: run.mode, ...(run.since ? { since: run.since } : {}),
+    started_at: run.startedAt, finished_at: run.finishedAt, agent: by.agent, ...(by.fallbackFrom ? { fallback_from: by.fallbackFrom } : {}),
+    ...(by.account ? { account: by.account.name } : {}), model: by.modelName || by.model, effort: by.effort || 'default', mode: run.mode, ...(run.since ? { since: run.since } : {}),
     ...(typeof result.lenses === 'string' ? { lenses: true, lens_profile: result.lenses } :
       run.lenses && result.lenses === undefined ? { lenses: true } : {}),
     ...(patch ? { gerrit: { change: patch.number, patchset: patch.patchset, project: patch.project } } : {}),

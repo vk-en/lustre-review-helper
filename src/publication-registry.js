@@ -82,7 +82,7 @@ function fromRun(run) {
     if (saved?.status !== 'posted') return [];
     const result = run.results?.find(entry => (entry.target || entry.sha) === patch.id);
     return [{ project: patch.project, change: patch.number, patchset: patch.patchset, revision: patch.revision || result?.sha,
-      subject: patch.subject, owner: patch.owner, branch: patch.branch, signature: run.signature, run: run.id, postedAt: saved.updatedAt }];
+      subject: patch.subject, owner: patch.owner, branch: patch.branch, signature: result?.signature || run.signature, run: run.id, postedAt: saved.updatedAt }];
   });
 }
 

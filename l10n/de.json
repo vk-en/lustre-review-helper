@@ -961,5 +961,7 @@
  "PS {ps} is current now, not PS {listed}. Select the change again once the list shows it.": "Aktuell ist jetzt PS {ps}, nicht PS {listed}. Wählen Sie die Änderung erneut aus, sobald die Liste es zeigt.",
  "New patchsets were uploaded, so these changes are no longer selected: {list}. Select them again to review them.": "Neue Patchsets wurden hochgeladen, daher sind diese Änderungen nicht mehr ausgewählt: {list}. Wählen Sie sie für das Review erneut aus.",
  "PS {ps} was uploaded, so the change is no longer selected. Select it again to review it.": "PS {ps} wurde hochgeladen, daher ist die Änderung nicht mehr ausgewählt. Wählen Sie sie für das Review erneut aus.",
- "Change #{number} has PS {ps} now. Select it again to review it.": "Änderung #{number} hat jetzt PS {ps}. Wählen Sie sie für das Review erneut aus."
+ "Change #{number} has PS {ps} now. Select it again to review it.": "Änderung #{number} hat jetzt PS {ps}. Wählen Sie sie für das Review erneut aus.",
+ "{from} refused this review, so lreview used {agent} instead. Check it, then publish it from Reports & History.": "{from} hat dieses Review abgelehnt, daher hat lreview stattdessen {agent} verwendet. Prüfen Sie es und veröffentlichen Sie es dann unter „Berichte & Verlauf“.",
+ "{from} refused this review, so lreview used {agent} instead.": "{from} hat dieses Review abgelehnt, daher hat lreview stattdessen {agent} verwendet."
 }

@@ -131,7 +131,7 @@ class GerritPublication {
     const drafts = own ? !!saved.draft : !!claim.draft, result = !published ? 'none' : drafts ? 'drafted' : 'posted';
     const owner = !claim?.run || claim.run === id;
     const at = [saved?.updatedAt, claim?.at].find(value => Date.parse(value) > 0) || new Date().toISOString();
-    await this.registry?.settle(patch, result, { postedAt: at, run: owner ? id : claim.run, ...(owner ? { signature: run.signature } : {}) });
+    await this.registry?.settle(patch, result, { postedAt: at, run: owner ? id : claim.run, ...(owner ? { signature: this.service.signatureOf(id, key) } : {}) });
     if (own) await this.save(id, key, published ? { status: result, updatedAt: at } : undefined);
     await this.refresh(id, key);
     this.changed();
@@ -154,7 +154,7 @@ class GerritPublication {
       // Capture the same signature used in the human-readable report, including
       // for reports produced before signatures were introduced.
       await this.service.reportFiles(id, key);
-      const signature = this.service.get(id).signature;
+      const signature = this.service.signatureOf(id, key);
       if (!signature) throw new Error(t('The report signature is unavailable. Reopen the report and retry.'));
       // Found out before anything is sent, so the review can simply be sent again.
       const connection = await this.check?.(target.run.repo);
