@@ -835,7 +835,6 @@
  "Download lreview ↗": "Скачать lreview ↗",
  "Required to read private changes and publish reviews on Gerrit.": "Нужен, чтобы читать закрытые изменения и публиковать обзоры в Gerrit.",
  "Bot name": "Имя бота",
- "Signs reports and published comments as [Bot name], or [AI review] if empty. Enable the checkbox to append the reviewed model, its reasoning level (or Default), lenses if lens reviewers took part, and the lreview version. Changes apply to new reviews; saved reports keep their signature. This label does not change the Gerrit account.": "Подписывает отчёты и опубликованные комментарии как [Имя бота] или [AI review], если имя пустое. Флажок добавляет модель, уровень рассуждения (или Default), lenses, если участвовали проверяющие с lenses, и версию lreview. Изменения применяются к новым обзорам; сохранённые отчёты сохраняют свою подпись. Учётная запись Gerrit при этом не меняется.",
  "Save": "Сохранить",
  "Include model, reasoning, lenses and version": "Добавлять модель, рассуждение, lenses и версию",
  "Open Gerrit CLI configuration": "Открыть конфигурацию Gerrit CLI",
@@ -1070,5 +1069,7 @@
  "the build passed": "сборка прошла",
  "Gerrit CLI only saves drafts (GERRIT_CLI_MODE), and a draft starts no build, so BUILD was not sent.": "Gerrit CLI сохраняет только черновики (GERRIT_CLI_MODE), а черновик сборку не запускает, поэтому BUILD не отправлен.",
  "Another VS Code window is sending BUILD. Try again shortly.": "Другое окно VS Code отправляет BUILD. Повторите чуть позже.",
- "Gerrit CLI is not connected, so BUILD was not sent. {message}": "Gerrit CLI не подключён, поэтому BUILD не отправлен. {message}"
+ "Gerrit CLI is not connected, so BUILD was not sent. {message}": "Gerrit CLI не подключён, поэтому BUILD не отправлен. {message}",
+ "Signs reports and published comments as [Bot name], or [AI review] if empty. Enable the checkbox to append the reviewed model, its reasoning level (or Default), lenses if lens reviewers took part, and the lreview version. Reviews published automatically always carry these details. Changes apply to new reviews; saved reports keep their signature. This label does not change the Gerrit account.": "Подписывает отчёты и опубликованные комментарии как [Имя бота] или [AI review], если имя пустое. Флажок добавляет модель, уровень рассуждения (или Default), lenses, если участвовали проверяющие с lenses, и версию lreview. Автоматически опубликованные обзоры содержат эти сведения всегда. Изменения применяются к новым обзорам; сохранённые отчёты сохраняют свою подпись. Учётная запись Gerrit при этом не меняется.",
+ "Published automatically: {signature}": "При автопубликации: {signature}"
 }

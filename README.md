@@ -365,7 +365,7 @@ never votes.
 
 - **Or by itself.** Turn on **Publish Gerrit reviews when finished** on
   Review, off by default, and every finished batch is published with the same
-  checks and without a vote.
+  checks, without a vote and always with the full signature.
 - **Published once, everywhere.** Publishing is recorded for every VS Code
   window of your profile: the button says **Published** with its date in each
   of them. When an answer from Gerrit is lost, nothing is sent again until you

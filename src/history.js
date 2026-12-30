@@ -1,6 +1,7 @@
 'use strict';
 
 const { resultKey, reviewedBy } = require('./review-targets');
+const { signatureOf } = require('./signature');
 
 const known = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const finished = run => !['running', 'cancelling'].includes(run.status);
@@ -17,9 +18,9 @@ function reports(run) {
     const single = (run.batchSize ?? run.commits.length) === 1;
     const completed = ['clean', 'findings'].includes(result?.status);
     const progress = run.progress?.items?.[commit.sha];
-    const { log, ...metadata } = run;
+    const { log, ...metadata } = run, signature = signatureOf(run, result);
     return { ...metadata, id: single ? run.id : `${run.id}:${commit.sha}`, runId: run.id, reportSha: commit.sha,
-      ...reviewedBy(run, result), ...(result?.signature ? { signature: result.signature } : {}),
+      ...reviewedBy(run, result), ...(signature ? { signature } : {}),
       gerritPatch: run.gerritPatches?.find(patch => patch.id === commit.sha),
       commits: [commit.sha], subjects: [commit], results: result ? [result] : [],
       status: completed ? 'completed' : ['timeout', 'stalled', 'invalid-json'].includes(result?.status) ? 'failed' : result?.status || run.status,

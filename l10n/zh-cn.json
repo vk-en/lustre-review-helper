@@ -718,7 +718,6 @@
  "Download lreview ↗": "下载 lreview ↗",
  "Required to read private changes and publish reviews on Gerrit.": "读取私有变更并在 Gerrit 上发布审查时需要。",
  "Bot name": "机器人名称",
- "Signs reports and published comments as [Bot name], or [AI review] if empty. Enable the checkbox to append the reviewed model, its reasoning level (or Default), lenses if lens reviewers took part, and the lreview version. Changes apply to new reviews; saved reports keep their signature. This label does not change the Gerrit account.": "以 [机器人名称] 为报告和已发布的评论签名；为空时使用 [AI review]。勾选复选框可附加所审查的模型、推理强度（或 Default）、有专项审查者参与时的 lenses，以及 lreview 版本。更改适用于新的审查；已保存的报告保留原签名。此标签不会更改 Gerrit 账户。",
  "Save": "保存",
  "Include model, reasoning, lenses and version": "包含模型、推理强度、lenses 和版本",
  "Open Gerrit CLI configuration": "打开 Gerrit CLI 配置",
@@ -953,5 +952,7 @@
  "the build passed": "构建已通过",
  "Gerrit CLI only saves drafts (GERRIT_CLI_MODE), and a draft starts no build, so BUILD was not sent.": "Gerrit CLI 只保存草稿 (GERRIT_CLI_MODE)，而草稿不会启动构建，因此未发送 BUILD。",
  "Another VS Code window is sending BUILD. Try again shortly.": "另一个 VS Code 窗口正在发送 BUILD。请稍后重试。",
- "Gerrit CLI is not connected, so BUILD was not sent. {message}": "Gerrit CLI 未连接，因此未发送 BUILD。{message}"
+ "Gerrit CLI is not connected, so BUILD was not sent. {message}": "Gerrit CLI 未连接，因此未发送 BUILD。{message}",
+ "Signs reports and published comments as [Bot name], or [AI review] if empty. Enable the checkbox to append the reviewed model, its reasoning level (or Default), lenses if lens reviewers took part, and the lreview version. Reviews published automatically always carry these details. Changes apply to new reviews; saved reports keep their signature. This label does not change the Gerrit account.": "以 [机器人名称] 为报告和已发布的评论签名；为空时使用 [AI review]。勾选复选框可附加所审查的模型、推理强度（或 Default）、有专项审查者参与时的 lenses，以及 lreview 版本。自动发布的审查始终附带这些信息。更改适用于新的审查；已保存的报告保留原签名。此标签不会更改 Gerrit 账户。",
+ "Published automatically: {signature}": "自动发布时：{signature}"
 }

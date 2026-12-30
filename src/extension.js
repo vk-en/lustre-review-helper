@@ -31,7 +31,7 @@ const { GerritQueue, filters: queueFilterState, chosenAuthors, FILTERS: QUEUE_FI
 const { needsBuild, waitsForBuild, sendBuilds } = require('./gerrit-build');
 const { GerritLinks, readChange, changeDetails, readPatchsetFiles, searchChanges } = require('./gerrit-links');
 const { cleanupPlan } = require('./history-cleanup');
-const { reviewSignature } = require('./signature');
+const { reviewSignature, signatures } = require('./signature');
 const { GerritPublication } = require('./publication');
 const { migrateStorage } = require('./migrate');
 const l10n = require('./l10n');
@@ -92,7 +92,7 @@ async function activate(context) {
   };
   const agentLabel = value => ({ codex: 'Codex', claude: 'Claude Code', auggie: 'Augment' })[value] || value;
   const service = new ReviewService({ storage: path.join(storage, 'runs'),
-    signature: run => reviewSignature(config().get('gerritBotName', ''), run, config().get('gerritSignatureDetails', false)),
+    signature: (run, full = config().get('gerritSignatureDetails', false)) => reviewSignature(config().get('gerritBotName', ''), run, full),
     account: agent => agent === 'claude' ? claudeAccountId : undefined,
     discoverModels: async (agent, account) => {
       try {
@@ -777,6 +777,8 @@ async function activate(context) {
     const active = activeRun();
     const review = active || (latest?.repository === selectedRepository?.id ? latest : undefined);
     const logReview = review || (entries[0] && service.runs.get(entries[0].runId));
+    // What the next review would be signed with, for the preview.
+    const next = signatures(service.signature, { modelName: model?.name || model?.id || 'model', effort, lenses: useLenses(), lreviewVersion: lreviewStatus.version });
     return { type: 'state', repository: selectedRepository?.path, repositoryId: selectedRepository?.id, branch,
       section, commits: shown().map(c => ({ ...c, selected: selected.has(c.sha), merged: merged.has(c.sha), gerrit: linkOf(c) })),
       totalCommits: commits.length, mergedCount: commits.filter(c => merged.has(c.sha)).length, mergedBase, hideMerged,
@@ -792,9 +794,7 @@ async function activate(context) {
       authBusy: authActions.size > 0, lreview: lreviewStatus, git: gitState, diffScope, unreadCount: unread().length,
       gerrit: gerrit.get(gerritCwd()), gerritBotName: config().get('gerritBotName', ''),
       gerritSignatureDetails: config().get('gerritSignatureDetails', false) === true,
-      // What the next review would be signed with, for the preview.
-      gerritSignature: reviewSignature(config().get('gerritBotName', ''), { modelName: model?.name || model?.id || 'model', effort, lenses: useLenses(),
-        lreviewVersion: lreviewStatus.version }, config().get('gerritSignatureDetails', false)),
+      gerritSignature: next.signature, ...(autoPublish && next.fullSignature ? { gerritAutoSignature: next.fullSignature } : {}),
       conflictReport: config().get('conflictReport', false) === true, lensPlan: lensPlan(),
       language: languageInfo(), gerritPatches: gerritPatches.get(), patchesTab, patchesLayout: patchesLayout(), queue: queueView(),
       queueFilters, queueDefaults: QUEUE_DEFAULTS, queueAuthors: chosenAuthors(queueAuthors, projectInfo?.project), gerritDashboard: dashboardStatus,
@@ -1305,14 +1305,14 @@ async function activate(context) {
     if (choice === action && action) await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(other.folder), { forceNewWindow: true });
   }
   // Sends one report, for the button and for automatic publishing alike.
-  async function publishReport(report, allowed) {
+  async function publishReport(report, options) {
     // A second click in this window belongs to the send already in progress.
     if (sendingReports.has(report.id)) return;
     sendingReports.set(report.id, report.runId);
-    try { return await sendReport(report, allowed); }
+    try { return await sendReport(report, options); }
     finally { sendingReports.delete(report.id); }
   }
-  async function sendReport(report, allowed) {
+  async function sendReport(report, options) {
     const patch = report.gerritPatch;
     const reservation = await registry.reserve(patch, { run: report.runId, draft: draftsOnly(process.env) });
     if (reservation.busy) {
@@ -1328,7 +1328,7 @@ async function activate(context) {
         t('PS {ps} of change #{number} was already published {date} by another review. A patchset gets one AI review.', values));
     }
     try {
-      await publication.publish(report.runId, report.reportSha, allowed);
+      await publication.publish(report.runId, report.reportSha, options);
     } finally {
       const run = service.runs.get(report.runId);
       await registry.record(run, reservation, { uncertain: UNCONFIRMED.has(run?.publications?.[report.reportSha]?.status) });
@@ -1399,7 +1399,7 @@ async function activate(context) {
           failures.push(`${name}: ${t('{from} refused this review, so lreview used {agent} instead. Check it, then publish it from Reports & History.', { from: agentLabel(report.fallbackFrom), agent: agentLabel(report.agent) })}`);
           continue;
         }
-        try { names[await publishReport(report, allowed)]?.push(name); }
+        try { names[await publishReport(report, { automatic: true, allowed })]?.push(name); }
         catch (e) { failures.push(`${name}: ${e.message}`); }
       }
     } finally { publishingRuns.delete(run.id); void sweepHistory(); }

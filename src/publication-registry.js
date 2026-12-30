@@ -5,6 +5,7 @@ const { constants } = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { fileLock } = require('./file-lock');
+const { signatureOf } = require('./signature');
 const { t } = require('./l10n');
 
 // Every window of this VS Code profile shares one record of the reviews it
@@ -82,7 +83,7 @@ function fromRun(run) {
     if (saved?.status !== 'posted') return [];
     const result = run.results?.find(entry => (entry.target || entry.sha) === patch.id);
     return [{ project: patch.project, change: patch.number, patchset: patch.patchset, revision: patch.revision || result?.sha,
-      subject: patch.subject, owner: patch.owner, branch: patch.branch, signature: result?.signature || run.signature, run: run.id, postedAt: saved.updatedAt }];
+      subject: patch.subject, owner: patch.owner, branch: patch.branch, signature: signatureOf(run, result), run: run.id, postedAt: saved.updatedAt }];
   });
 }
 

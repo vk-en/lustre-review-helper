@@ -31,7 +31,7 @@ test('finished Gerrit reviews are published only when asked to, each once and th
   await world({ results: { 102: 'findings', 104: 'failed' }, refused: [103] });
   const batch = await review([101, 102, 103, 104], { local: true });
   await until(() => errors.length);
-  const signature = api.getReview(batch).signature;
+  const signature = '[AI review - test - Default - lenses - v.0.7.1]';
   assert.deepEqual(await posted(), ['101', '102', '103'].map(number => ['post', number, '--results-dir', '--prefix', signature]),
     'one command for each finished patch, without --force, a vote or the local commit');
   assert.deepEqual(errors.splice(0), ['Not published automatically. #103 PS 1: Publication status is uncertain. Check the patch in Gerrit before retrying.']);
@@ -98,6 +98,61 @@ test('a review lreview repeated with its fallback agent is signed with that agen
   await receive({ type: 'publishGerrit', id: last().gerritRun.id });
   assert.deepEqual((await posted()).map(args => [args[1], args.at(-1)]), [['401', signatures[0]], ['402', signatures[1]]]);
   assert.deepEqual((await registry()).map(entry => [entry.change, entry.signature]).sort(), [[401, signatures[0]], [402, signatures[1]]]);
+  assert.deepEqual(errors, []);
+  await stop();
+});
+
+test('a review published without a click is signed in full, whatever the setting, and only that one', async t => {
+  const { world, posted, saved, activate, registry } = await setup(t), settings = { gerritBotName: 'Lustre Bot', gerritSignatureDetails: false };
+  saved.set('lenses', true);
+  let { api, errors, stop, receive, last, review } = await activate(undefined, undefined, settings);
+  const short = '[Lustre Bot]', full = '[Lustre Bot - test - Default - lenses - v.0.7.1]', noLenses = '[Lustre Bot - test - Default - v.0.7.1]';
+  await until(() => last().lreview?.installed);
+  assert.deepEqual([last().gerritSignature, last().gerritAutoSignature], [short, undefined], 'nothing is published without a click yet');
+  await receive({ type: 'autoPublish', value: true });
+  assert.deepEqual([last().gerritSignature, last().gerritAutoSignature.toLowerCase()], [short, full.toLowerCase()], 'the settings show both');
+
+  // One reviewed with lenses, one without, one that has to wait for the button and a local commit.
+  await world({ results: { 501: 'findings' }, entry: { 502: { lenses: null }, 501: { lenses: 'auggie: locking' }, 503: { lenses: 'auggie: locking' } }, refused: [503] });
+  const batch = await review([501, 502, 503], { local: true });
+  await until(() => errors.length);
+  assert.match(errors.splice(0).join(), /#503 PS 1: Publication status is uncertain/);
+  const sent = [['501', full], ['502', noLenses], ['503', full]];
+  assert.deepEqual((await posted()).map(args => [args[1], args.at(-1)]), sent);
+  assert.deepEqual((await registry()).map(entry => [String(entry.change), entry.signature]).sort(), sent.slice(0, 2));
+  assert.deepEqual([settings.gerritSignatureDetails, last().gerritSignatureDetails], [false, false], 'the setting stays as it is');
+
+  // The report says the same, once; the local commit of the batch follows the setting.
+  const plain = value => value.replace(/[[\]]/g, '\\$&'), folder = path.join(api.getReview(batch).directory, 'artifacts', 'markdown');
+  const signedAs = async name => (await fs.readFile(path.join(folder, `${name}.md`), 'utf8')).split('\n').filter(line => line.startsWith('\\['));
+  const local = api.getReview(batch).commits.find(sha => !sha.startsWith('gerrit:'));
+  const reports = async () => assert.deepEqual([await signedAs('501_ps1'), await signedAs('502_ps1'), await signedAs(local)], [[plain(full)], [plain(noLenses)], [plain(short)]]);
+  await reports();
+  const shown = async number => { await receive({ type: 'gerritHistory', id: `${batch}:gerrit:${number}:1` }); return last().gerritRun.signature; };
+  assert.equal(await shown(501), full);
+  await stop();
+  ({ api, errors, stop, receive, last, review } = await activate(undefined, undefined, settings));
+  await until(() => last().gerritHistory.length === 3);
+  assert.equal(await shown(501), full, 'kept over a restart');
+  await reports();
+
+  // With the button the setting counts, also after a failed automatic try.
+  await world({ delay: 500 });
+  const offline = await review([504], { during: () => world({ gerrit: 'disconnected' }) });
+  await until(() => errors.some(message => message.startsWith('Gerrit CLI is not connected')));
+  await world({});
+  await receive({ type: 'gerritHistory', id: offline });
+  assert.equal(last().gerritRun.signature, short);
+  await receive({ type: 'publishGerrit', id: last().gerritRun.id });
+  assert.deepEqual((await posted()).at(-1).slice(1).filter(arg => /^50|^\[/.test(arg)), ['504', short]);
+
+  // The full signature is fixed at the start too: a later bot name is for later reviews.
+  errors.length = 0;
+  await world({ delay: 500 });
+  await review([505], { during: () => { settings.gerritBotName = 'Later'; } });
+  await until(async () => (await posted()).at(-1)[1] === '505');
+  assert.equal((await posted()).at(-1).at(-1), full);
+  await until(() => last().notice === 'Published to Gerrit: #505 PS 1.');
   assert.deepEqual(errors, []);
   await stop();
 });

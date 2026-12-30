@@ -135,7 +135,8 @@ class GerritPublication {
     await this.refresh(id, key);
     this.changed();
   }
-  async publish(id, key, allowed = () => true) {
+  // automatic: sent by the choice on Review, not by a click.
+  async publish(id, key, { automatic = false, allowed = () => true } = {}) {
     const identity = this.identity(id, key);
     if (this.pending.has(identity)) return;
     this.pending.add(identity);
@@ -150,15 +151,16 @@ class GerritPublication {
       if (UNCONFIRMED.has(saved)) throw uncertain();
       const env = await gerritEnvironment(target.run.repo), binary = await this.find();
       draftMode = draftsOnly(env);
+      // Found out before anything is sent, so the review can simply be sent again.
+      const connection = await this.check?.(target.run.repo);
+      if (connection && connection.status !== 'connected') throw new Error(t('Gerrit CLI is not connected, so nothing was published. {message}', { message: connection.message }));
+      if (!allowed()) return;
+      this.service.signInFull(id, key, automatic);
       // Capture the same signature used in the human-readable report, including
       // for reports produced before signatures were introduced.
       await this.service.reportFiles(id, key);
       const signature = this.service.signatureOf(id, key);
       if (!signature) throw new Error(t('The report signature is unavailable. Reopen the report and retry.'));
-      // Found out before anything is sent, so the review can simply be sent again.
-      const connection = await this.check?.(target.run.repo);
-      if (connection && connection.status !== 'connected') throw new Error(t('Gerrit CLI is not connected, so nothing was published. {message}', { message: connection.message }));
-      if (!allowed()) return;
       try { await save(draftMode ? 'drafting' : 'publishing'); }
       catch (error) { delete this.service.runs.get(id).publications[key]; throw error; }
       if (!allowed()) { await save(); return; }

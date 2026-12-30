@@ -757,7 +757,6 @@
  "Download lreview ↗": "Descargar lreview ↗",
  "Required to read private changes and publish reviews on Gerrit.": "Necesario para leer cambios privados y publicar revisiones en Gerrit.",
  "Bot name": "Nombre del bot",
- "Signs reports and published comments as [Bot name], or [AI review] if empty. Enable the checkbox to append the reviewed model, its reasoning level (or Default), lenses if lens reviewers took part, and the lreview version. Changes apply to new reviews; saved reports keep their signature. This label does not change the Gerrit account.": "Firma los informes y los comentarios publicados como [Nombre del bot], o como [AI review] si está vacío. Active la casilla para añadir el modelo, su nivel de razonamiento (o Default), lenses si participaron revisores especializados y la versión de lreview. Los cambios se aplican a revisiones nuevas; los informes guardados conservan su firma. Esta etiqueta no cambia la cuenta de Gerrit.",
  "Save": "Guardar",
  "Include model, reasoning, lenses and version": "Incluir modelo, razonamiento, lenses y versión",
  "Open Gerrit CLI configuration": "Abrir la configuración de Gerrit CLI",
@@ -992,5 +991,7 @@
  "the build passed": "la compilación fue correcta",
  "Gerrit CLI only saves drafts (GERRIT_CLI_MODE), and a draft starts no build, so BUILD was not sent.": "Gerrit CLI solo guarda borradores (GERRIT_CLI_MODE) y un borrador no inicia ninguna compilación, así que BUILD no se envió.",
  "Another VS Code window is sending BUILD. Try again shortly.": "Otra ventana de VS Code está enviando BUILD. Vuelva a intentarlo en un momento.",
- "Gerrit CLI is not connected, so BUILD was not sent. {message}": "Gerrit CLI no está conectado, así que BUILD no se envió. {message}"
+ "Gerrit CLI is not connected, so BUILD was not sent. {message}": "Gerrit CLI no está conectado, así que BUILD no se envió. {message}",
+ "Signs reports and published comments as [Bot name], or [AI review] if empty. Enable the checkbox to append the reviewed model, its reasoning level (or Default), lenses if lens reviewers took part, and the lreview version. Reviews published automatically always carry these details. Changes apply to new reviews; saved reports keep their signature. This label does not change the Gerrit account.": "Firma los informes y los comentarios publicados como [Nombre del bot], o como [AI review] si está vacío. Active la casilla para añadir el modelo, su nivel de razonamiento (o Default), lenses si participaron revisores especializados y la versión de lreview. Las revisiones publicadas automáticamente siempre incluyen estos datos. Los cambios se aplican a revisiones nuevas; los informes guardados conservan su firma. Esta etiqueta no cambia la cuenta de Gerrit.",
+ "Published automatically: {signature}": "Al publicar automáticamente: {signature}"
 }

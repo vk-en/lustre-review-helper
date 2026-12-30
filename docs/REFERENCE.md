@@ -127,7 +127,9 @@ host. The existing lreview backend depends on POSIX process groups and
   immediately. Enable it for `[Bot name - model - reasoning - lenses - v.0.7.1]`:
   Default when no reasoning level is selected, `lenses` only for a lens review,
   and the version of lreview that ran it. The preview shows what the next
-  review would be signed with.
+  review would be signed with. A review published by **Publish Gerrit reviews
+  when finished** always carries this full signature; the checkbox itself does
+  not change, and while it is off the preview shows both.
   These settings apply to new reviews and do not change the Gerrit account.
   New reports include this signature under Overall assessment.
   **Open Gerrit CLI configuration** opens the CLI's own file, honoring
@@ -370,6 +372,9 @@ host. The existing lreview backend depends on POSIX process groups and
   lreview writes the file it posts from only then. Each patch goes through the
   same steps as **Publish to Gerrit**: the reviewed patchset only, one AI
   review per patchset, private drafts in Gerrit CLI drafts mode, never a vote.
+  It is always signed with the model, reasoning, lenses and lreview version,
+  also when the signature setting leaves them out. Reviews you publish with the
+  button follow the setting.
   An AI review by someone else does not stop it, as it does not stop the
   button. Local commits, failed reviews, cancelled batches and reviews that
   finished before it was turned on are not published. The Gerrit connection is
@@ -657,6 +662,8 @@ host. The existing lreview backend depends on POSIX process groups and
   captured when a review starts and inserted first under **Overall assessment**
   in its Markdown report, as plain text (reports signed in bold by earlier
   versions are converted when opened). The same signature prefixes published comments.
+  Automatic publishing replaces a short signature with the full one, in the
+  report too, right before it sends the review.
   Older reports capture a signature when first indexed or opened after upgrading.
   When a provider refuses a review and lreview repeats it with the
   `fallback_agent` of its own configuration, that result is signed with the
@@ -998,7 +1005,7 @@ language lacks one, has one nothing uses, or changes a `{placeholder}`.
 | `lustreReview.gerritPath` | beside lreview, then `PATH` | Path to gerrit-cli |
 | `lustreReview.gerritDashboardPath` | beside lreview and gerrit-cli | Path to gerrit-dashboard |
 | `lustreReview.gerritBotName` | empty: `AI review` | Name in signatures of reports and comments |
-| `lustreReview.gerritSignatureDetails` | off | Add model, reasoning, lenses and lreview version to the signature |
+| `lustreReview.gerritSignatureDetails` | off | Add model, reasoning, lenses and lreview version to the signature. Reviews published automatically always have them |
 | `lustreReview.gerritPatchesLayout` | `list` | `list`, `cards` or `groups` |
 | `lustreReview.promptsDir` | lreview's own discovery | A review-prompts checkout |
 | `lustreReview.commitLimit` | `30` | Commits listed (1 to 200) |

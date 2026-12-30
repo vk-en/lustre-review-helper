@@ -40,6 +40,15 @@ test('a report signed in bold by an earlier version becomes plain once, keeping 
   assert.equal(signedReport(converted, '[Bot]'), converted);
 });
 
+test('the other signature of a review is replaced in its report, never added to it', () => {
+  const report = signature => `# Review\n\n## Overall assessment\n\n${signature}\n\nAssessment\n\n## Findings\n\nDetails`;
+  const short = '[Bot]', full = '[Bot - Opus - max]', plain = { short: '\\[Bot\\]', full: '\\[Bot - Opus - max\\]' };
+  assert.equal(signedReport(report(plain.short), full, [short, full]), report(plain.full));
+  assert.equal(signedReport(report(plain.full), short, [short, full]), report(plain.short));
+  assert.equal(signedReport(report(plain.full), full, [short, full]), report(plain.full));
+  assert.equal(signedReport(report('\\[Someone\\]'), full, [short, full]), report(`${plain.full}\n\n\\[Someone\\]`), 'only its own');
+});
+
 test('report signatures preserve the assessment, appear first and remain idempotent', () => {
   const signature = reviewSignature('Bot', { model:'opus',effort:'max' }, true);
   assert.equal(signature,'[Bot - opus - max]');

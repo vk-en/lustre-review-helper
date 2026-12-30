@@ -105,10 +105,11 @@ function pageHtml(webview, vscode, extensionUri, l10n, language) {
       </div>
       <form id="gerritBotSettings">
         <hr class="settings-divider">
-        <div class="connection-heading"><label for="gerritBotName">Bot name</label><span class="button-tip help-tip"><button type="button" class="agent-help secondary" aria-label="About bot name" aria-describedby="gerritBotHelp">?</button><span id="gerritBotHelp" role="tooltip">Signs reports and published comments as [Bot name], or [AI review] if empty. Enable the checkbox to append the reviewed model, its reasoning level (or Default), lenses if lens reviewers took part, and the lreview version. Changes apply to new reviews; saved reports keep their signature. This label does not change the Gerrit account.</span></span></div>
+        <div class="connection-heading"><label for="gerritBotName">Bot name</label><span class="button-tip help-tip"><button type="button" class="agent-help secondary" aria-label="About bot name" aria-describedby="gerritBotHelp">?</button><span id="gerritBotHelp" role="tooltip">Signs reports and published comments as [Bot name], or [AI review] if empty. Enable the checkbox to append the reviewed model, its reasoning level (or Default), lenses if lens reviewers took part, and the lreview version. Reviews published automatically always carry these details. Changes apply to new reviews; saved reports keep their signature. This label does not change the Gerrit account.</span></span></div>
         <div class="row"><input id="gerritBotName" type="text" maxlength="80" placeholder="e.g. Lustre Bot" autocomplete="off"><button id="gerritBotSave" type="submit" class="secondary apply">Save</button></div>
         <label class="signature-details"><input id="gerritSignatureDetails" type="checkbox"><span>Include model, reasoning, lenses and version</span></label>
         <p id="gerritBotSaved" class="hint" role="status"></p>
+        <p id="gerritBotAuto" class="hint" hidden></p>
       </form>
       </div>
       <div class="settings-page" data-page="utilities" hidden>

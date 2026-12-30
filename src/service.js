@@ -15,7 +15,7 @@ const { subjects: reviewSubjects } = require('./history');
 const { gerritTarget, summaryEntry, resultKey, reviewedBy } = require('./review-targets');
 const { redact } = require('./redact');
 const { packRun, saveRun, loadRun } = require('./run-store');
-const { reviewSignature, signedReport } = require('./signature');
+const { reviewSignature, signatures, signatureOf, signedReport } = require('./signature');
 const { t } = require('./l10n');
 const { repositoryProject, verifyPatchProjects } = require('./gerrit-project');
 
@@ -262,7 +262,7 @@ async function collectResults(directory, commits, patches = [], missingStatus = 
       duration: entry.duration_s, message: '', comments: [] };
     if (previous && (previous.sha === sha || !previous.sha) && previous.markdown) result.markdown = previous.markdown;
     if (previous?.sha === sha && previous.conflicts) result.conflicts = previous.conflicts;
-    if (previous?.sha === sha && previous.signature) result.signature = previous.signature;
+    if (previous?.sha === sha) for (const field of ['signature', 'fullSignature', 'signedInFull']) if (previous[field]) result[field] = previous[field];
     const report = conflictReport(entry.conflicts);
     if (report) result.conflictReport = report;
     if (entry.status === 'findings') {
@@ -302,7 +302,7 @@ class ReviewService extends EventEmitter {
   // account(agent): the account a review of this agent would use now, when it is
   // not the main sign-in. settings() returns the same one: base is the whole
   // environment for its processes, environment the changes its launcher makes.
-  constructor({ storage, settings, discoverModels, findConflicts, account = () => undefined, signature = run => reviewSignature('', run), spawnProcess = spawn }) {
+  constructor({ storage, settings, discoverModels, findConflicts, account = () => undefined, signature = (run, full) => reviewSignature('', run, full), spawnProcess = spawn }) {
     super();
     this.storage = storage;
     this.settings = settings;
@@ -329,7 +329,7 @@ class ReviewService extends EventEmitter {
     for (const result of run.results || []) {
       const own = reviewedBy(run, result);
       if (result.signature || !successful(result) || !own.fallbackFrom && (own.lenses ?? !!run.lenses) === !!run.lenses) continue;
-      result.signature = this.signature({ ...run, ...own });
+      Object.assign(result, signatures(this.signature, { ...run, ...own }));
       added = true;
     }
     return added;
@@ -337,7 +337,15 @@ class ReviewService extends EventEmitter {
 
   signatureOf(id, key) {
     const run = this.runs.get(id);
-    return run.results?.find(result => resultKey(result) === key)?.signature || run.signature;
+    return signatureOf(run, run.results?.find(result => resultKey(result) === key));
+  }
+
+  // Which of its signatures a review is published with: the full one without a
+  // click, the one of the settings with it. The others of its batch keep theirs.
+  // Saved with the run by the caller.
+  signInFull(id, key, full) {
+    const result = this.runs.get(id).results?.find(result => resultKey(result) === key);
+    if (full && result) result.signedInFull = true; else delete result?.signedInFull;
   }
 
   async initialize() {
@@ -541,7 +549,7 @@ class ReviewService extends EventEmitter {
         source: ['mcp', 'panel'].includes(input.source) ? input.source : 'vscode', results: [], log: '',
         directory };
       preparedRun = run;
-      run.signature = this.signature(run);
+      Object.assign(run, signatures(this.signature, run));
       this.runs.set(id, run);
       await this.persist(run);
       if (agent === 'claude') {
@@ -815,10 +823,10 @@ class ReviewService extends EventEmitter {
         if (!file) continue;
         if ((await fs.stat(file)).isFile()) {
           await fs.access(file, fs.constants.R_OK);
-          const signature = result?.signature || run.signature;
+          const signature = signatureOf(run, result);
           if (signature && !ACTIVE.has(run.status)) {
             const original = await fs.readFile(file, 'utf8');
-            const signed = signedReport(original, signature);
+            const signed = signedReport(original, signature, [run, result].flatMap(owner => [owner?.signature, owner?.fullSignature]).filter(Boolean));
             if (signed !== original) await fs.writeFile(file, signed);
           }
           files.push(file);

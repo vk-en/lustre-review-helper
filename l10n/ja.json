@@ -718,7 +718,6 @@
  "Download lreview ↗": "lreview をダウンロード ↗",
  "Required to read private changes and publish reviews on Gerrit.": "非公開の変更を読み込み、Gerrit にレビューを公開するのに必要です。",
  "Bot name": "ボット名",
- "Signs reports and published comments as [Bot name], or [AI review] if empty. Enable the checkbox to append the reviewed model, its reasoning level (or Default), lenses if lens reviewers took part, and the lreview version. Changes apply to new reviews; saved reports keep their signature. This label does not change the Gerrit account.": "レポートと公開コメントに [ボット名] として、空の場合は [AI review] として署名します。チェックボックスをオンにすると、レビューしたモデル、推論レベル（または Default）、専門レビュアーが参加した場合の lenses、lreview のバージョンを付け加えます。変更は新しいレビューに適用され、保存済みのレポートは元の署名のままです。このラベルで Gerrit のアカウントは変わりません。",
  "Save": "保存",
  "Include model, reasoning, lenses and version": "モデル、推論レベル、lenses、バージョンを含める",
  "Open Gerrit CLI configuration": "Gerrit CLI の設定を開く",
@@ -953,5 +952,7 @@
  "the build passed": "ビルド成功",
  "Gerrit CLI only saves drafts (GERRIT_CLI_MODE), and a draft starts no build, so BUILD was not sent.": "Gerrit CLI は下書きのみを保存する設定です (GERRIT_CLI_MODE)。下書きではビルドが始まらないため、BUILD は送信されませんでした。",
  "Another VS Code window is sending BUILD. Try again shortly.": "別の VS Code ウィンドウが BUILD を送信中です。しばらくしてから再試行してください。",
- "Gerrit CLI is not connected, so BUILD was not sent. {message}": "Gerrit CLI が接続されていないため、BUILD は送信されませんでした。{message}"
+ "Gerrit CLI is not connected, so BUILD was not sent. {message}": "Gerrit CLI が接続されていないため、BUILD は送信されませんでした。{message}",
+ "Signs reports and published comments as [Bot name], or [AI review] if empty. Enable the checkbox to append the reviewed model, its reasoning level (or Default), lenses if lens reviewers took part, and the lreview version. Reviews published automatically always carry these details. Changes apply to new reviews; saved reports keep their signature. This label does not change the Gerrit account.": "レポートと公開コメントに [ボット名] として、空の場合は [AI review] として署名します。チェックボックスをオンにすると、レビューしたモデル、推論レベル（または Default）、専門レビュアーが参加した場合の lenses、lreview のバージョンを付け加えます。自動公開されるレビューには、これらの情報が常に付きます。変更は新しいレビューに適用され、保存済みのレポートは元の署名のままです。このラベルで Gerrit のアカウントは変わりません。",
+ "Published automatically: {signature}": "自動公開時: {signature}"
 }

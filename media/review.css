@@ -221,7 +221,8 @@ button.auth-button { width: auto; min-width: 80px; text-align: center; margin-le
 .help-tip { display: inline-flex; flex-shrink: 0; }
 .help-tip [role="tooltip"] { left: auto; right: 0; top: calc(100% + 5px); bottom: auto; overflow-wrap: anywhere; }
 .prerequisite { margin-top: 16px; }
-#lreviewPath, #gerritPath, #gerritConfigPath, #gerritBotSaved { overflow-wrap: anywhere; }
+#lreviewPath, #gerritPath, #gerritConfigPath, #gerritBotSaved, #gerritBotAuto { overflow-wrap: anywhere; }
+#gerritBotAuto { margin-top: -6px; }
 .gerrit-config-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .gerrit-config-row > .link { min-width: 0; }
 #gerritBotSettings label { margin: 0; }

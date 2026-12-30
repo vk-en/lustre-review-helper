@@ -387,6 +387,8 @@ function renderGerrit() {
   // The signature itself is what Gerrit shows, so it stays in English.
   const signature = state.gerritSignature || '';
   $('gerritBotSaved').textContent = name ? t('Saved signature: {signature}', { signature }) : t('Default signature: {signature}', { signature });
+  $('gerritBotAuto').hidden = !state.gerritAutoSignature;
+  $('gerritBotAuto').textContent = state.gerritAutoSignature ? t('Published automatically: {signature}', { signature: state.gerritAutoSignature }) : '';
 }
 function renderGit() {
   const entry = state.git || {};

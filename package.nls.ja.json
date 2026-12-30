@@ -22,7 +22,7 @@
   "config.language": "Lustre Review Helper パネルとメッセージの言語。AI 設定 → 言語 でも変更できます。",
   "config.gerritPath": "Gerrit CLI の実行ファイル（gerrit または gerrit-cli）の絶対パス。空の場合は lreview と同じ場所、次に PATH を検索します。",
   "config.gerritBotName": "レポートと Gerrit コメントの署名に使うボット名。空の場合は AI review を使います。アカウントや資格情報ではありません。",
-  "config.gerritSignatureDetails": "レビューしたモデル、推論レベル、専門レビュアーが参加した場合の lenses、lreview のバージョンをボットの署名に付け加えます。新しいレビューに適用され、保存済みのレポートは元の署名のままです。",
+  "config.gerritSignatureDetails": "レビューしたモデル、推論レベル、専門レビュアーが参加した場合の lenses、lreview のバージョンをボットの署名に付け加えます。自動公開されるレビューには常に付け加えられます。新しいレビューに適用され、保存済みのレポートは元の署名のままです。",
   "config.gerritDashboardPath": "あなたがレビュアーになっている変更を一覧表示する gerrit-dashboard の絶対パス。空の場合は lreview と gerrit-cli と同じ場所、次に PATH と ~/.local/bin を検索します。",
   "config.gerritPatchesLayout": "「レビュー待ち」と「進行中」での変更の表示方法。",
   "config.gerritPatchesLayout.list": "1 件につき 2 行。変更の種類を色付きの縁で示します。",

@@ -757,7 +757,6 @@
  "Download lreview ↗": "lreview herunterladen ↗",
  "Required to read private changes and publish reviews on Gerrit.": "Erforderlich, um private Änderungen zu lesen und Reviews in Gerrit zu veröffentlichen.",
  "Bot name": "Bot-Name",
- "Signs reports and published comments as [Bot name], or [AI review] if empty. Enable the checkbox to append the reviewed model, its reasoning level (or Default), lenses if lens reviewers took part, and the lreview version. Changes apply to new reviews; saved reports keep their signature. This label does not change the Gerrit account.": "Signiert Berichte und veröffentlichte Kommentare als [Bot-Name] oder, wenn leer, als [AI review]. Mit dem Kontrollkästchen werden das Modell, seine Reasoning-Stufe (oder Default), lenses bei Spezialprüfern und die lreview-Version angehängt. Änderungen gelten für neue Reviews; gespeicherte Berichte behalten ihre Signatur. Das Gerrit-Konto ändert sich dadurch nicht.",
  "Save": "Speichern",
  "Include model, reasoning, lenses and version": "Modell, Reasoning, Lenses und Version aufnehmen",
  "Open Gerrit CLI configuration": "Konfiguration der Gerrit CLI öffnen",
@@ -992,5 +991,7 @@
  "the build passed": "Build erfolgreich",
  "Gerrit CLI only saves drafts (GERRIT_CLI_MODE), and a draft starts no build, so BUILD was not sent.": "Die Gerrit CLI speichert nur Entwürfe (GERRIT_CLI_MODE), und ein Entwurf startet keinen Build. BUILD wurde daher nicht gesendet.",
  "Another VS Code window is sending BUILD. Try again shortly.": "Ein anderes VS-Code-Fenster sendet gerade BUILD. Versuchen Sie es gleich noch einmal.",
- "Gerrit CLI is not connected, so BUILD was not sent. {message}": "Die Gerrit CLI ist nicht verbunden, daher wurde BUILD nicht gesendet. {message}"
+ "Gerrit CLI is not connected, so BUILD was not sent. {message}": "Die Gerrit CLI ist nicht verbunden, daher wurde BUILD nicht gesendet. {message}",
+ "Signs reports and published comments as [Bot name], or [AI review] if empty. Enable the checkbox to append the reviewed model, its reasoning level (or Default), lenses if lens reviewers took part, and the lreview version. Reviews published automatically always carry these details. Changes apply to new reviews; saved reports keep their signature. This label does not change the Gerrit account.": "Signiert Berichte und veröffentlichte Kommentare als [Bot-Name] oder, wenn leer, als [AI review]. Mit dem Kontrollkästchen werden das Modell, seine Reasoning-Stufe (oder Default), lenses bei Spezialprüfern und die lreview-Version angehängt. Automatisch veröffentlichte Reviews enthalten diese Angaben immer. Änderungen gelten für neue Reviews; gespeicherte Berichte behalten ihre Signatur. Das Gerrit-Konto ändert sich dadurch nicht.",
+ "Published automatically: {signature}": "Bei automatischer Veröffentlichung: {signature}"
 }
