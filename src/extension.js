@@ -93,8 +93,16 @@ async function activate(context) {
   const service = new ReviewService({ storage: path.join(storage, 'runs'),
     signature: run => reviewSignature(config().get('gerritBotName', ''), run, config().get('gerritSignatureDetails', false)),
     account: agent => agent === 'claude' ? claudeAccountId : undefined,
-    discoverModels: async (agent, account) => agent === 'auggie' ? listAuggieModels(await findAuggie()) :
-      agent === 'claude' ? listClaudeModels(await findClaude(), account ? { env: claudeAccounts.environment(account) } : {}) : listModels(await findCodex()),
+    discoverModels: async (agent, account) => {
+      try {
+        return agent === 'auggie' ? await listAuggieModels(await findAuggie()) :
+          agent === 'claude' ? await listClaudeModels(await findClaude(), account ? { env: claudeAccounts.environment(account) } : {}) : await listModels(await findCodex());
+      } catch (error) {
+        // Not in the message, which MCP clients read too.
+        if (error.details) output.appendLine(`${agentLabel(agent)}: ${error.details}`);
+        throw error;
+      }
+    },
     findConflicts: async (patch, repo, options) => (await readConflicts(await findGerritCli(), patch, repo, options)).summary,
     settings: async agent => {
       const lreview = await findLreview();

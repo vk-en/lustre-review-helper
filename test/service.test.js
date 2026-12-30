@@ -223,6 +223,20 @@ test('Gerrit workers override implicit posting while preserving the other lrevie
   }
 });
 
+test('an lreview configuration that cannot be read is named without its contents', async t => {
+  const { repo, second, service } = await setup(t), config = path.join(repo.directory, 'broken.toml'), before = process.env.LREVIEW_CONFIG;
+  await fs.writeFile(config, 'model = "opus"\npassword = made-up-value\n');
+  process.env.LREVIEW_CONFIG = config;
+  t.after(() => { if (before === undefined) delete process.env.LREVIEW_CONFIG; else process.env.LREVIEW_CONFIG = before; });
+  let log = '';
+  service.on('log', ({ text }) => { log += text; });
+  const run = await service.start({ commits: [second] });
+  await until(() => service.get(run.id).status === 'failed');
+  assert.match(service.get(run.id).error, /^Cannot read the lreview configuration, lreview-config\.toml: .*line 2/);
+  assert.match(log, /TOMLDecodeError/);
+  assert.ok(!JSON.stringify(service.get(run.id)).includes('made-up-value'));
+});
+
 test('review start rechecks the project before spawning any reviewer', async t => {
   const {repo,service}=await setup(t);
   repo.git('remote','set-url','origin','ssh://user@review.whamcloud.com:29418/ex/lustre-release');

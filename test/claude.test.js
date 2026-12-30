@@ -53,7 +53,7 @@ test('Claude account usage uses initialization and get_usage only, with hooks an
       console.log(JSON.stringify({type:'control_response',response:{request_id:m.request_id,subtype:'error',error:'Unsupported control request'}}));
     });
   `);
-  await assert.rejects(readLimits(unsupported), /Unsupported/);
+  await assert.rejects(readLimits(unsupported), error => /stopped with an error/.test(error.message) && error.details === 'Unsupported control request');
 });
 
 test('Claude discovery handles older clients, initialization errors, missing binaries, and timeouts', async t => {
@@ -61,7 +61,7 @@ test('Claude discovery handles older clients, initialization errors, missing bin
   for (const [name, response, expected] of [
     ['old', {subtype:'success',response:{}}, /Update/],
     ['empty', {subtype:'success',response:{models:[]}}, /no available models/],
-    ['error', {subtype:'error',error:'Account unavailable'}, /Account unavailable/],
+    ['error', {subtype:'error',error:'Account unavailable'}, /stopped with an error/],
   ]) {
     const binary = await script(directory, name, `
       require('readline').createInterface({input:process.stdin}).on('line', line => {

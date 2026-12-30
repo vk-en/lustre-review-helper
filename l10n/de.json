@@ -29,7 +29,6 @@
  "Invalid Gerrit thread ID.": "Ungültige Gerrit-Diskussions-ID.",
  "This Gerrit discussion is unavailable.": "Diese Gerrit-Diskussion ist nicht verfügbar.",
  "Resolved": "Erledigt",
- "Cannot load Augment models. Sign in to Auggie in AI Settings.": "Augment-Modelle konnten nicht geladen werden. Melden Sie sich in den KI-Einstellungen bei Auggie an.",
  "Auggie returned an invalid model catalog. Update Auggie CLI.": "Auggie hat einen ungültigen Modellkatalog geliefert. Aktualisieren Sie die Auggie CLI.",
  "Auggie returned no model catalog. Update Auggie CLI.": "Auggie hat keinen Modellkatalog geliefert. Aktualisieren Sie die Auggie CLI.",
  "Auggie returned no available models. Check your Augment account.": "Auggie hat keine verfügbaren Modelle geliefert. Prüfen Sie Ihr Augment-Konto.",
@@ -963,5 +962,8 @@
  "PS {ps} was uploaded, so the change is no longer selected. Select it again to review it.": "PS {ps} wurde hochgeladen, daher ist die Änderung nicht mehr ausgewählt. Wählen Sie sie für das Review erneut aus.",
  "Change #{number} has PS {ps} now. Select it again to review it.": "Änderung #{number} hat jetzt PS {ps}. Wählen Sie sie für das Review erneut aus.",
  "{from} refused this review, so lreview used {agent} instead. Check it, then publish it from Reports & History.": "{from} hat dieses Review abgelehnt, daher hat lreview stattdessen {agent} verwendet. Prüfen Sie es und veröffentlichen Sie es dann unter „Berichte & Verlauf“.",
- "{from} refused this review, so lreview used {agent} instead.": "{from} hat dieses Review abgelehnt, daher hat lreview stattdessen {agent} verwendet."
+ "{from} refused this review, so lreview used {agent} instead.": "{from} hat dieses Review abgelehnt, daher hat lreview stattdessen {agent} verwendet.",
+ "{agent} is not signed in, or its sign-in has expired. Open AI Settings to sign in.": "{agent} ist nicht angemeldet, oder die Anmeldung ist abgelaufen. Melden Sie sich in den KI-Einstellungen an.",
+ "{agent} could not reach its service. Check the network connection and try again.": "{agent} konnte seinen Dienst nicht erreichen. Prüfen Sie die Netzwerkverbindung und versuchen Sie es erneut.",
+ "{agent} stopped with an error. Its details are in the Output panel under Lustre Review Helper.": "{agent} wurde mit einem Fehler beendet. Einzelheiten stehen im Bereich „Ausgabe“ unter Lustre Review Helper."
 }

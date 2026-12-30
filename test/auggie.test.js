@@ -21,5 +21,5 @@ test('Augment discovers the account catalog using the official CLI', async t => 
 
 test('Augment authentication errors explain how to sign in', async t => {
   const root=await temporary(t), cli=await script(root,'auggie',`console.error('Not logged in');process.exit(1);`);
-  await assert.rejects(listModels(cli),/Sign in to Auggie.*Not logged in/);
+  await assert.rejects(listModels(cli),{ message: 'Auggie is not signed in, or its sign-in has expired. Open AI Settings to sign in.' });
 });

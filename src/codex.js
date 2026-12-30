@@ -6,6 +6,7 @@ const os = require('node:os');
 const { spawn } = require('node:child_process');
 const readline = require('node:readline');
 const { codexLimits } = require('./limits');
+const { agentError } = require('./agent-error');
 const { t } = require('./l10n');
 const { version } = require('../package.json');
 
@@ -55,7 +56,7 @@ async function withAppServer(binary, work, { timeout = 20000, spawnProcess = spa
   const pending = new Map();
   const fail = error => { for (const p of pending.values()) p.reject(error); pending.clear(); };
   child.on('error', fail);
-  child.on('exit', () => fail(new Error(`Codex query stopped. ${stderr.slice(-1000)}`)));
+  child.on('exit', () => fail(agentError('Codex', stderr)));
   child.stdin.on('error', fail);
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-2000); });
   const lines = readline.createInterface({ input: child.stdout });
@@ -65,7 +66,7 @@ async function withAppServer(binary, work, { timeout = 20000, spawnProcess = spa
     const waiter = pending.get(message.id);
     if (!waiter) return;
     pending.delete(message.id);
-    if (message.error) waiter.reject(new Error(message.error.message || 'Codex request failed.'));
+    if (message.error) waiter.reject(agentError('Codex', message.error.message));
     else waiter.resolve(message.result);
   });
   const request = (method, params) => new Promise((resolve, reject) => {

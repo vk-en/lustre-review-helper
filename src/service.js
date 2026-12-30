@@ -13,6 +13,7 @@ const { LiveUsage } = require('./telemetry');
 const { startClaudeMetrics } = require('./claude-metrics');
 const { subjects: reviewSubjects } = require('./history');
 const { gerritTarget, summaryEntry, resultKey, reviewedBy } = require('./review-targets');
+const { redact } = require('./agent-error');
 const { reviewSignature, signedReport } = require('./signature');
 const { t } = require('./l10n');
 const { repositoryProject, verifyPatchProjects } = require('./gerrit-project');
@@ -141,6 +142,11 @@ async function writeReviewConfig(binary, file, cwd, env, lenses) {
   if (lenses) args.push('--lenses');
   const { stdout } = await promisify(execFile)(python, args, {
     cwd, env, encoding: 'buffer', timeout: 10000, maxBuffer: 4 * 1024 * 1024,
+  }).catch(error => {
+    if (typeof error.code === 'string') throw error;
+    // The saved error of a review: only where the file is wrong, not its text.
+    const reason = /^tomllib\.TOMLDecodeError: (.{1,200})$/m.exec(String(error.stderr))?.[1];
+    throw Object.assign(new Error(`Cannot read the lreview configuration, lreview-config.toml${reason ? `: ${reason}` : '.'}`), { details: redact(error.stderr) });
   });
   await fs.writeFile(file, stdout, { mode: 0o600, flag: 'wx' });
 }
@@ -657,6 +663,7 @@ class ReviewService extends EventEmitter {
           catch { /* No usable manifest yet; retain the original error. */ }
           finalStatus = cancelled ? 'cancelled' : 'failed';
           run.error = error.message;
+          if (error.details) this.emit('log', { id, text: `${error.details}\n` });
         } finally {
           reviewed = true;
           if (run.status === 'cancelling' || !unchecked().length) active.checks.abort();

@@ -4,6 +4,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const readline = require('node:readline');
 const { claudeLimits } = require('./limits');
+const { agentError } = require('./agent-error');
 const { t } = require('./l10n');
 
 function extensionClaudePaths(extensionPath) {
@@ -36,14 +37,14 @@ function readControl(binary, request, { timeout = 20000, spawnProcess = spawn, s
     const timer = setTimeout(() => finish(new Error(t('Claude Code query timed out. Check its login and update Claude Code.'))), timeout);
     child.on('error', error => finish(error));
     child.stdin.on('error', error => finish(error));
-    child.on('exit', () => finish(new Error(`Claude Code query stopped. ${stderr.slice(-1000)}`)));
+    child.on('exit', () => finish(agentError('Claude Code', stderr)));
     child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-2000); });
     lines.on('line', line => {
       let message;
       try { message = JSON.parse(line); } catch { return; }
       if (message.type !== 'control_response' || !['catalog', 'usage'].includes(message.response?.request_id)) return;
       const response = message.response;
-      if (response.subtype === 'error') return finish(new Error(String(response.error || 'Claude Code initialization failed.')));
+      if (response.subtype === 'error') return finish(agentError('Claude Code', response.error));
       if (response.request_id === 'catalog' && request) {
         child.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'usage', request }) + '\n');
         return;

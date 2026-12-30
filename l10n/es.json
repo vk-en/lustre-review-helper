@@ -29,7 +29,6 @@
  "Invalid Gerrit thread ID.": "El ID de la conversación de Gerrit no es válido.",
  "This Gerrit discussion is unavailable.": "Esta conversación de Gerrit no está disponible.",
  "Resolved": "Resuelta",
- "Cannot load Augment models. Sign in to Auggie in AI Settings.": "No se pudieron cargar los modelos de Augment. Inicie sesión en Auggie desde los ajustes de IA.",
  "Auggie returned an invalid model catalog. Update Auggie CLI.": "Auggie devolvió un catálogo de modelos no válido. Actualice Auggie CLI.",
  "Auggie returned no model catalog. Update Auggie CLI.": "Auggie no devolvió ningún catálogo de modelos. Actualice Auggie CLI.",
  "Auggie returned no available models. Check your Augment account.": "Auggie no devolvió ningún modelo disponible. Revise su cuenta de Augment.",
@@ -963,5 +962,8 @@
  "PS {ps} was uploaded, so the change is no longer selected. Select it again to review it.": "Se subió el PS {ps}, así que el cambio ya no está seleccionado. Vuelva a seleccionarlo para revisarlo.",
  "Change #{number} has PS {ps} now. Select it again to review it.": "El cambio #{number} tiene ahora el PS {ps}. Vuelva a seleccionarlo para revisarlo.",
  "{from} refused this review, so lreview used {agent} instead. Check it, then publish it from Reports & History.": "{from} rechazó esta revisión, así que lreview usó {agent} en su lugar. Compruébela y publíquela desde «Informes e historial».",
- "{from} refused this review, so lreview used {agent} instead.": "{from} rechazó esta revisión, así que lreview usó {agent} en su lugar."
+ "{from} refused this review, so lreview used {agent} instead.": "{from} rechazó esta revisión, así que lreview usó {agent} en su lugar.",
+ "{agent} is not signed in, or its sign-in has expired. Open AI Settings to sign in.": "{agent} no tiene la sesión iniciada o esta ha caducado. Inicie sesión en los ajustes de IA.",
+ "{agent} could not reach its service. Check the network connection and try again.": "{agent} no pudo conectar con su servicio. Compruebe la conexión de red e inténtelo de nuevo.",
+ "{agent} stopped with an error. Its details are in the Output panel under Lustre Review Helper.": "{agent} terminó con un error. Los detalles están en el panel Salida, en Lustre Review Helper."
 }

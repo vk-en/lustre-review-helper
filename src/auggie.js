@@ -1,6 +1,7 @@
 'use strict';
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
+const { agentError } = require('./agent-error');
 const { t } = require('./l10n');
 
 // lreview validates --effort before it forwards the selected value to Auggie.
@@ -14,8 +15,9 @@ async function listModels(binary) {
       env: { ...process.env, AUGMENT_DISABLE_AUTO_UPDATE: '1' },
     }));
   } catch (error) {
-    const message = String(error.stderr || error.stdout || error.message).trim().slice(-1500);
-    throw new Error(`${t('Cannot load Augment models. Sign in to Auggie in AI Settings.')} ${message}`);
+    // It never ran: the error is the system's, not the program's.
+    if (typeof error.code === 'string') throw error;
+    throw agentError('Auggie', error.stderr || error.stdout, { offline: error.killed });
   }
   let catalog;
   try { catalog = JSON.parse(stdout); } catch { throw new Error(t('Auggie returned an invalid model catalog. Update Auggie CLI.')); }
