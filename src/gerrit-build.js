@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { changeDetails, readChange } = require('./gerrit-links');
 const { ORIGIN, runGerrit, gerritEnvironment, draftsOnly } = require('./gerrit-cli');
 const { fileLock } = require('./file-lock');
 const { t } = require('./l10n');
@@ -44,17 +47,50 @@ function lastWords(data, account) {
 // Its build failed or never ran: BUILD can start one, unless one is asked for.
 const unbuilt = item => item.build === 'failed' || (item.build === 'none' && item.ci !== 'passed');
 const waitsForBuild = (item, now = Date.now()) => unbuilt(item) && !!item.buildAsked && now - Date.parse(item.buildAsked) < ANSWER;
-const needsBuild = (item, now) => unbuilt(item) && !waitsForBuild(item, now);
+const pendingBuild = (item, now = Date.now()) => unbuilt(item) && !!item.buildPending && now - Date.parse(item.buildPending) < ANSWER;
+const needsBuild = (item, now) => unbuilt(item) && !waitsForBuild(item, now) && !pendingBuild(item, now);
 
-const postBuild = (binary, number, cwd) => runGerrit(binary, ['message', `${ORIGIN}/${number}`, COMMENT], cwd, { timeout: 60000 });
+// Use the Python of the configured CLI. A loose wrapper script does not
+// authorize running an arbitrary executable next to it.
+async function clientPython(binary) {
+  const launcher = await fs.realpath(binary), bin = path.dirname(launcher);
+  if (await fs.stat(path.join(bin, '..', 'pyvenv.cfg')).then(stat => stat.isFile(), () => false)) {
+    const python = path.join(bin, 'python3');
+    return fs.access(python, fs.constants.X_OK).then(() => python, () => undefined);
+  }
+  const file = await fs.open(launcher, 'r');
+  try {
+    const header = Buffer.alloc(512);
+    await file.read(header);
+    return /^#!(\/[^\r\n\0]*\/python(?:3(?:\.\d+)?)?)\r?\n/.exec(header.toString())?.[1];
+  } catch { return undefined; }
+  finally { await file.close(); }
+}
+
+// Never fall back to a message on "current" if pinning is unavailable.
+async function postBuild(binary, number, cwd, project, ps, signal) {
+  const unsupported = t('Gerrit CLI cannot send BUILD to a specific revision. Check its Python installation.');
+  const python = await clientPython(binary);
+  if (!python) return unsupported;
+  const raw = await readChange(binary, `${ORIGIN}/${number}`, cwd, { signal });
+  const item = changeDetails(raw, number);
+  if (!item?.revision || raw.project !== project || raw.status !== 'NEW') return t('no longer in your lists');
+  const reason = leftAlone(item, ps);
+  if (reason) return reason;
+  const response = await runGerrit(python, ['-I', '-B', path.join(__dirname, 'gerrit-build.py'), project, String(number), String(ps), item.revision], cwd, { timeout: 60000, signal });
+  if (response.trim() === 'changed') return t('the patchset changed');
+  if (response.trim() === 'unsupported') return unsupported;
+  if (response.trim() !== 'sent') throw new Error('Unconfirmed BUILD.');
+}
 
 // Why a change is left alone, by what Gerrit says about it now.
-function leftAlone(item, ps) {
+function leftAlone(item, ps, now) {
   if (!item) return t('no longer in your lists');
   if (item.ps !== ps) return t('PS {ps} is current now', { ps: item.ps });
   if (item.build === 'running') return t('the build is running');
-  if (waitsForBuild(item)) return t('BUILD was already sent');
-  return needsBuild(item) ? undefined : t('the build passed');
+  if (waitsForBuild(item, now)) return t('BUILD was already sent');
+  if (pendingBuild(item, now)) return t('BUILD unconfirmed');
+  return needsBuild(item, now) ? undefined : t('the build passed');
 }
 
 // Replies BUILD on patchsets of a project. The lists are read from Gerrit again
@@ -68,29 +104,47 @@ async function sendBuilds({ queue, project, cwd, changes, lock, find, check, pos
     const connection = await check(cwd);
     if (connection.status !== 'connected') throw new Error(t('Gerrit CLI is not connected, so BUILD was not sent. {message}', { message: connection.message }));
     const binary = await find(), lists = await queue.current(project, cwd);
+    const { signal } = queue.controller;
     const items = new Map([...lists.waiting, ...lists.progress].map(item => [item.number, item])), results = [];
     let lost = false;
     for (const { number, ps } of changes) {
-      const item = items.get(number), reason = leftAlone(item, ps);
+      signal.throwIfAborted();
+      const item = items.get(number), reason = leftAlone(item, ps, queue.now());
       if (reason) { results.push({ number, result: 'left', reason }); continue; }
       // Gerrit does not answer any more: the rest would only wait for it in turn.
       if (lost) { results.push({ number, result: 'failed' }); continue; }
-      let result = 'sent';
-      try { await post(binary, number, cwd); }
+      // Comments can change independently of the cached dashboard snapshot.
+      const discussion = await queue.discussion(binary, number, cwd, { signal }).catch(() => undefined);
+      if (!discussion || queue.disposed) { results.push({ number, result: 'failed' }); continue; }
+      const asked = buildRequest(discussion, ps, item.buildAt);
+      if (asked && queue.now() - Date.parse(asked) < ANSWER) {
+        await queue.markBuild(project, number, ps, 'sent', asked);
+        results.push({ number, result: 'left', reason: t('BUILD was already sent') });
+        continue;
+      }
+      if (!await queue.markBuild(project, number, ps, 'pending')) {
+        results.push({ number, result: 'failed' });
+        continue;
+      }
+      let result = 'sent', skipped;
+      try { skipped = await post(binary, number, cwd, project, ps, signal); }
       catch (error) {
+        // An interrupted write stays pending until the next window checks Gerrit.
+        if (signal.aborted) throw error;
         // Never its output, which can contain credentials.
-        log(`BUILD on #${number}: gerrit message ended with ${error.signal || error.code || 'an error'}.`);
+        log(`BUILD on #${number}: Gerrit CLI ended with ${error.signal || error.code || 'an error'}.`);
         // gerrit-cli ends the same way when Gerrit refused the comment and when
         // the answer to an accepted one was lost. Gerrit knows which it was.
-        const seen = await queue.discussion(binary, number, cwd).then(data => !!buildRequest(data, ps, item.buildAt), () => undefined);
+        const seen = await queue.discussion(binary, number, cwd, { signal }).then(data =>
+          waitsForBuild({ ...item, buildAsked: buildRequest(data, ps, item.buildAt) }, queue.now()), () => undefined);
         result = seen ? 'sent' : seen === undefined ? 'unknown' : 'failed';
         lost = seen === undefined;
       }
-      results.push({ number, result });
-      if (result === 'sent') await queue.markBuild(project, number, ps).catch(error => log(`Gerrit reviews: ${error.message}`));
+      results.push(skipped ? { number, result: 'left', reason: skipped } : { number, result });
+      if (result !== 'unknown') await queue.markBuild(project, number, ps, skipped ? 'clear' : result).catch(error => log(`Gerrit reviews: ${error.message}`));
     }
     return results;
   } finally { await release(); }
 }
 
-module.exports = { ANSWER, buildRequest, lastWordIsBuild, lastWords, waitsForBuild, needsBuild, sendBuilds };
+module.exports = { ANSWER, buildRequest, lastWordIsBuild, lastWords, waitsForBuild, pendingBuild, needsBuild, sendBuilds };

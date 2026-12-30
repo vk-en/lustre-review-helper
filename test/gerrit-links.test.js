@@ -162,6 +162,8 @@ test('a reviewed commit is closed with the change on a branch it can be meant fo
   assert.equal(closed({ target: 'b_es7_0', branches: ['b_es6_0', 'b_es7_0'] }), undefined, 'made for the neighbouring branch');
   assert.equal(closed({ branches: ['b_es6_0', 'b_es7_0'] }), undefined, 'it can be a backport to the other branch');
   assert.equal(closed({ committedAt: after, sha: sha('f') }), 'merged', 'the very commit that landed');
+  assert.equal(closed({ target: 'b_es7_0', sha: sha('f') }), undefined, 'an identical SHA belongs to a different target');
+  assert.equal(closed({ branches: ['b_es6_0', 'b_es7_0'], sha: sha('f') }), undefined, 'an ambiguous target stays open');
   assert.equal(closed({ branches: ['b_es7_0'] }), undefined, 'a backport elsewhere');
   assert.equal(closed({ branches: undefined }), undefined, 'the branches are not known');
   assert.equal(closed({ changeId: undefined }), undefined);
@@ -241,7 +243,7 @@ test('a change conflicts with its branch when Gerrit cannot merge it and no chan
   assert.deepEqual(await asked([own, change(2, 'MERGED'), change(1)]), [false, 'info related'], 'an open one further down');
   // Only a conflict needs the second question.
   assert.deepEqual(await asked(undefined, { mergeable: true }), [false, 'info']);
-  for (const extra of [{ mergeable: undefined }, { mergeable: null }, { status: 'MERGED' }, { current_patchset: 6 }]) assert.deepEqual(await asked(undefined, extra), [false, 'info'], 'not said about this open patchset');
+  for (const extra of [{ mergeable: undefined }, { mergeable: null }, { status: 'MERGED' }, { current_patchset: 6 }]) assert.deepEqual(await asked(undefined, extra), [undefined, 'info'], 'not said about this open patchset');
   await assert.rejects(asked(undefined), { message: 'Could not read the related changes.' });
   for (const series of ['x', {}, [change(1)]]) await assert.rejects(asked(series), { message: 'Gerrit CLI returned invalid related changes.' });
 });

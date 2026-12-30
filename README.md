@@ -517,16 +517,16 @@ never start another lreview review.
   turned on publishing after every review. The only other thing the extension
   posts is the comment `BUILD`, when you click **Send Build**. It never votes or
   uploads a patchset.
-- **A review is never sent twice.** If Gerrit's answer is lost, the extension
-  asks you instead of trying again.
+- **Duplicate review protection.** Windows share publication records.
+  If Gerrit's answer is lost, check the change before allowing a retry.
 - **Credentials stay where they are**: agent sign-ins in their own CLIs, the
   Gerrit account in gerrit-cli's `.env`. The extension asks for no API key. Of
   a second Claude Code account it saves only the name you give it.
 - **Your checkout is never touched**: each review runs in its own worktree, and
   uncommitted edits are left out.
 - **MCP stays local**: a Unix socket and a per-session secret, both readable
-  only by you. Keys, sign-in data and e-mail addresses are taken out of the
-  errors and logs agents read, and agents can neither publish nor send a build.
+  only by you. The extension masks known credential formats and e-mail
+  addresses in errors and logs. Agents cannot publish or send a build.
 
 <p align="center">
   Every detail, from each status color and setting to every MCP field, is in the <b><a href="docs/REFERENCE.md">full reference</a></b>.

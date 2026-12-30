@@ -1166,6 +1166,7 @@ function chip(label, className, iconName, title) {
 }
 function ciText(item) {
   const names = item.failedTests?.length ? `: ${item.failedTests.join(', ')}` : '';
+  if (item.buildPending) return t('BUILD unconfirmed');
   if (item.buildAsked) return t('BUILD sent, waiting for Jenkins');
   if (item.build === 'failed') return t('Build failed');
   if (item.build === 'running') return t('Build running');
@@ -1182,7 +1183,7 @@ function ciStep(kind, value, extra = '') {
     value === 'running' ? t('Tests running') : value === 'none' ? t('Tests not started') : t('Tests');
   return chip(`${text}${extra}`, value === 'passed' ? 'ok' : value === 'failed' ? 'bad' : 'run', ciIcon(value));
 }
-const buildStep = item => item.buildAsked ? chip(t('BUILD sent {age}', { age: age(item.buildAsked) }), 'run', 'clock') : ciStep('build', item.build);
+const buildStep = item => item.buildPending ? chip(t('BUILD unconfirmed'), 'run', 'clock') : item.buildAsked ? chip(t('BUILD sent {age}', { age: age(item.buildAsked) }), 'run', 'clock') : ciStep('build', item.build);
 function ciGlyph(item) {
   const glyph = element('span', undefined, `qci ${item.ci}`);
   glyph.append(qicon(ciIcon(item.ci)));

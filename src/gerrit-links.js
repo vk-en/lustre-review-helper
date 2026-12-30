@@ -29,7 +29,7 @@ async function readJson(binary, args, cwd, options, { failed, invalid }) {
   try { return JSON.parse(stdout); } catch { throw new Error(invalid); }
 }
 
-const readChange = (binary, id, cwd, { timeout = 30000 } = {}) => readJson(binary, ['info', id], cwd, { timeout },
+const readChange = (binary, id, cwd, { timeout = 30000, signal } = {}) => readJson(binary, ['info', id], cwd, { timeout, signal },
   { failed: 'Could not read the Gerrit change.', invalid: 'Gerrit CLI returned invalid change details.' });
 
 async function search(binary, limit, query, cwd, options) {
@@ -173,7 +173,11 @@ class GerritLinks {
       if (this.pending.has(key) || this.confirmed.get(key) !== entry.checkedAt || this.now() - entry.checkedAt >= FRESH) return undefined;
     }
     const meant = target ? [target] : held;
-    if (change.revision === commit.sha || (meant.length === 1 && meant[0] === change.branch)) return state;
+    // A matching SHA on a different branch can identify the change for a
+    // link, but it does not authorize deleting this branch's review.
+    if (meant.length === 1 && meant[0] === change.branch) return state;
+    if (change.revision === commit.sha && meant.includes(change.branch) &&
+        meant.every(name => name === change.branch || snapshot(name, change.branch))) return state;
     return meant.length && meant.every(name => name === change.branch || snapshot(name, change.branch)) && committedAt < change.closedAt ? state : undefined;
   }
 
@@ -278,11 +282,12 @@ function changeDetails(data, number) {
 // without its parents, so `mergeable` is also false for a patch that only has to
 // wait for the open ones below it. Gerrit names related changes from the top of
 // the series down, so those after the change are the ones it builds on.
-async function branchConflict(binary, number, ps, cwd, { timeout = 30000 } = {}) {
-  const url = `${ORIGIN}/${number}`, details = changeDetails(await readChange(binary, url, cwd, { timeout }), number);
-  if (details?.ps !== ps || details.status !== 'NEW' || details.mergeable !== false) return false;
+async function branchConflict(binary, number, ps, cwd, { timeout = 30000, signal } = {}) {
+  const url = `${ORIGIN}/${number}`, details = changeDetails(await readChange(binary, url, cwd, { timeout, signal }), number);
+  if (details?.ps !== ps || details.status !== 'NEW' || details.mergeable === undefined) return undefined;
+  if (details.mergeable) return false;
   const invalid = 'Gerrit CLI returned invalid related changes.';
-  const { series } = await readJson(binary, ['related', url], cwd, { timeout }, { failed: 'Could not read the related changes.', invalid });
+  const { series } = await readJson(binary, ['related', url], cwd, { timeout, signal }, { failed: 'Could not read the related changes.', invalid });
   const at = Array.isArray(series) ? series.findIndex(entry => Number(entry?.change_number) === number) : undefined;
   if (at === undefined || at < 0 && series.length) throw new Error(invalid);
   return !series.slice(at + 1).some(entry => entry?.status === 'NEW');
@@ -291,9 +296,9 @@ async function branchConflict(binary, number, ps, cwd, { timeout = 30000 } = {})
 // What landed in a project since a time, on all its branches in one search:
 // { branch, at }. More than one answer holds is an error: some would be missing.
 const LANDED = 200;
-async function landedSince(binary, project, since, cwd, { timeout = 30000 } = {}) {
+async function landedSince(binary, project, since, cwd, { timeout = 30000, signal } = {}) {
   const time = new Date(since).toISOString().slice(0, 19).replace('T', ' ');
-  const changes = await search(binary, LANDED, `status:merged project:${project} mergedafter:"${time}"`, cwd, { timeout });
+  const changes = await search(binary, LANDED, `status:merged project:${project} mergedafter:"${time}"`, cwd, { timeout, signal });
   if (changes.length >= LANDED) throw new Error('Too many changes landed.');
   return changes.map(change => ({ branch: text(change?.branch), at: gerritTime(change?.submitted) }));
 }

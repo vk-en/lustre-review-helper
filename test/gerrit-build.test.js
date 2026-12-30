@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const { temporary, script, until } = require('./helpers');
 const { setup } = require('./review-host');
@@ -229,16 +230,22 @@ test('Send Build works on the ticked changes of the open list only', async t => 
   const items = Object.fromEntries([[501, 'FAILURE'], [502, 'SUCCESS'], [503, 'FAILURE'], [504, 'FAILURE']].map(([number, build]) => [number, { build, comments: number === 504 ? [said('08:00', 'Please fix')] : [] }]));
   const gerrit = async () => fs.writeFile(file('gerrit.json'), JSON.stringify(items));
   await gerrit();
-  const read = `const fs=require('fs'),path=require('path'),args=process.argv.slice(2),file=${JSON.stringify(file('gerrit.json'))},items=JSON.parse(fs.readFileSync(file,'utf8')),number=Number(/(\\d+)$/.exec(args[1])?.[1]);`;
-  const gerritPath = await script(repo.directory, 'gerrit-build', `${read}
+  const read = `const fs=require('fs'),path=require('path'),args=process.argv.slice(2),file=${JSON.stringify(file('gerrit.json'))},items=JSON.parse(fs.readFileSync(file,'utf8'));`;
+  const bin = path.join(repo.directory, 'tools', 'bin');
+  await fs.mkdir(bin, { recursive: true });
+  await fs.writeFile(path.join(bin, '..', 'pyvenv.cfg'), '# test environment');
+  const gerritPath = await script(bin, 'gerrit-build', `${read}
+    const number=Number(/(\\d+)$/.exec(args[1])?.[1]);
     if(args[0]==='--version')console.log('gerrit 0.7.5');
     else if(args[0]==='check')console.log(JSON.stringify({status:'connected',message:'made up',authenticated:true}));
     else if(args[0]==='info')console.log(JSON.stringify({change_number:number,project:${JSON.stringify(PROJECT)},branch:'master',status:'NEW',subject:'LU-'+number+' change',owner:'Owner',current_patchset:3,patchsets:[{number:3}],current_revision:'a'.repeat(40)}));
     else if(args[0]==='comments')console.log(JSON.stringify({threads:items[number].comments.map(({author,...said})=>({root_comment:{...said,author:{name:author}},replies:[]})),review_messages:[]}));
-    else if(args[0]==='message'){
+    else process.exit(4);`);
+  await script(bin, 'python3', `${read}const number=Number(args[4]);
+    if(args[0]==='-I' && args[1]==='-B' && path.basename(args[2])==='gerrit-build.py'){
       fs.appendFileSync(${JSON.stringify(file('said.jsonl'))},JSON.stringify(args)+'\\n');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,300);
-      const at=new Date().toISOString();items[number].comments.push({updated:at.slice(0,10)+' '+at.slice(11,19)+'.000000000',message:args[2],author:${JSON.stringify(ME)},patch_set:3});
-      fs.writeFileSync(file,JSON.stringify(items));console.log('{"success":true}');
+      const at=new Date().toISOString();items[number].comments.push({updated:at.slice(0,10)+' '+at.slice(11,19)+'.000000000',message:'BUILD',author:${JSON.stringify(ME)},patch_set:3});
+      fs.writeFileSync(file,JSON.stringify(items));console.log('sent');
     } else process.exit(4);`);
   const gerritDashboardPath = await script(repo.directory, 'dashboard', `${read}
     if(args[0]==='--version'){console.log('gerrit-dashboard 0.7.8');process.exit(0);}
@@ -266,7 +273,7 @@ test('Send Build works on the ticked changes of the open list only', async t => 
     await until(() => last().queue.sendingBuild);
     await sendBuild();
     await sending;
-    const message = number => ['message', `https://review.whamcloud.com/${number}`, 'BUILD'];
+    const message = number => ['-I', '-B', path.resolve(__dirname, '../src/gerrit-build.py'), PROJECT, String(number), '3', 'a'.repeat(40)];
     assert.deepEqual(await sentTo(), [message(501)], 'not one that is built, not ticked or in the other list, and once for two clicks');
     assert.deepEqual([told, last().queue.sendingBuild, find(501).canBuild, !!find(501).buildAsked, find(501).ci], [['BUILD sent to #501.'], false, false, true, 'running']);
     await sendBuild();
@@ -289,4 +296,75 @@ test('the menu acts on the ticked changes one can see', async () => {
     queueFilters: { waiting: ['ciFailed'] }, queueAuthors: { waiting: ['Ann'] } };
   const { ticked, toBuild } = Function('state', 'QUEUE_GROUPS', `${part('const hiddenKeys =', '// The authors of a list')}${part('const ticked =', 'function renderActionsMenu')}return { ticked, toBuild };`)(state, {});
   assert.deepEqual([ticked('waiting').map(item => item.number), toBuild('waiting').map(item => item.number), toBuild('progress').map(item => item.number)], [[1, 5], [1], [6]]);
+});
+
+test('Send Build checks newer patchsets even five seconds after reading the lists', async t => {
+  const { state, add, refresh, send } = await world(t);
+  add(1, 'FAILURE');
+  await refresh();
+  state.clock += 5000;
+  state.changes[1].ps = 4;
+  assert.deepEqual(outcome(await send([1])), [[1, 'left', 'PS 4 is current now']]);
+  assert.deepEqual(state.posted, []);
+});
+
+test('a failed comment read keeps another reviewer’s BUILD and blocks unchecked changes', async t => {
+  const { state, add, refresh, send, comment, find } = await world(t);
+  add(1, 'FAILURE'); add(2, 'FAILURE');
+  comment(1, 'Ann', 'BUILD');
+  await refresh();
+  comment(1, 'Tim', 'Another comment');
+  state.silent = true;
+  assert.deepEqual(outcome(await send([1, 2])), [[1, 'left', 'BUILD was already sent'], [2, 'failed']]);
+  assert.ok(find(1).buildAsked);
+  assert.deepEqual(state.posted, []);
+});
+
+test('an unconfirmed BUILD survives a restart and prevents immediate retries', async t => {
+  const { state, add, send, comment, queue, find } = await world(t);
+  add(1, 'FAILURE');
+  const first = await send([1], { post: async () => {
+    comment(1, ME, 'BUILD');
+    state.silent = true;
+    throw new Error('answer lost');
+  } });
+  assert.equal(first[0].result, 'unknown');
+  state.clock += 2000;
+  const other = queue();
+  await other.load();
+  assert.ok(find(1, other).buildPending);
+  assert.deepEqual(outcome(await send([1], { queue: other })), [[1, 'left', 'BUILD unconfirmed']]);
+  assert.equal(state.changes[1].comments.length, 1);
+  state.silent = false;
+  assert.deepEqual(outcome(await send([1], { queue: other })), [[1, 'left', 'BUILD was already sent']]);
+  assert.ok(!find(1, other).buildPending);
+});
+
+test('the Python client pins BUILD to the SHA and checks the patchset again', () => {
+  execFileSync('python3', ['-I', '-B', '-c', `
+import runpy, sys
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+main = runpy.run_path(sys.argv[1])["main"]
+sha = "a" * 40
+record = dict(_number=101, project="test/project", status="NEW",
+              current_revision=sha, revisions={sha: {"_number": 3}})
+client = Mock(url="https://review.whamcloud.com")
+client.get_change_detail.return_value = record
+sys.modules["gerrit_cli.client"] = SimpleNamespace(GerritCommentsClient=lambda: client)
+mode = sys.modules["gerrit_cli.mode"] = SimpleNamespace(is_drafts_mode=lambda: False)
+def send():
+    return main("test/project", "101", "3", sha)
+assert send() == "sent"
+client.post_review.assert_called_once_with(change_number=101, revision_id=sha, message="BUILD", unresolved=False, thread=True)
+for changed in [dict(current_revision="b" * 40), dict(project="other"),
+                dict(revisions={sha: {"_number": 4}}), dict(work_in_progress=True)]:
+    client.get_change_detail.return_value = {**record, **changed}
+    assert send() == "changed"
+client.get_change_detail.return_value = record
+mode.is_drafts_mode = lambda: True
+assert send() == "unsupported"
+client.post_review.assert_called_once()
+`, path.resolve(__dirname, '../src/gerrit-build.py')]);
 });

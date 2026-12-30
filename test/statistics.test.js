@@ -114,3 +114,23 @@ test('usage of each Claude Code account is counted apart from the main one', () 
   assert.deepEqual(rows(stats), [['claude', undefined, 1], ['claude', 'Home', 1], ['claude', 'Work', 2]]);
   assert.deepEqual(rows(new UsageStatistics(JSON.parse(JSON.stringify(stats.snapshot())))), rows(stats));
 });
+
+test('fallback usage replaces the live totals and keeps the original account only on its share', () => {
+  const stats = new UsageStatistics(), batch = run('retry', { account: { id: 'one', name: 'Work' } });
+  stats.record(batch);
+  Object.assign(batch.results[1], { agent: 'claude', model: 'sonnet' });
+  batch.usage = { tokens: 3200, costUsd: 0.4, byCommit: { b: { tokens: 2100, costUsd: 0.25 } } };
+  stats.record(batch);
+  const restored = new UsageStatistics(JSON.parse(JSON.stringify(stats.snapshot())));
+  restored.record(batch);
+  assert.deepEqual(restored.rows().map(r => [r.agent, r.model, r.account, r.tokens, r.cost.toFixed(2)]),
+    [['claude', 'sonnet', undefined, 2100, '0.25'], ['codex', 'gpt-test', 'Work', 1100, '0.15']]);
+  restored.reset([batch]);
+  assert.deepEqual(restored.rows(), []);
+});
+
+test('a single fallback result creates no empty row for the requested model', () => {
+  const stats = new UsageStatistics();
+  stats.record(run('fallback', { agent: 'auggie', commits: ['a'], results: [{ sha: 'a', agent: 'claude', model: 'sonnet', tokens: 100, costUsd: 1 }] }));
+  assert.deepEqual(stats.rows().map(r => [r.agent, r.model, r.tokens, r.cost]), [['claude', 'sonnet', 100, 1]]);
+});

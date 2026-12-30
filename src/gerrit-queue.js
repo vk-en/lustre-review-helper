@@ -6,7 +6,7 @@ const crypto = require('node:crypto');
 const { fileLock } = require('./file-lock');
 const { runGerrit } = require('./gerrit-cli');
 const { branchConflict, landedSince } = require('./gerrit-links');
-const { buildRequest, lastWordIsBuild, lastWords, waitsForBuild } = require('./gerrit-build');
+const { buildRequest, lastWordIsBuild, lastWords, waitsForBuild, needsBuild } = require('./gerrit-build');
 const { t } = require('./l10n');
 
 // The changes where the Gerrit account is a reviewer, for the Waiting Review
@@ -258,13 +258,13 @@ function restore(item) {
   const votes = (Array.isArray(item.votes) ? item.votes : []).filter(vote => Number.isSafeInteger(vote?.value) && vote.value !== 0).slice(0, 30)
     .map(vote => ({ name: text(vote.name, 200) || 'Gerrit user', value: Math.max(-2, Math.min(2, vote.value)), ...(vote.me === true ? { me: true } : {}) }));
   const prior = integer(item.prior?.ps) && Number.isSafeInteger(item.prior?.value) ? { ps: item.prior.ps, value: Math.max(-2, Math.min(2, item.prior.value)) } : undefined;
-  const flags = Object.fromEntries(['reviewed', 'plusOther', 'negOther', 'ready', 'mine', 'noUpdates', 'ciFailed', 'ciRunning', 'replyUnknown', 'aiChecked', 'conflict'].map(key => [key, item[key] === true]));
+  const flags = Object.fromEntries(['reviewed', 'plusOther', 'negOther', 'ready', 'mine', 'noUpdates', 'ciFailed', 'ciRunning', 'replyUnknown', 'aiChecked', 'conflict', 'conflictUnknown'].map(key => [key, item[key] === true]));
   const aiOthers = (Array.isArray(item.aiOthers) ? item.aiOthers : []).slice(0, 10).flatMap(entry => {
     const at = iso(entry?.at), count = integer(entry?.count);
     return at && count ? [{ author: text(entry.author, 200) || 'Gerrit user', signature: text(entry.signature, 200), count, at }] : [];
   });
   return { number, ps, subject: text(item.subject) || `Change ${number}`, owner: text(item.owner, 200), branch: text(item.branch, 200),
-    ...Object.fromEntries(['updated', 'psCreated', 'lastMine', 'lastMessage', 'replyAt', 'buildAt', 'buildAsked', 'conflictAt', 'branchAt'].map(key => [key, iso(item[key])]).filter(([, value]) => value)),
+    ...Object.fromEntries(['updated', 'psCreated', 'lastMine', 'lastMessage', 'replyAt', 'buildAt', 'buildAsked', 'buildPending', 'conflictAt', 'branchAt'].map(key => [key, iso(item[key])]).filter(([, value]) => value)),
     myVote: Number.isSafeInteger(item.myVote) ? Math.max(-2, Math.min(2, item.myVote)) : 0, ...(integer(item.myPs) ? { myPs: item.myPs } : {}), ...(UPDATES.includes(item.update) ? { update: item.update } : {}),
     ...(prior ? { prior } : {}), ci: item.ci, build: STEPS.includes(item.build) ? item.build : 'none', tests: STEPS.includes(item.tests) ? item.tests : 'none',
     failedTests: (Array.isArray(item.failedTests) ? item.failedTests : []).map(name => text(name, 120)).filter(Boolean).slice(0, 5),
@@ -307,18 +307,33 @@ const underWay = (item, now) => waitsForBuild(item, now) ? finish({ ...item, ci:
 // A change in progress as it is shown: one with a conflict is not ready to land.
 function shownProgress(item, now) {
   const shown = underWay(item, now);
+  if (shown.conflictUnknown) return finish({ ...shown, ready: false, conflictAt: undefined });
   return shown.kind === 'conflict' ? { ...shown, ready: false } : shown;
 }
 // What Gerrit said about a conflict counts for the patchset it was asked about.
 // conflictAt: when that was. branchAt: until when nothing landed on its branch since.
-const withConflict = (item, known) => known?.conflictAt && known.ps === item.ps ?
-  { ...item, conflict: known.conflict, conflictAt: known.conflictAt, branchAt: known.branchAt } : item;
+function withConflict(item, known) {
+  if (!known || known.ps !== item.ps) return item;
+  if (known.conflictUnknown) return { ...item, conflict: known.conflict ?? item.conflict, conflictUnknown: true };
+  return known.conflictAt ? { ...item, conflict: known.conflict, conflictAt: known.conflictAt, branchAt: known.branchAt, conflictUnknown: false } : item;
+}
 const conflictSeen = item => Date.parse(item.branchAt || item.conflictAt);
 
 // The lists after BUILD was sent on this patchset. The change stays in its list.
-function requestedBuild(saved, number, patchset, at) {
-  const ask = items => items.map(item => item.number === number && item.ps === patchset ? { ...item, buildAsked: at } : item);
+function requestedBuild(saved, number, patchset, at, state = 'sent') {
+  const ask = items => items.map(item => item.number === number && item.ps === patchset ?
+    { ...item, buildAsked: state === 'sent' ? at : item.buildAsked, buildPending: state === 'pending' ? at : undefined } : item);
   return saved && { ...saved, waiting: ask(saved.waiting), progress: ask(saved.progress) };
+}
+
+// A failed discussion read or a concurrent refresh must not forget a request.
+// Only Jenkins, a new patchset or the expiry of the request ends the wait.
+function keepBuild(item, old, now) {
+  if (!old || old.ps !== item.ps || !['failed', 'none'].includes(item.build)) return item;
+  const newer = at => at && (!item.buildAt || at > item.buildAt);
+  if (newer(old.buildAsked) && (!item.buildAsked || old.buildAsked > item.buildAsked)) item.buildAsked = old.buildAsked;
+  if (newer(old.buildPending) && !waitsForBuild(item, now)) item.buildPending = old.buildPending;
+  return item;
 }
 
 class GerritQueue {
@@ -327,6 +342,7 @@ class GerritQueue {
     this.projects = {};
     this.pending = new Map();
     this.checks = new Map();
+    this.controller = new AbortController();
     this.errors = new Map();
     this.version = undefined;
   }
@@ -358,18 +374,18 @@ class GerritQueue {
     const error = project ? this.errors.get(project) : undefined, now = this.now();
     return { refreshing: !!project && this.pending.has(project), error: error?.message, ...(error?.code ? { errorCode: error.code } : {}),
       loaded: !!saved, refreshedAt: saved?.refreshedAt, ...(saved ? { readAt: saved.readAt } : {}), account: saved?.account,
-      waiting: (saved?.waiting || []).map(item => underWay(item, now)).sort(order.waiting), progress: (saved?.progress || []).map(item => shownProgress(item, now)) };
+      waiting: (saved?.waiting || []).map(item => underWay(item, now)).sort(order.waiting), progress: (saved?.progress || []).map(item => shownProgress(item, now)).sort(order.progress) };
   }
 
   // An automatic refresh never waits for another window: if one is already
   // refreshing the project, or did so recently, this window leaves it alone.
-  refresh(project, cwd, { auto = false } = {}) {
-    if (!validProject(project)) return Promise.resolve();
+  refresh(project, cwd, { auto = false, force = false } = {}) {
+    if (this.disposed || !validProject(project)) return Promise.resolve();
     if (this.pending.has(project)) return this.pending.get(project);
     if (!auto) this.errors.delete(project);
-    const pending = this.run(project, cwd, auto)
+    const pending = this.run(project, cwd, auto, force)
       .catch(error => { this.errors.set(project, { message: error.message, ...(typeof error.code === 'string' ? { code: error.code } : {}) }); })
-      .finally(() => { this.pending.delete(project); this.changed(); if (!this.errors.has(project)) void this.checkConflicts(project, cwd); });
+      .finally(() => { this.pending.delete(project); if (this.disposed) return; this.changed(); if (!this.errors.has(project)) void this.checkConflicts(project, cwd); });
     this.pending.set(project, pending);
     this.changed();
     return pending;
@@ -391,38 +407,37 @@ class GerritQueue {
 
   // The lists as Gerrit has them now, for an action on their changes.
   async current(project, cwd) {
-    const from = this.now();
-    for (;;) {
-      // A refresh already under way can be an automatic one that finds nothing due.
-      const joined = this.pending.has(project);
-      await this.refresh(project, cwd);
-      const data = this.get(project);
-      if (!data.error && data.loaded && Date.parse(data.refreshedAt) > from - 20000) return data;
-      if (!joined) throw new Error(data.error || t('Could not read your reviews from Gerrit. Check the Gerrit connection in AI Settings, then refresh.'));
-    }
+    while (this.pending.has(project)) await this.pending.get(project);
+    await this.refresh(project, cwd, { force: true });
+    const data = this.get(project);
+    if (!this.disposed && !data.error && data.loaded) return data;
+    throw new Error(data.error || t('Could not read your reviews from Gerrit. Check the Gerrit connection in AI Settings, then refresh.'));
   }
 
   // One data directory per project: windows on other projects never share a snapshot.
   directory(project) { return path.join(this.dataDir, crypto.createHash('sha256').update(project).digest('hex').slice(0, 16)); }
 
-  async run(project, cwd, auto = false) {
+  async run(project, cwd, auto = false, force = false) {
     const dashboard = await this.findDashboard().catch(error => {
       if (error?.code === 'version') throw error;
       throw Object.assign(new Error(t('Install gerrit-dashboard to list the changes where you are a reviewer. See AI Settings → Utilities.')), { code: 'dashboard' });
     });
-    const dataDir = this.directory(project);
+    const dataDir = this.directory(project), { signal } = this.controller;
+    signal.throwIfAborted();
     let release;
-    try { release = await fileLock(path.join(dataDir, 'refresh'), t('Another VS Code window is refreshing these Gerrit reviews. Try again shortly.'), { timeout: auto ? 0 : 330000 }); }
+    try { release = await fileLock(path.join(dataDir, 'refresh'), t('Another VS Code window is refreshing these Gerrit reviews. Try again shortly.'), { timeout: auto ? 0 : 330000, signal }); }
     catch (error) { if (auto) return; throw error; }
     try {
       await this.reload();
       const previous = this.projects[project];
       // Another window refreshed this project while this one waited, or, for
       // an automatic refresh, within the last interval.
-      if (previous && this.now() - Date.parse(previous.refreshedAt) < (auto ? AUTO_REFRESH - 30000 : 20000)) return;
+      if (!force && previous && this.now() - Date.parse(previous.refreshedAt) < (auto ? AUTO_REFRESH - 30000 : 20000)) return;
       if (auto) this.errors.delete(project);
       const readAt = new Date(this.now()).toISOString();
-      await this.refreshCommand(dashboard, { dataDir, project, cwd });
+      signal.throwIfAborted();
+      await this.refreshCommand(dashboard, { dataDir, project, cwd, signal });
+      signal.throwIfAborted();
       const result = classify(await latestSnapshot(dataDir), project);
       // What was said, read again only for changes updated since the last
       // refresh: owner replies and what a newer patchset changed for In
@@ -433,6 +448,7 @@ class GerritQueue {
       // My own BUILD is no review: the change counts as of what I said before it.
       const before = (item, at) => ({ ...result.asOf(item.number, at), lastMessage: item.lastMine });
       const items = await mapLimit([...result.waiting, ...result.progress], 5, async item => {
+        if (signal.aborted) return item;
         const old = known.get(item.number);
         if (old && old.aiChecked && !old.replyUnknown && old.ps === item.ps && old.updated === item.updated && (old.lastMessage || old.lastMine) === item.lastMine) {
           const next = old.lastMessage ? before(item, old.lastMine) : item;
@@ -440,7 +456,6 @@ class GerritQueue {
           if (!moved(next) || old.update) {
             if (next.reviewed && old.replyAt) next.replyAt = old.replyAt;
             if (old.aiOthers) next.aiOthers = old.aiOthers;
-            if (old.buildAsked) next.buildAsked = old.buildAsked;
             if (moved(next)) next.update = old.update;
             next.aiChecked = true;
             return next;
@@ -449,7 +464,7 @@ class GerritQueue {
         if (!gerrit) { item.replyUnknown = true; return item; }
         let next = item;
         try {
-          const data = await this.discussion(gerrit, item.number, cwd);
+          const data = await this.discussion(gerrit, item.number, cwd, { signal });
           if (lastWordIsBuild(data, result.account, item.lastMine)) {
             const earlier = old?.lastMine < item.lastMine && !lastWordIsBuild(data, result.account, old.lastMine) ? old.lastMine : undefined;
             const said = [lastWords(data, result.account), earlier].filter(Boolean).sort().at(-1);
@@ -470,16 +485,17 @@ class GerritQueue {
         }
         return next;
       });
+      signal.throwIfAborted();
       const refreshedAt = new Date(this.now()).toISOString();
       await this.save(project, saved => {
         // The newest answers about conflicts: they are read beside a refresh.
         const conflicts = new Map((saved?.progress || []).map(item => [item.number, item]));
         const entry = { refreshedAt, readAt, account: result.account, waiting: items.filter(item => !item.reviewed).map(finish).sort(order.waiting),
           progress: items.filter(item => item.reviewed).map(item => finish(withConflict(item, conflicts.get(item.number)))).sort(order.progress) };
-        // Reviews and BUILD sent while Gerrit was read are not in what it said.
-        const published = (saved?.progress || []).filter(item => item.lastMine > readAt).reduce((next, item) => publishedReview(next, item.number, item.ps, item.lastMine) || next, entry);
-        return [...(saved?.waiting || []), ...(saved?.progress || [])].filter(item => item.buildAsked > readAt)
-          .reduce((next, item) => requestedBuild(next, item.number, item.ps, item.buildAsked), published);
+        // Merge under the write lock, including work from other windows.
+        const builds = new Map([...(saved?.waiting || []), ...(saved?.progress || [])].map(item => [item.number, item]));
+        for (const item of [...entry.waiting, ...entry.progress]) keepBuild(item, builds.get(item.number), this.now());
+        return (saved?.progress || []).filter(item => item.lastMine > readAt).reduce((next, item) => publishedReview(next, item.number, item.ps, item.lastMine) || next, entry);
       });
     } finally { await release(); }
   }
@@ -488,7 +504,7 @@ class GerritQueue {
   // change at a time and can need seconds for each, so it is asked beside the
   // lists, by one window: nobody waits for it, and every few answers show at once.
   checkConflicts(project, cwd) {
-    if (!this.checks.has(project) && this.conflictsDue(project).length) {
+    if (!this.disposed && !this.checks.has(project) && this.conflictsDue(project).length) {
       this.checks.set(project, this.readConflicts(project, cwd).catch(() => {}).finally(() => { this.checks.delete(project); }));
     }
     return this.checks.get(project);
@@ -505,23 +521,26 @@ class GerritQueue {
 
   async readConflicts(project, cwd) {
     const gerrit = await this.findGerrit();
-    if (!gerrit) return;
+    if (!gerrit || this.disposed) return;
     let release;
     try { release = await fileLock(path.join(this.directory(project), 'conflicts'), '', { timeout: 0 }); } catch { return; }
     try {
       await this.reload();
+      if (this.disposed) return;
       await this.confirmConflicts(gerrit, project, cwd);
       const asked = new Set();
       while (!this.disposed) {
         // From the newest lists: a refresh can bring patchsets meanwhile.
         const due = this.conflictsDue(project).filter(item => !asked.has(`${item.number}/${item.ps}`)).slice(0, CONFLICTS_AT_ONCE), answers = new Map();
+        if (!due.length) return;
         await Promise.all(due.map(async ({ number, ps }) => {
           asked.add(`${number}/${ps}`);
-          const conflict = await this.conflicts(gerrit, number, ps, cwd).catch(() => undefined);
-          if (conflict !== undefined) answers.set(number, { ps, conflict, conflictAt: new Date(this.now()).toISOString() });
+          const conflict = await this.conflicts(gerrit, number, ps, cwd, { signal: this.controller.signal }).catch(() => undefined);
+          // Keep the last conflict, but never promote a change on an inconclusive answer.
+          answers.set(number, typeof conflict === 'boolean' ? { ps, conflict, conflictAt: new Date(this.now()).toISOString() } : { ps, conflictUnknown: true });
         }));
-        // All asked, or Gerrit is away: the last answers stand, and the next refresh asks again.
-        if (!answers.size) return;
+        // A whole group can fail independently of the changes behind it.
+        if (this.disposed) return;
         await this.save(project, saved => saved && { ...saved, progress: saved.progress.map(item => finish(withConflict(item, answers.get(item.number)))).sort(order.progress) });
         this.changed();
       }
@@ -531,17 +550,21 @@ class GerritQueue {
   // The answers that still hold: nothing landed on the branch since. The rest
   // is left due, and so is everything when Gerrit does not tell what landed.
   async confirmConflicts(gerrit, project, cwd) {
-    const old = this.conflictsDue(project).filter(item => this.now() - Date.parse(item.conflictAt) < CONFLICT_MAX);
+    const old = this.conflictsDue(project).filter(item => !item.conflictUnknown && this.now() - Date.parse(item.conflictAt) < CONFLICT_MAX);
     if (!old.length) return;
     const branchAt = new Date(this.now()).toISOString();
-    const landed = await this.landed(gerrit, project, Math.min(...old.map(conflictSeen)) - CLOCKS_APART, cwd).catch(() => undefined);
-    if (!landed) return;
+    const landed = await this.landed(gerrit, project, Math.min(...old.map(conflictSeen)) - CLOCKS_APART, cwd, { signal: this.controller.signal }).catch(() => undefined);
+    if (!landed || this.disposed) return;
     const holds = new Map(old.filter(item => !landed.some(({ branch, at }) => branch === item.branch && !(at < conflictSeen(item) - CLOCKS_APART))).map(item => [item.number, { ...item, branchAt }]));
     if (holds.size) await this.save(project, saved => saved && { ...saved, progress: saved.progress.map(item => withConflict(item, holds.get(item.number))) });
   }
 
   // Resolves once nothing is written any more, which can take as long as an answer.
-  dispose() { this.disposed = true; return Promise.all(this.checks.values()); }
+  dispose() {
+    this.disposed = true;
+    this.controller.abort();
+    return Promise.all([...this.pending.values(), ...this.checks.values()]);
+  }
 
   // next: the entry to save, or what makes it from the newest saved one, whose
   // window may have refreshed the project since this one read it.
@@ -571,10 +594,17 @@ class GerritQueue {
     this.changed();
   }
 
-  // BUILD just sent from this window: Jenkins has not answered it yet.
-  async markBuild(project, number, patchset) {
-    await this.save(project, saved => requestedBuild(saved, number, patchset, new Date(this.now()).toISOString()));
+  // Persist the attempt before sending so another window can see a lost reply.
+  async markBuild(project, number, patchset, state = 'sent', at = new Date(this.now()).toISOString()) {
+    let marked = false;
+    await this.save(project, saved => {
+      const current = saved && [...saved.waiting, ...saved.progress].find(item => item.number === number && item.ps === patchset);
+      if (!current || (state === 'pending' && (this.disposed || !needsBuild(current, this.now())))) return;
+      marked = true;
+      return requestedBuild(saved, number, patchset, at, state);
+    });
     this.changed();
+    return marked;
   }
 }
 

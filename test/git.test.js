@@ -110,7 +110,7 @@ test('a reviewed commit landed when its own base branch has it or its Change-Id;
   const stable = repo.git('commit-tree', repo.git('rev-parse', `${base}^{tree}`), '-p', base, '-m', 'LU-9 stable only');
   repo.git('update-ref', 'refs/remotes/origin/stable', stable);
   const backport = repo.git('commit-tree', tree, '-p', stable, '-m', `LU-3 picked, backport\n\nChange-Id: ${id(3)}`);
-  const found = await landedCommits(repo.directory, [{ sha: base }, { sha: landed, changeId: id(2) }, { sha: picked, changeId: id(3) },
+  const found = await landedCommits(repo.directory, [{ sha: base }, { sha: landed, changeId: id(2), target: 'main' }, { sha: picked, changeId: id(3) },
     { sha: firstTry, changeId: id(4) }, { sha: backport, changeId: id(3) }]);
   assert.deepEqual([...found.landed].sort(), [base, landed, picked].sort(),
     'the amended first try is off the current branch but has not landed, and the backport is checked against its own branch');
@@ -143,4 +143,21 @@ test('a backport is not taken for landed when its change is on the neighbouring 
   assert.equal((await targetBranches(repo.directory, [backport])).size, 0, 'two branches with different upstreams have it');
   remote('stable', commit(stable, 'LU-5 fix', id));
   assert.deepEqual([await landed(), await landed('stable')], [[backport], [backport]], 'on every branch, it landed whichever was meant');
+});
+
+test('a topic branch with the exact SHA does not close a review targeting stable', async t => {
+  const repo = await repository(t);
+  repo.git('remote', 'add', 'origin', 'https://example.invalid/origin.git');
+  const base = await repo.commit('base\n', 'Base'), sha = await repo.commit('fix\n', 'Fix');
+  repo.git('update-ref', 'refs/remotes/origin/stable', base);
+  repo.git('update-ref', 'refs/remotes/origin/topic', sha);
+  const check = async () => (await landedCommits(repo.directory, [{ sha, target: 'stable' }])).landed.has(sha);
+  assert.equal(await check(), false);
+  const old = async () => (await landedCommits(repo.directory, [{ sha }])).landed.has(sha);
+  assert.equal(await old(), false, 'a topic branch is not enough to infer the target of an old review');
+  repo.git('branch', '--set-upstream-to=origin/stable');
+  assert.equal(await old(), false, 'the upstream still lacks the commit');
+  repo.git('update-ref', 'refs/remotes/origin/stable', sha);
+  assert.equal(await old(), true);
+  assert.equal(await check(), true);
 });

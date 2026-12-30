@@ -226,3 +226,17 @@ test('a send nobody confirmed holds its patchset across windows until the user s
   await fs.unlink(file);
   assert.equal((await restart()).claim(patch).run, a);
 });
+
+test('valid JSON with a damaged reservation cannot allow another send', async t => {
+  const file = path.join(await temporary(t), 'registry.json'), patch = run('a'.repeat(36)).gerritPatches[0];
+  const first = new PublicationRegistry({ file });
+  await first.reserve(patch);
+  const data = JSON.parse(await fs.readFile(file, 'utf8'));
+  const claim = Object.values(data.claims)[0];
+  claim.token = claim.token.slice(1);
+  await fs.writeFile(file, JSON.stringify(data));
+  const other = new PublicationRegistry({ file });
+  await assert.rejects(other.reserve(patch), { damaged: true });
+  await other.restore([]);
+  assert.equal((await other.reserve(patch)).uncertain, true);
+});

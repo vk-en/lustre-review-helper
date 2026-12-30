@@ -9,6 +9,8 @@ const sha = 'a1'.repeat(20);
 test('keys, sign-in data and addresses are taken out of what a program printed', () => {
   for (const [text, expected] of [
     ['OPENAI_API_KEY=sk-made-up-1234567', 'OPENAI_API_KEY=***'],
+    ['GERRIT_PASS=short', 'GERRIT_PASS=***'],
+    ['{"GERRIT_PASS":"some words"}', '{"GERRIT_PASS":***}'],
     ['Authorization: Bearer made.up.value', 'Authorization: ***'],
     ['sent bearer made.up.value', 'sent bearer ***'],
     ['{"access_token":"made up","status":401}', '{"access_token":***,"status":401}'],
@@ -35,4 +37,15 @@ test('what a log needs to be understood stays: commits, names of reviews, files 
     `[${sha}_a1a1a1a] 2 finding(s) (0m03s) -> gerrit-review-${sha}_a1a1a1a.json`,
     '[64086_ps2] clean', 'the concurrency-lifecycle-data-semantics-build lens failed', 'token count: 512, limit reached',
     '/a/folder/with-quite-a-long-name-in-the-middle/file.js:12']) assert.equal(redact(text), text);
+});
+
+test('MCP filters Gerrit passwords from diagnostics with and without logs', async () => {
+  const { callTool } = require('../src/bridge');
+  const message = 'GERRIT_PASS=syntheticValue';
+  const get = () => ({ id: 'm', results: [{ error: message, diagnostic: message }], log: message });
+  for (const include_log of [false, true]) {
+    const view = await callTool({ get }, 'get_review', { id: 'm', include_log });
+    assert.ok(!JSON.stringify(view).includes('syntheticValue'));
+    assert.equal(view.results[0].error, 'GERRIT_PASS=***');
+  }
 });

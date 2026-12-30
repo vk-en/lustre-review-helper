@@ -26,10 +26,10 @@ const { GlobalStatistics } = require('./global-statistics');
 const { PublicationRegistry, UNCONFIRMED } = require('./publication-registry');
 const { GERRIT_URL, findGerrit, configFile: gerritConfigFile, probe: probeGerrit, GerritConnection, botName } = require('./gerrit');
 const { GerritPatches } = require('./gerrit-patches');
-const { draftsOnly, removeWorkFolder } = require('./gerrit-cli');
+const { draftsOnly, gerritEnvironment, removeWorkFolder } = require('./gerrit-cli');
 const { repositoryProject } = require('./gerrit-project');
 const { GerritQueue, filters: queueFilterState, chosenAuthors, FILTERS: QUEUE_FILTERS, DEFAULT_FILTERS: QUEUE_DEFAULTS, readDiscussion, aiReviews, latestState, AUTO_REFRESH } = require('./gerrit-queue');
-const { needsBuild, waitsForBuild, sendBuilds } = require('./gerrit-build');
+const { needsBuild, waitsForBuild, pendingBuild, sendBuilds } = require('./gerrit-build');
 const { GerritLinks, readChange, changeDetails, readPatchsetFiles, searchChanges } = require('./gerrit-links');
 const { cleanupPlan } = require('./history-cleanup');
 const { reviewSignature, signatures } = require('./signature');
@@ -329,13 +329,13 @@ async function activate(context) {
     const project = projectInfo?.project, data = queue.get(project), patches = gerritPatches.get();
     const chosen = new Map(patches.items.map(item => [item.number, item.patchset])), adding = new Set(patches.adding);
     const decorate = item => ({ ...item, selected: chosen.get(item.number) === item.ps, adding: adding.has(item.number),
-      buildAsked: waitsForBuild(item) ? item.buildAsked : undefined, canBuild: needsBuild(item), ...queueMarks(project, item) });
+      buildAsked: waitsForBuild(item) ? item.buildAsked : undefined, buildPending: pendingBuild(item), canBuild: needsBuild(item), ...queueMarks(project, item) });
     return { project, projectError: projectInfo?.error, installed: dashboardStatus.status, refreshing: data.refreshing, sendingBuild: !!project && sendingBuild === project, error: data.error, errorCode: data.errorCode,
       loaded: data.loaded, refreshedAt: data.refreshedAt, account: data.account, waiting: data.waiting.map(decorate), progress: data.progress.map(decorate) };
   };
   // BUILD for the changes ticked in a list, from its Actions menu: those the
   // list says need one, as long as Gerrit still says so.
-  let sendingBuild;
+  let sendingBuild, buildTask;
   async function sendBuild({ project, tab, changes }) {
     const asked = new Set((Array.isArray(changes) ? changes : []).map(change => `${change?.number}/${change?.ps}`));
     const ticked = new Set(gerritPatches.get().items.map(patch => `${patch.number}/${patch.patchset}`));
@@ -344,8 +344,9 @@ async function activate(context) {
     if (sendingBuild || !chosen.length) { update(); return; }
     sendingBuild = project; update();
     try {
-      const results = await sendBuilds({ queue, project, cwd: selectedRepository.path, changes: chosen.map(({ number, ps }) => ({ number, ps })),
+      buildTask = sendBuilds({ queue, project, cwd: selectedRepository.path, changes: chosen.map(({ number, ps }) => ({ number, ps })),
         lock: path.join(context.globalStorageUri.fsPath, 'gerrit-build'), find: findGerritCli, check: gerritReady, log: line => output.appendLine(line) });
+      const results = await buildTask;
       const list = (result, words = ({ number }) => `#${number}`) => results.filter(entry => entry.result === result).map(words).join(', ');
       const sent = list('sent'), left = list('left', ({ number, reason }) => `#${number} (${reason})`), failed = list('failed'), unknown = list('unknown');
       const text = [sent && t('BUILD sent to {list}.', { list: sent }), left && t('Left alone: {list}.', { list: left }),
@@ -353,7 +354,7 @@ async function activate(context) {
         unknown && t('Gerrit did not answer for {list}, so BUILD may be there already. Check the change in Gerrit before sending it again.', { list: unknown })].filter(Boolean).join(' ');
       output.appendLine(text);
       if (!disposed) void vscode.window[failed || unknown ? 'showWarningMessage' : 'showInformationMessage'](text);
-    } finally { sendingBuild = undefined; update(); }
+    } finally { buildTask = undefined; sendingBuild = undefined; update(); }
   }
   // Other people's AI reviews of the patchset a Gerrit report reviewed, shown
   // under Publish. Read when the report is shown, at most once a minute.
@@ -738,8 +739,9 @@ async function activate(context) {
       if (repo.id === selectedRepository?.id && project) {
         await locate(repo.path, clear.map(sha => ({ sha })));
         for (const sha of clear) {
-          const closed = links.closed(project, located(repo.path, { sha, changeId: localChangeIds.get(sha) || undefined,
-            committedAt: localDates.get(sha), target: checked.targets.get(sha) }));
+          const commit = located(repo.path, { sha, changeId: localChangeIds.get(sha) || undefined,
+            committedAt: localDates.get(sha), target: checked.targets.get(sha) });
+          const closed = links.closed(project, { ...commit, branches: checked.held?.get(sha) || commit.branches });
           if (closed) linkStates.set(sha, closed);
         }
       }
@@ -1331,7 +1333,8 @@ async function activate(context) {
   }
   async function sendReport(report, options) {
     const patch = report.gerritPatch;
-    const reservation = await registry.reserve(patch, { run: report.runId, draft: draftsOnly(process.env) });
+    const environment = await gerritEnvironment(service.runs.get(report.runId).repo);
+    const reservation = await registry.reserve(patch, { run: report.runId, draft: draftsOnly(environment) });
     if (reservation.busy) {
       update();
       throw new Error(reservation.uncertain ? t('Publication status is uncertain. Check the patch in Gerrit before retrying.') : t('Another VS Code window is publishing this patchset.'));
@@ -1345,7 +1348,7 @@ async function activate(context) {
         t('PS {ps} of change #{number} was already published {date} by another review. A patchset gets one AI review.', values));
     }
     try {
-      await publication.publish(report.runId, report.reportSha, options);
+      await publication.publish(report.runId, report.reportSha, { ...options, environment });
     } finally {
       const run = service.runs.get(report.runId);
       await registry.record(run, reservation, { uncertain: UNCONFIRMED.has(run?.publications?.[report.reportSha]?.status) });
@@ -1893,7 +1896,28 @@ async function activate(context) {
   }, 60000 + Math.floor(Math.random() * 15000));
   // The service stops first: an agent's request to start a review keeps the
   // bridge from closing until it is answered.
-  shutdown = async () => { disposed = true; ++refreshSequence; clearTimeout(timer); clearInterval(limitsTimer); clearInterval(authTimer); clearInterval(globalStatisticsTimer); clearInterval(autoTimer); for (const check of mcpChecks.values()) check.controller.abort(); gerrit.dispose(); gerritPatches.dispose(); queue.dispose(); connections.dispose(); claudeAccounts.dispose(); accountLimits.dispose(); const stopped = service.dispose(); await bridge.dispose(); await discarding?.catch(() => {}); await stopped; await saveStatistics(); await removeWorkFolder(); };
+  shutdown = async () => {
+    disposed = true;
+    ++refreshSequence;
+    clearTimeout(timer);
+    clearInterval(limitsTimer);
+    clearInterval(authTimer);
+    clearInterval(globalStatisticsTimer);
+    clearInterval(autoTimer);
+    for (const check of mcpChecks.values()) check.controller.abort();
+    gerrit.dispose();
+    gerritPatches.dispose();
+    const queueStopped = queue.dispose();
+    connections.dispose();
+    claudeAccounts.dispose();
+    accountLimits.dispose();
+    const stopped = service.dispose();
+    await bridge.dispose();
+    await discarding?.catch(() => {});
+    await Promise.all([stopped, queueStopped, buildTask?.catch(() => {})]);
+    await saveStatistics();
+    await removeWorkFolder();
+  };
   return { listRepositories: () => service.repositories, listModels: agent => service.models(false, agent),
     startReview: input => service.start(input), getReview: id => service.get(id) };
 }

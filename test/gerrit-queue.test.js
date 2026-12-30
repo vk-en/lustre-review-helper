@@ -345,9 +345,10 @@ test('conflicts are read beside the lists, first where a conflict proves the gro
   assert.deepEqual([(await checked(30 * minutes))[15], asked.length], ['author', 3]);
   conflicts.add(15); landings = undefined;
   assert.deepEqual([(await checked(30 * minutes))[15], asked.length], ['conflict', 3]);
-  // Without an answer the last one stands, and the question stays.
+  // A failed check preserves known conflicts without declaring a change ready.
   conflicts.clear(); silent = true;
-  assert.deepEqual(await checked(30 * minutes), { 2: 'ready', 4: 'conflict', 15: 'conflict' });
+  assert.deepEqual(await checked(30 * minutes), { 2: 'author', 4: 'conflict', 15: 'conflict' });
+  assert.ok(queue.get(PROJECT).progress.every(item => !item.ready && !item.conflictAt));
   assert.equal(asked.length, 3, 'each once, also without an answer');
   silent = false;
   assert.deepEqual(await checked(), { 2: 'ready', 4: 'kept', 15: 'author' });
@@ -619,4 +620,42 @@ test('automatic refreshes run in one window: never while another refreshes, and 
   clock += 5000;
   await second.refresh(PROJECT, root, { auto: true });
   assert.equal(refreshes.length, 2, 'the other window just refreshed');
+});
+
+test('five unavailable changes do not prevent checking the rest', async t => {
+  const root = await temporary(t), asked = [];
+  const data = { ...snapshot(), reviews: { done: Array.from({ length: 7 }, (_, i) =>
+    record(i + 1, { activity: { me: '2026-10-17 09:00:00' } })) } };
+  const queue = new GerritQueue({ file: path.join(root, 'queue.json'), dataDir: root,
+    findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', discussion: async () => ({}),
+    conflicts: async (binary, number) => { asked.push(number); if (number <= 5) throw new Error('inaccessible'); return true; },
+    refresh: async (binary, { dataDir }) => {
+      const dir = path.join(dataDir, 'users', 'me');
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(path.join(dir, 'snapshot.json'), JSON.stringify(data));
+    } });
+  await queue.refresh(PROJECT, root);
+  await queue.checkConflicts(PROJECT, root);
+  assert.deepEqual(asked.sort(), [1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(queue.get(PROJECT).progress.filter(item => item.conflict).length, 2);
+  await queue.dispose();
+});
+
+test('closing a queue cancels an active refresh before it reads discussions or writes the cache', async t => {
+  const root = await temporary(t), file = path.join(root, 'queue.json');
+  let active, calls = 0;
+  const started = new Promise(resolve => { active = resolve; });
+  const queue = new GerritQueue({ file, dataDir: root,
+    findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', discussion: async () => { calls++; },
+    refresh: async (binary, { signal }) => {
+      active();
+      await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+    } });
+  const refreshing = queue.refresh(PROJECT, root);
+  await started;
+  await queue.dispose();
+  await refreshing;
+  assert.equal(queue.get(PROJECT).refreshing, false);
+  assert.equal(calls, 0);
+  await assert.rejects(fs.stat(file), { code: 'ENOENT' });
 });

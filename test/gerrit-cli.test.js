@@ -119,3 +119,13 @@ test('reading in the background leaves the change a terminal session answers on 
   await removeWorkFolder();
   await assert.rejects(fs.stat(next), { code: 'ENOENT' });
 });
+
+test('removing a private folder releases its process exit handler', async t => {
+  await removeWorkFolder();
+  const root = await temporary(t), before = process.listenerCount('exit');
+  for (let i = 0; i < 3; i++) {
+    await require('../src/gerrit-cli').runGerrit(process.execPath, ['-v'], root);
+    await removeWorkFolder();
+  }
+  assert.equal(process.listenerCount('exit'), before);
+});

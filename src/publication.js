@@ -51,7 +51,7 @@ function post(binary, args, cwd, env) {
 }
 
 const values = patch => ({ number: patch.number, ps: patch.patchset });
-const readyState = patch => draftsOnly(process.env) ?
+const readyState = (patch, env) => draftsOnly(env) ?
   { status: 'ready', draftsOnly: true, message: t('Saves private drafts on Gerrit #{number}, patchset {ps}.', values(patch)) } :
   { status: 'ready', message: t('Publishes the assessment and inline comments to #{number}, patchset {ps}. No vote is added.', values(patch)) };
 
@@ -110,7 +110,7 @@ class GerritPublication {
       } else if (entry.posted || saved?.status === 'posted') {
         state = { status: 'posted', message: t('Published to Gerrit #{number}, patchset {ps}.', values(patch)),
           postedAt: text(entry.posted_at) || (saved?.status === 'posted' ? text(saved.updatedAt) : undefined) };
-      } else state = readyState(patch);
+      } else state = readyState(patch, await gerritEnvironment(run.repo));
       this.states.set(identity, state);
     } catch (error) { this.states.set(identity, { status: 'unavailable', message: error.message }); }
   }
@@ -136,11 +136,11 @@ class GerritPublication {
     this.changed();
   }
   // automatic: sent by the choice on Review, not by a click.
-  async publish(id, key, { automatic = false, allowed = () => true } = {}) {
+  async publish(id, key, { automatic = false, allowed = () => true, environment } = {}) {
     const identity = this.identity(id, key);
     if (this.pending.has(identity)) return;
     this.pending.add(identity);
-    let draftMode = draftsOnly(process.env);
+    let draftMode = environment ? draftsOnly(environment) : !!this.get(id, key).draftsOnly;
     this.states.set(identity, { status: 'publishing', draftsOnly: draftMode, message: draftMode ? t('Saving drafts…') : t('Publishing to Gerrit…') }); this.changed();
     let started = false, outcome;
     const save = status => this.save(id, key, status && { status, updatedAt: new Date().toISOString(), ...(draftMode ? { draft: true } : {}) });
@@ -149,7 +149,7 @@ class GerritPublication {
       const saved = (await this.settled(target.run, key, target.patch, target.entry))?.status;
       if (target.entry.posted || ['posted', 'drafted'].includes(saved)) return;
       if (UNCONFIRMED.has(saved)) throw uncertain();
-      const env = await gerritEnvironment(target.run.repo), binary = await this.find();
+      const env = environment || await gerritEnvironment(target.run.repo), binary = await this.find();
       draftMode = draftsOnly(env);
       // Found out before anything is sent, so the review can simply be sent again.
       const connection = await this.check?.(target.run.repo);

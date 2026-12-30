@@ -74,21 +74,30 @@ const draftsOnly = env => !['', 'full'].includes((env.GERRIT_CLI_MODE || '').tri
 // later `gerrit reply` in a terminal there answers on that change. Our calls
 // run in a private folder instead, one for the life of this window.
 let folder;
-const createFolder = () => fs.mkdtemp(path.join(os.tmpdir(), 'lustre-review-gerrit-')).then(directory => {
-  process.once('exit', () => rmSync(directory, { recursive: true, force: true }));
-  return directory;
-});
+async function createFolder() {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lustre-review-gerrit-'));
+  const remove = () => rmSync(directory, { recursive: true, force: true });
+  process.once('exit', remove);
+  return { directory, remove };
+}
 async function workFolder() {
   const current = folder ||= createFolder();
-  if (await current.then(directory => fs.access(directory)).then(() => true, () => false)) return current;
+  const entry = await current.catch(() => undefined);
+  if (entry && await fs.access(entry.directory).then(() => true, () => false)) return entry.directory;
   // A clean-up of the temporary folder can take it away.
-  if (folder === current) folder = createFolder();
-  return folder;
+  if (folder === current) {
+    if (entry) process.off('exit', entry.remove);
+    folder = createFolder();
+  }
+  return (await folder).directory;
 }
 async function removeWorkFolder() {
   const current = folder;
   folder = undefined;
-  await current?.then(directory => fs.rm(directory, { recursive: true, force: true })).catch(() => {});
+  await current?.then(async ({ directory, remove }) => {
+    await fs.rm(directory, { recursive: true, force: true });
+    process.off('exit', remove);
+  }).catch(() => {});
 }
 
 // repo: the folder whose configuration counts; the call does not run there.

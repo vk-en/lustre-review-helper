@@ -1,7 +1,42 @@
 'use strict';
 
 const { summarize } = require('./history');
+const { reviewedBy, resultKey } = require('./review-targets');
 const known = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
+// A retry with another agent belongs to that agent, without the account
+// selected for the original one. Keep one replaceable ledger entry per run.
+// Subtract only attributable amounts, preserving the batch's measured totals
+// (including earlier attempts that have no result of their own).
+function splitUsage(run, summary, entry) {
+  const fallbacks = (run.results || []).filter(result => reviewedBy(run, result).fallbackFrom);
+  if (!fallbacks.length) return;
+  const remaining = { ...entry }, parts = [];
+  const metrics = ['tokens', 'cost', 'credits'];
+  for (const result of fallbacks) {
+    const key = resultKey(result), commit = summary.commits.find(item => item.sha === key);
+    if (!commit) continue;
+    const usage = run.usage?.byCommit?.[key], single = summary.commits.length === 1;
+    const part = { agent: result.agent, model: result.model || '', modelName: result.model || 'Unknown',
+      tokens: commit.tokens ?? (single ? entry.tokens : null), cost: commit.cost ?? (single ? entry.cost : null),
+      credits: result.agent === 'auggie' ? usage?.credits ?? (single ? entry.credits : null) : null,
+      tokenPartial: usage?.tokensPartial ?? entry.tokenPartial, costPartial: usage?.costPartial ?? entry.costPartial,
+      estimated: result.agent === 'claude' || known(usage?.estimatedCostUsd) };
+    for (const metric of metrics) {
+      if (!known(part[metric])) continue;
+      if (!known(remaining[metric]) || part[metric] > remaining[metric] + 1e-8) {
+        part[metric] = null;
+        continue;
+      }
+      const rest = remaining[metric] - part[metric];
+      remaining[metric] = rest > 1e-8 ? rest : 0;
+    }
+    parts.push(part);
+  }
+  if (!parts.length) return;
+  if (parts.length < summary.commits.length || metrics.some(key => remaining[key] > 0)) parts.push(remaining);
+  return parts;
+}
 
 // One snapshot per batch: replacing a live snapshot never adds the same tokens
 // twice. This ledger is independent of the visible history and report files.
@@ -38,6 +73,7 @@ class UsageStatistics {
       tokenPartial: summary.tokenPartial, costPartial: summary.costPartial,
       estimated: summary.costLabel !== 'Cost', startedAt: run.startedAt,
       observedAt: run.usage?.sampledAt || run.finishedAt || run.startedAt };
+    entry.parts = splitUsage(run, summary, entry);
     return this.put(run.id, entry);
   }
 
@@ -55,7 +91,7 @@ class UsageStatistics {
 
   rows() {
     const groups = new Map();
-    for (const entry of this.entries.values()) {
+    for (const entry of [...this.entries.values()].flatMap(batch => Array.isArray(batch.parts) ? batch.parts : [batch])) {
       const key = JSON.stringify([entry.agent, entry.model, entry.account?.id]);
       if (!groups.has(key)) groups.set(key, { agent: entry.agent, ...(entry.account ? { account: entry.account.name } : {}), model: entry.model, modelName: entry.modelName,
         tokens: null, cost: null, credits: null, tokenPartial: false, costPartial: false, creditsPartial: false, estimated: false });

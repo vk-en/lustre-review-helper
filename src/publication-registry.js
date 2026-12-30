@@ -117,7 +117,15 @@ function cleanClaim(value) {
 }
 
 const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
-const pairs = (value, read) => new Map(Object.entries(value || {}).flatMap(([key, item]) => { const entry = IDENTITY.test(key) && read(item); return entry ? [[key, entry]] : []; }));
+function pairs(value, read) {
+  const valid = new Map();
+  for (const [key, item] of Object.entries(value || {})) {
+    const entry = IDENTITY.test(key) && read(item);
+    if (!entry) throw new Error('Invalid publication record.');
+    valid.set(key, entry);
+  }
+  return valid;
+}
 const cleanSettled = value => iso(value?.at) && RESULTS.includes(value.result) ? { at: iso(value.at), result: value.result } : undefined;
 const nothing = () => ({ publications: [], reviews: [], claims: new Map(), settled: new Map() });
 
@@ -125,7 +133,8 @@ const nothing = () => ({ publications: [], reviews: [], claims: new Map(), settl
 // drop the claims and permit every review to be sent again.
 function parse(data) {
   if (!object(data) || !Array.isArray(data.publications) || [data.claims, data.settled].some(value => value !== undefined && !object(value))) throw new Error('Not a registry.');
-  const publications = merge([], data.publications.map(clean).filter(Boolean));
+  if (data.publications.some(item => !clean(item))) throw new Error('Invalid publication.');
+  const publications = merge([], data.publications);
   return { publications, reviews: mergeReady([], Array.isArray(data.reviews) ? data.reviews : [], publications),
     claims: pairs(data.claims, cleanClaim), settled: pairs(data.settled, cleanSettled) };
 }

@@ -308,8 +308,11 @@ host. The existing lreview backend depends on POSIX process groups and
   comments. The prompt icon beside the eye holds the actions for the ticked
   changes of the open list; changes that the filters hide are left out. Without
   ticked changes an action is grey, and the line below it says why. **Send
-  Build** posts the comment `BUILD` with `gerrit message`, under your Gerrit
-  account and without a vote: Jenkins then builds the patchset again. It goes
+  Build** posts the comment `BUILD` under your Gerrit account without a vote.
+  It uses the Python client from the configured gerrit-cli installation to
+  address the selected commit SHA. If that client is unavailable or the
+  patchset has changed, the extension skips the request. Jenkins rebuilds
+  the selected patchset when it receives the comment. The request goes
   only to changes whose build failed, was aborted or never started. The lists
   are read from Gerrit again right before, so a change that is built or building
   by now, or has a newer patchset, is left alone, and a message names it with the
@@ -317,8 +320,10 @@ host. The existing lreview backend depends on POSIX process groups and
   started, since Jenkins says nothing until it begins. Until Jenkins answers, a
   change shows **BUILD sent** with its age, counts as running CI in the groups,
   the filter and the numbers, and gets no second one, whoever sent the first.
-  After six hours without an answer it counts as failed again. When the answer from Gerrit is lost, the
-  comments of the change are read to see whether `BUILD` arrived. Better send it
+  After six hours without an answer it counts as failed again. If Gerrit's
+  reply is lost, the extension checks the comments. **BUILD unconfirmed**
+  blocks a second request across windows until the first is confirmed,
+  Jenkins answers or the six-hour wait expires. Better send it
   to no more than 5–6 changes at a time, since every build loads the shared
   servers. Your own `BUILD` does not count as a review: the change stays in its
   list, and a new patchset or an owner reply stays marked. Agents cannot send it.

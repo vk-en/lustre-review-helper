@@ -289,3 +289,19 @@ test('nothing is published while gerrit-cli is set up for another server, and it
   assert.deepEqual(posts, [own]);
   assert.equal(publication.get(f.id, f.key).status, 'posted');
 });
+
+test('drafts selected in the Gerrit config file are visible before publishing', async t => {
+  const { root, service, id, key } = await setup(t);
+  const file = path.join(root, 'gerrit.env');
+  await fs.writeFile(file, 'GERRIT_CLI_MODE=drafts\n');
+  for (const name of ['GERRIT_CLI_MODE', 'GERRIT_CLI_ENV_FILE']) {
+    const before = process.env[name];
+    t.after(() => { if (before === undefined) delete process.env[name]; else process.env[name] = before; });
+    delete process.env[name];
+  }
+  process.env.GERRIT_CLI_ENV_FILE = file;
+  const publication = new GerritPublication({ service });
+  await publication.refresh(id, key);
+  assert.equal(publication.get(id, key).draftsOnly, true);
+  assert.match(publication.get(id, key).message, /private drafts/);
+});

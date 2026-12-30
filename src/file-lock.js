@@ -5,11 +5,12 @@ const path = require('node:path');
 
 // A short lock shared by VS Code windows: a file created exclusively that holds
 // the owner's pid. A lock left by a process that no longer exists is reclaimed.
-async function fileLock(file, busyMessage, { timeout = 5000 } = {}) {
+async function fileLock(file, busyMessage, { timeout = 5000, signal } = {}) {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const lockFile = file + '.lock';
   const until = Date.now() + timeout;
   while (true) {
+    signal?.throwIfAborted();
     try {
       const handle = await fs.open(lockFile, 'wx', 0o600);
       try { await handle.writeFile(String(process.pid)); }
