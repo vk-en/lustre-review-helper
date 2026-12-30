@@ -116,3 +116,24 @@ test('finished reviews waiting to be published are shared until published, forgo
   assert.deepEqual(restarted.reviews.map(entry => [entry.run, entry.patchset]), [[A, 5]]);
   assert.equal(restarted.find('fs/lustre-release', 64086, 2).run, B, 'publications are kept');
 });
+
+test('only one window can reserve a patchset, even across a restart or an unrelated write', async t => {
+  const file = path.join(await temporary(t), 'global', 'publications.json');
+  const first = new PublicationRegistry({ file }), second = new PublicationRegistry({ file });
+  const a = '11111111-1111-1111-1111-111111111111', b = '22222222-2222-2222-2222-222222222222';
+  const [patch] = run(a).gerritPatches;
+  const results = await Promise.all([first.reserve(patch), second.reserve(patch)]);
+  assert.equal(results.filter(r => r.token).length, 1);
+  assert.equal(results.filter(r => r.busy).length, 1);
+  const reopened = new PublicationRegistry({ file });
+  await reopened.initialize();
+  await reopened.record(run(b, { patchset: 3 }));
+  assert.deepEqual(await reopened.reserve(patch), { busy: true });
+  await first.record(run(a, { posted: false }), results.find(r => r.token));
+  const next = await reopened.reserve(patch);
+  assert.ok(next.token, 'a definite failure permits a new attempt');
+  await first.record(run(a, { posted: false }), results.find(r => r.token));
+  assert.deepEqual(await second.reserve(patch), { busy: true }, 'a stale release cannot clear the new reservation');
+  await reopened.record(run(b), next);
+  assert.equal((await second.reserve(patch)).earlier.run, b);
+});

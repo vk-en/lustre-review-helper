@@ -56,7 +56,7 @@ async function until(fn, timeout = 8000) {
 // The whole extension over a repository, with its clock and long timers in the
 // hands of the test. Programs it is not given count as not installed. The
 // editor opens no documents unless the test passes a list for them, as shown.
-async function extension(t, { directory, root, head, settings: chosen = {}, saved = new Map(), shown }) {
+async function extension(t, { directory, root, head, settings: chosen = {}, saved = new Map(), shown, storage = 'storage' }) {
   const now = Date.now, clock = { ahead: 0 };
   Date.now = () => now() + clock.ahead;
   t.after(() => { Date.now = now; });
@@ -86,7 +86,7 @@ async function extension(t, { directory, root, head, settings: chosen = {}, save
   vm.runInNewContext(await fs.readFile(file, 'utf8'), { module, require: name => name === 'vscode' ? vscode : nativeRequire(name),
     process, setTimeout, clearTimeout, console, AbortController, Date,
     setInterval: (fn, ms) => timers.push({ fn, ms }), clearInterval: noop }, { filename: file });
-  const context = { extensionPath, extensionUri: uri(extensionPath), subscriptions: [], storageUri: uri(path.join(directory, 'storage')),
+  const context = { extensionPath, extensionUri: uri(extensionPath), subscriptions: [], storageUri: uri(path.join(directory, storage)),
     globalStorageUri: uri(path.join(directory, 'global')), workspaceState: { get: (key, fallback) => saved.has(key) ? saved.get(key) : fallback, update: async (key, value) => { saved.set(key, value); } } };
   // The files of the test go only after the extension has stopped.
   const stop = async () => { await module.exports.deactivate(); for (const entry of context.subscriptions) entry.dispose(); };

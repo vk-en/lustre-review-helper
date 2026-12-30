@@ -253,7 +253,8 @@ async function activate(context) {
   const publication = new GerritPublication({ service, find: findLreview, changed: () => update() });
   // Runs whose finished patches are being published automatically.
   const publishingRuns = new Set();
-  const isPublishing = id => publishingRuns.has(id) || publication.busy(id);
+  const sendingReports = new Map();
+  const isPublishing = id => publishingRuns.has(id) || [...sendingReports.values()].includes(id) || publication.busy(id);
   // Changes where the Gerrit account is a reviewer; the last refresh of each
   // project is shared by all windows.
   const queue = new GerritQueue({ file: path.join(context.globalStorageUri.fsPath, 'gerrit-reviews.json'),
@@ -1241,10 +1242,19 @@ async function activate(context) {
   }
   // Sends one report, for the button and for automatic publishing alike.
   async function publishReport(report, allowed) {
-    // One AI review per patchset: read what other windows published just now.
-    await registry.refresh();
-    const patch = report.gerritPatch, earlier = registry.find(patch.project, patch.number, patch.patchset);
-    if (earlier && earlier.run !== report.runId) {
+    // A second click in this window belongs to the send already in progress.
+    if (sendingReports.has(report.id)) return;
+    sendingReports.set(report.id, report.runId);
+    try { return await sendReport(report, allowed); }
+    finally { sendingReports.delete(report.id); }
+  }
+  async function sendReport(report, allowed) {
+    const patch = report.gerritPatch;
+    const reservation = await registry.reserve(patch);
+    if (reservation.busy) throw new Error(t('Publication status is uncertain. Check the patch in Gerrit before retrying.'));
+    const { earlier } = reservation;
+    if (earlier?.run === report.runId) return 'posted';
+    if (earlier) {
       update();
       const values = { ps: patch.patchset, number: patch.number, date: new Date(earlier.postedAt).toLocaleString(translation.locale), signature: earlier.signature };
       throw new Error(earlier.signature ? t('PS {ps} of change #{number} was already published {date} by another review as {signature}. A patchset gets one AI review.', values) :
@@ -1253,7 +1263,10 @@ async function activate(context) {
     try {
       await publication.publish(report.runId, report.reportSha, allowed);
     } finally {
-      await registry.record(service.runs.get(report.runId)).catch(error => output.appendLine(`Published reviews: ${error.message}`));
+      const run = service.runs.get(report.runId);
+      const state = run?.publications?.[report.reportSha]?.status;
+      const uncertain = ['publishing', 'drafting', 'unknown'].includes(state);
+      await registry.record(run, uncertain ? undefined : reservation);
     }
     const { status } = publication.get(report.runId, report.reportSha);
     if (status === 'posted') {

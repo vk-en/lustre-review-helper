@@ -60,8 +60,8 @@ async function setup(t) {
   `);
   const posted = async () => (await fs.readFile(file('posted.jsonl'), 'utf8').catch(() => '')).split('\n').filter(Boolean).map(JSON.parse);
   const saved = new Map([['agent', 'auggie'], ['model:auggie', { id: 'test', name: 'Test', efforts: [] }], ['autoOpenReports', false]]);
-  const activate = async () => {
-    const host = await extension(t, { directory: repo.directory, root, head, saved, settings: { gerritPath, auggiePath, lreviewPath } });
+  const activate = async storage => {
+    const host = await extension(t, { directory: repo.directory, root, head, saved, storage, settings: { gerritPath, auggiePath, lreviewPath } });
     await until(() => host.last().connections?.find(entry => entry.agent === 'auggie')?.status === 'connected' && host.last().gerrit?.status === 'connected');
     // Reviews the patches, and the local commit too when asked, to the end of the batch.
     const review = async (numbers, { local = false, during = async () => {} } = {}) => {
@@ -210,4 +210,19 @@ test('a later opt-in cannot publish a finished batch, even after quickly togglin
     }
     assert.deepEqual(await posted(), []);
   } finally { await stop(); }
+});
+
+test('two windows completing the same patchset send one review', async t => {
+  const { world, saved, activate, posted, registry } = await setup(t);
+  saved.set('autoPublish', true);
+  const a = await activate('first'), b = await activate('second');
+  try {
+    await world({ slow: 800 });
+    const ids = await Promise.all([a.review([307]), b.review([307])]);
+    assert.notEqual(ids[0], ids[1]);
+    await until(async () => (await registry()).some(entry => entry.change === 307));
+    await until(() => a.errors.length + b.errors.length > 0);
+    assert.deepEqual((await posted()).map(args => args[1]), ['307']);
+    assert.equal((await registry()).length, 1);
+  } finally { await a.stop(); await b.stop(); }
 });

@@ -128,7 +128,7 @@ class GerritPublication {
       }
       await save(outcome === 'drafted' ? 'drafted' : 'posted');
     } catch (error) {
-      if (started && outcome === 'drafted') error.uncertain = true;
+      if (started && outcome) error.uncertain = true;
       if (started) await save(error.uncertain ? 'unknown' : 'error');
       this.states.set(identity, { status: error.uncertain ? 'unknown' : 'error', draftsOnly: draftMode, message: error.message });
       throw error;

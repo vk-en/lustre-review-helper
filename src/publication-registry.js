@@ -89,7 +89,8 @@ function readyFromRun(run) {
 function parse(data) {
   const publications = merge([], Array.isArray(data?.publications) ? data.publications.map(clean).filter(Boolean) : []);
   const reviews = mergeReady([], Array.isArray(data?.reviews) ? data.reviews : [], publications);
-  return { publications, reviews };
+  const claims = Object.entries(data?.claims || {}).filter(([, token]) => RUN.test(token));
+  return { publications, reviews, claims };
 }
 
 class PublicationRegistry {
@@ -131,31 +132,55 @@ class PublicationRegistry {
       ready: [...archived, ...current].flatMap(readyFromRun), replaceReady: true });
   }
 
-  // Replace this run's ready entries, including when its last review became drafts.
-  record(run) { return this.transaction({ publications: fromRun(run), ready: readyFromRun(run), forget: [run.id] }); }
+  // Check and reserve the patchset in the same short transaction. A different
+  // window can keep working on other patchsets while Gerrit is responding.
+  reserve(patch) {
+    return this.transaction({ reserve: identity({ project: patch.project, change: patch.number, patchset: patch.patchset }) });
+  }
+
+  // Commit the publication and release its reservation atomically. A crash or
+  // an uncertain response cannot safely authorize another window to retry.
+  record(run, reservation) {
+    return this.transaction({ publications: fromRun(run), ready: readyFromRun(run),
+      forget: run ? [run.id] : [], releaseToken: reservation?.token });
+  }
 
   // Reviews whose history was cleared in this window.
   forget(runs) { return this.transaction({ forget: [...runs] }); }
 
   transaction(changes = []) {
-    const { publications: additions = [], ready = [], forget = [], replaceReady = false } = Array.isArray(changes) ? { publications: changes } : changes;
+    const { publications: additions = [], ready = [], forget = [], replaceReady = false, reserve, releaseToken } = Array.isArray(changes) ? { publications: changes } : changes;
     const operation = this.queue.catch(() => {}).then(async () => {
       const release = await fileLock(this.file, 'Published reviews are busy in another VS Code window. Try again shortly.');
       try {
-        let saved = { publications: [], reviews: [] };
+        let saved = { publications: [], reviews: [], claims: [] };
         try { saved = parse(JSON.parse(await fs.readFile(this.file, 'utf8'))); }
-        catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error; }
+        catch (error) { if (error.code !== 'ENOENT' && (reserve || !(error instanceof SyntaxError))) throw error; }
         const merged = merge(saved.publications, additions);
         const reviews = mergeReady(replaceReady ? [] : saved.reviews, ready, merged, forget);
-        if (JSON.stringify([merged, reviews]) !== JSON.stringify([saved.publications, saved.reviews]) || !(await fs.stat(this.file).catch(() => null))) {
+        const claims = new Map(saved.claims.filter(([, token]) => token !== releaseToken));
+        for (const posted of merged) claims.delete(identity(posted));
+        let result;
+        if (reserve) {
+          const earlier = merged.find(entry => identity(entry) === reserve);
+          if (earlier) result = { earlier };
+          else if (claims.has(reserve)) result = { busy: true };
+          else {
+            result = { token: crypto.randomUUID() };
+            claims.set(reserve, result.token);
+          }
+        }
+        if (JSON.stringify([merged, reviews, [...claims]]) !== JSON.stringify([saved.publications, saved.reviews, saved.claims]) ||
+            !(await fs.stat(this.file).catch(() => null))) {
           const temporary = `${this.file}.${crypto.randomUUID()}.tmp`;
           try {
-            await fs.writeFile(temporary, JSON.stringify({ version: 1, publications: merged, reviews }), { mode: 0o600 });
+            await fs.writeFile(temporary, JSON.stringify({ version: 1, publications: merged, reviews, claims: Object.fromEntries(claims) }), { mode: 0o600 });
             await fs.rename(temporary, this.file);
           } finally { await fs.unlink(temporary).catch(() => {}); }
         }
         this.entries = merged; this.reviews = reviews;
         this.version = (await fs.stat(this.file).catch(() => null))?.mtimeMs;
+        return result;
       } finally { await release(); }
     });
     this.queue = operation;
