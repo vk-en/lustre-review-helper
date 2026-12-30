@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { temporary } = require('./helpers');
+const { temporary, until } = require('./helpers');
 const { GerritQueue, classify, finish, ownerReply, aiReviews, gerritTime, latestState, filters, chosenAuthors, DEFAULT_FILTERS, AUTO_REFRESH } = require('../src/gerrit-queue');
 
 const ME = 930, OWNER = 1228, PROJECT = 'fs/lustre-release';
@@ -312,6 +312,54 @@ test('a review published from a window with older lists moves only its own card'
   during = async () => { clock += 1000; await b.markReviewed(PROJECT, 2, 4); };
   await a.refresh(PROJECT, root);
   assert.deepEqual(view(a)[1], [[2, 4]], 'an earlier publication Gerrit would have shown by now');
+});
+
+test('a caller that cannot wait is told that a refresh is running, and gets its result later', async t => {
+  const root = await temporary(t);
+  let runs = 0, clock = Date.parse('2026-10-18T12:00:00.000Z'), finish, fail;
+  const queue = new GerritQueue({ file: path.join(root, 'global', 'gerrit-reviews.json'), dataDir: path.join(root, 'dashboard'),
+    findDashboard: async () => '/bin/dashboard', findGerrit: async () => undefined, now: () => clock,
+    refresh: async (_binary, { dataDir }) => {
+      runs++;
+      await new Promise((resolve, reject) => { finish = resolve; fail = () => reject(Object.assign(new Error('Could not read your reviews.'), { code: 'gerrit' })); });
+      await fs.mkdir(path.join(dataDir, 'users', 'me'), { recursive: true });
+      await fs.writeFile(path.join(dataDir, 'users', 'me', 'snapshot.json'), JSON.stringify(snapshot()));
+    } });
+  await queue.load();
+  const ask = options => queue.settled(PROJECT, root, { wait: 60, ...options });
+  let data = await ask();
+  assert.deepEqual([data.refreshing, data.loaded, data.error], [true, false, undefined], 'nothing is known yet, and that is said');
+  data = await ask();
+  assert.deepEqual([data.refreshing, data.loaded], [true, false]);
+  await until(() => finish);
+  const waiting = ask({ wait: 5000 });
+  finish();
+  data = await waiting;
+  assert.deepEqual([data.refreshing, data.loaded, runs], [false, true, 1], 'reading again waited for the same refresh');
+  assert.equal(data.waiting.length > 0, true);
+  const { refreshedAt } = data;
+  await ask();
+  assert.equal(runs, 1, 'and does not start another one');
+
+  finish = fail = undefined; clock += 60000;
+  data = await ask({ refresh: true });
+  assert.deepEqual([data.refreshing, data.loaded, data.refreshedAt], [true, true, refreshedAt], 'the last lists meanwhile');
+  await until(() => fail);
+  fail();
+  await until(() => !queue.get(PROJECT).refreshing);
+  data = await ask();
+  assert.deepEqual([data.refreshing, data.error, data.loaded, runs], [false, 'Could not read your reviews.', true, 2]);
+
+  // A failure before the first lists is told as well, not tried over and over.
+  const broken = new GerritQueue({ file: path.join(root, 'other', 'gerrit-reviews.json'), dataDir: path.join(root, 'other'), findDashboard: async () => { throw new Error('none'); } });
+  await broken.load();
+  assert.match((await broken.settled(PROJECT, root)).error, /Install gerrit-dashboard/);
+  let again = false;
+  broken.findDashboard = async () => { again = true; throw new Error('none'); };
+  assert.match((await broken.settled(PROJECT, root)).error, /Install gerrit-dashboard/);
+  assert.equal(again, false);
+  await broken.settled(PROJECT, root, { refresh: true });
+  assert.equal(again, true);
 });
 
 test('automatic refreshes run in one window: never while another refreshes, and once per interval', async t => {

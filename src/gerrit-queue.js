@@ -291,6 +291,20 @@ class GerritQueue {
     return pending;
   }
 
+  // For a caller that cannot wait as long as gerrit-dashboard may need: the
+  // lists after a refresh, or, when it takes longer, what is known by then. It
+  // goes on, and the next call joins it. An error is told once it happened: only
+  // refresh tries again.
+  async settled(project, cwd, { refresh = false, wait = 25000 } = {}) {
+    const { refreshing, loaded, error } = this.get(project);
+    if (refresh || refreshing || !loaded && !error) {
+      let timer;
+      await Promise.race([this.refresh(project, cwd), new Promise(resolve => { timer = setTimeout(resolve, wait); })]);
+      clearTimeout(timer);
+    }
+    return this.get(project);
+  }
+
   async run(project, cwd, auto = false) {
     const dashboard = await this.findDashboard().catch(() => {
       throw Object.assign(new Error(t('Install gerrit-dashboard to list the changes where you are a reviewer. See AI Settings → Utilities.')), { code: 'dashboard' });

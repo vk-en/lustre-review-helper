@@ -40,7 +40,7 @@ const TOOLS = [
   { name: 'get_gerrit_queue', description: 'The Gerrit changes of this repository\'s project where the Gerrit account is a reviewer, as the Gerrit patches panel shows them. ' +
     'waiting_review: not reviewed or voted on yet. in_progress: already reviewed, with state new_patchset (uploaded since my review), owner_replied, waiting_for_author or my_plus_one. ' +
     'Each change has its CI (build, tests, failed tests), Code-Review votes, ready_for_landing (CI and the change’s review threshold passed with no blockers), and this extension\'s AI review of the current patchset (ready or published) or other people\'s. ' +
-    'Reads the last refresh, shared by all VS Code windows; refresh reads Gerrit again, which takes a few seconds. Does not change anything on Gerrit.',
+    'Reads the last refresh, shared by all VS Code windows; refresh reads Gerrit again, which takes from a few seconds to some minutes. With refreshing: true in the answer it is still being read, and the lists, if any, are those of refreshed_at: call again without refresh to wait for the result. refresh_error tells why the last refresh failed. Does not change anything on Gerrit.',
     inputSchema: schema({ repository, refresh: { type: 'boolean', default: false, description: 'Read Gerrit again instead of the last refresh (refreshed_at).' } }) },
   { name: 'list_reviews', description: 'List recent review runs in an open repository, including runs started from the sidebar.', inputSchema: schema({ repository }) },
   { name: 'cancel_review', description: 'Cancel a running review, stop its agent processes and retain partial results.', inputSchema: schema({ id: reviewId }, ['id']) },
@@ -132,7 +132,10 @@ async function startBridge(service, connectionFile, extras = {}, { version } = {
   await fs.writeFile(connectionFile + `.${process.pid}.tmp`, JSON.stringify(data), { mode: 0o600 });
   await fs.rename(connectionFile + `.${process.pid}.tmp`, connectionFile);
   return { async dispose() {
+    // An answer that waits for Gerrit must not keep the window from closing.
+    const cut = setTimeout(() => server.closeAllConnections(), 1500);
     await new Promise(resolve => server.close(resolve));
+    clearTimeout(cut);
     try {
       const current = JSON.parse(await fs.readFile(connectionFile, 'utf8'));
       if (current.token === token) await fs.unlink(connectionFile);

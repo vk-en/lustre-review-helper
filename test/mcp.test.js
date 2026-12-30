@@ -116,3 +116,16 @@ test('the agent-side server reports the extension version from its connection fi
   assert.deepEqual(reply.serverInfo, { name: 'lreview-vscode', version: '0.2.58' });
   assert.match(reply.instructions, /get_gerrit_queue/);
 });
+
+test('an answer that still waits for Gerrit does not keep the window from closing', async t => {
+  const root = await temporary(t), connection = path.join(root, 'connection.json');
+  let asked;
+  const reached = new Promise(resolve => { asked = resolve; });
+  const bridge = await startBridge({}, connection, { gerritQueue: () => { asked(); return new Promise(() => {}); } });
+  const request = assert.rejects(bridgeRequest(connection, 'get_gerrit_queue', {}), /Cannot reach Lustre Review Helper/);
+  await reached;
+  const started = Date.now();
+  await bridge.dispose();
+  assert.ok(Date.now() - started < 5000);
+  await request;
+});

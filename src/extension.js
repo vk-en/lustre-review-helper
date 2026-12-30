@@ -1122,10 +1122,11 @@ async function activate(context) {
     },
     gerritQueue: async ({ repository, refresh = false } = {}) => {
       const { repo, project } = await agentProject(repository);
-      if (refresh || !queue.get(project).loaded) await queue.refresh(project, repo.path);
-      const data = queue.get(project);
-      if (!data.loaded) throw new Error(data.error || 'The Gerrit queue could not be read. Check gerrit-dashboard in AI Settings > Utilities.');
-      return { repository: repo.id, project, refreshed_at: data.refreshedAt, ...(data.account ? { account: data.account } : {}),
+      const data = await queue.settled(project, repo.path, { refresh });
+      const running = data.refreshing ? { refreshing: true, note: 'Gerrit is still being read. Call get_gerrit_queue again without refresh to wait for the result.' } : {};
+      if (!data.loaded && data.refreshing) return { repository: repo.id, project, ...running };
+      if (!data.loaded) throw new Error(`${data.error || 'The Gerrit queue could not be read. Check gerrit-dashboard in AI Settings > Utilities.'} To try again, call get_gerrit_queue with refresh: true.`);
+      return { repository: repo.id, project, refreshed_at: data.refreshedAt, ...running, ...(data.account ? { account: data.account } : {}),
         ...(data.error ? { refresh_error: data.error } : {}),
         waiting_review: data.waiting.map(item => agentQueueItem(project, item)), in_progress: data.progress.map(item => agentQueueItem(project, item)) };
     },
