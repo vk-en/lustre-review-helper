@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { UsageStatistics } = require('./statistics');
 const { fileLock } = require('./file-lock');
+const { gerritTarget } = require('./review-targets');
 const { t } = require('./l10n');
 
 // Windows share one ledger in globalStorage. A short filesystem lock protects
@@ -34,7 +35,10 @@ class GlobalStatistics {
           const stat = await fs.lstat(file);
           if (!stat.isFile() || stat.size > 16 * 1024 * 1024) continue;
           const { log, ...run } = JSON.parse(await fs.readFile(file, 'utf8'));
-          if (run.id === entry.name && Array.isArray(run.commits) && run.commits.every(sha => /^[a-f0-9]{40,64}$/.test(sha))) runs.push(run);
+          if (run.id !== entry.name || !Array.isArray(run.commits)) continue;
+          // A local commit by its SHA, or a Gerrit patch of this very run.
+          const patches = new Set((run.gerritPatches || []).map(patch => gerritTarget(patch).id));
+          if (run.commits.every(key => /^[a-f0-9]{40,64}$/.test(key) || patches.has(key))) runs.push(run);
         } catch { /* One incomplete archive must not hide the other projects. */ }
       }
     }

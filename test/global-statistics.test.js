@@ -41,6 +41,26 @@ test('global migration imports Auggie from another workspace, normalizes early C
   assert.deepEqual(another.rows(),stats.rows(), 'reimport is idempotent and exclusions survive');
 });
 
+test('Gerrit and mixed batches of another workspace are imported once each, and not after a reset', async t => {
+  const {options,make,write} = await fixture(t);
+  const patch = number => ({ id:`gerrit:${number}:2`, number, patchset:2, project:'fs/lustre-release', url:`https://review.whamcloud.com/c/fs/lustre-release/+/${number}/2` });
+  const batch = (id, commits, gerritPatches, tokens) => run(id, { commits, ...(gerritPatches ? {gerritPatches} : {}), usage:{tokens,costUsd:.1,sampledAt:'2026-01-01T00:01:00Z'} });
+  await write('a', batch('11111111-1111-4111-8111-111111111111', ['a'.repeat(40)], undefined, 1000));
+  await write('b', batch('22222222-2222-4222-8222-222222222222', ['gerrit:5:2'], [patch(5)], 250));
+  await write('b', batch('33333333-3333-4333-8333-333333333333', ['b'.repeat(40),'gerrit:6:2'], [patch(6)], 30));
+  // Its key names no patch of the run: not a record this extension wrote.
+  await write('b', batch('44444444-4444-4444-8444-444444444444', ['gerrit:7:2'], [patch(6)], 5000));
+  await write('c', batch('55555555-5555-4555-8555-555555555555', ['gerrit:8:2'], [{ ...patch(8), url:'https://elsewhere.example/8/2' }], 7000));
+  for (let time = 0; time < 2; time++) {
+    const stats = make(); await stats.initialize();
+    assert.deepEqual(stats.rows().map(row => row.tokens), [1280]);
+    assert.equal(Object.keys(JSON.parse(await fs.readFile(options.file,'utf8')).entries).length, 3);
+  }
+  const stats = make(); await stats.initialize(); await stats.reset();
+  const later = make(); await later.initialize();
+  assert.deepEqual(later.rows(), [], 'spent before the reset');
+});
+
 test('simultaneous windows merge their changes and do not overwrite other projects', async t => {
   const {make} = await fixture(t);
   const a=make(),b=make();await Promise.all([a.initialize(),b.initialize()]);
