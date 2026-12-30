@@ -3,8 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { temporary, until } = require('./helpers');
-const { GerritQueue, classify, finish, ownerReply, aiReviews, gerritTime, latestState, updateSince, filters, chosenAuthors, DEFAULT_FILTERS, PROGRESS, AUTO_REFRESH } = require('../src/gerrit-queue');
+const { temporary, script, until } = require('./helpers');
+const { GerritQueue, classify, finish, ownerReply, aiReviews, readDiscussion, gerritTime, latestState, updateSince, filters, chosenAuthors, DEFAULT_FILTERS, PROGRESS, AUTO_REFRESH } = require('../src/gerrit-queue');
 
 const ME = 930, OWNER = 1228, PROJECT = 'fs/lustre-release';
 const vote = (account_id, value, name = `Reviewer ${account_id}`) => ({ account_id, value, name });
@@ -146,24 +146,45 @@ test('a row tells a rebase from new code', () => {
     .map(extra => fresh({ ...item, ...extra })), [false, false, false, false, false]);
 });
 
+test('one call tells every comment and change message, by name, time and patchset only', async t => {
+  const dir = await temporary(t), file = path.join(dir, 'answer.json');
+  const cli = await script(dir, 'gerrit', `
+    if(process.argv.slice(2).join(' ')!=='comments https://review.whamcloud.com/68890 --all --no-context --include-system')process.exit(4);
+    process.stdout.write(require('fs').readFileSync(${JSON.stringify(file)}));
+  `);
+  const answered = async answer => { await fs.writeFile(file, typeof answer === 'string' ? answer : JSON.stringify(answer)); return readDiscussion(cli, 68890, dir); };
+  const said = (name, message, extra) => ({ id: 'a1', author: { name, email: `${name}@example.invalid`, username: name, account_id: 5 }, patch_set: 3, message, ...extra });
+  assert.deepEqual(await answered({
+    threads: [{ index: 0, root_comment: said('Ann', 'Why?', { updated: '1', file_path: 'a.c' }), replies: [said('Bob', 'Done', { updated: '2' }), said('Ann', 'Thanks', { updated: '4' })] }, { root_comment: said('Cid', 'BUILD', { updated: '3' }) }, null],
+    review_messages: [said('Bob', 'Uploaded patch set 3.', { date: '0' }), null],
+  }), {
+    timeline: [{ patch_set: 3, author: 'Ann', message: 'Why?', updated: '1' }, { patch_set: 3, author: 'Bob', message: 'Done', updated: '2' }, { patch_set: 3, author: 'Ann', message: 'Thanks', updated: '4' },
+      { patch_set: 3, author: 'Cid', message: 'BUILD', updated: '3' }, { patch_set: undefined, author: undefined, message: undefined, updated: undefined }],
+    messages: [{ patch_set: 3, author: 'Bob', message: 'Uploaded patch set 3.', date: '0' }, { patch_set: undefined, author: undefined, message: undefined, date: undefined }],
+  });
+  for (const answer of ['GERRIT_PASS=secret', {}, { threads: [] }, { threads: {}, review_messages: [] }]) await assert.rejects(answered(answer), { message: 'Gerrit CLI returned invalid comments.' });
+  await fs.rm(file);
+  await assert.rejects(readDiscussion(cli, 68890, dir), { message: 'Could not read Gerrit comments.' });
+});
+
 test('what a newer patchset changed is read once, only where it matters, and again after an error or an update of the extension', async t => {
   const root = await temporary(t), file = path.join(root, 'global', 'gerrit-reviews.json'), asked = [];
   let clock = Date.parse('2026-10-18T12:00:00.000Z'), silent = true;
   const before = { me: '2026-10-09 10:00:00.000000000' }, after = { me: '2026-10-17 09:00:00.000000000' };
   const data = { ...snapshot(), reviews: { requested: [record(1)], done: [record(2, { activity: before, unresolved: 1 }), record(3, { activity: before, review: review({ my_vote: 1, humans: [vote(ME, 1)] }) }), record(4, { activity: after })] } };
-  const queue = new GerritQueue({ file, dataDir: path.join(root, 'dashboard'), findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', now: () => clock, timeline: async () => ({}), messages: async () => ({}), conflicts: async () => false,
-    uploads: async (binary, number) => { asked.push(number); if (silent) throw new Error('no answer'); return { messages: [upload(3, 'Patch Set 2 was rebased')] }; },
+  const queue = new GerritQueue({ file, dataDir: path.join(root, 'dashboard'), findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', now: () => clock, conflicts: async () => false,
+    discussion: async (binary, number) => { asked.push(number); if (silent) throw new Error('no answer'); return { messages: [upload(3, 'Patch Set 2 was rebased')] }; },
     refresh: async (binary, { dataDir }) => {
       await fs.mkdir(path.join(dataDir, 'users', 'me'), { recursive: true });
       await fs.writeFile(path.join(dataDir, 'users', 'me', 'snapshot.json'), JSON.stringify(data));
     } });
   const refreshed = async () => { clock += 60000; asked.length = 0; await queue.refresh(PROJECT, root); return queue.get(PROJECT).progress.map(item => [item.number, item.kind, item.update]); };
   assert.deepEqual(await refreshed(), [[2, 'newps', undefined], [4, 'author', undefined], [3, 'kept', undefined]], 'without an answer it counts as new code');
-  assert.deepEqual(asked.sort(), [2, 3]);
+  assert.deepEqual(asked.sort(), [1, 2, 3, 4]);
   silent = false;
   const known = [[2, 'rebased', 'rebase'], [4, 'author', undefined], [3, 'kept', 'rebase']];
   assert.deepEqual(await refreshed(), known);
-  assert.deepEqual(asked.sort(), [2, 3]);
+  assert.deepEqual(asked.sort(), [1, 2, 3, 4], 'one call tells all that was said on a change');
   assert.deepEqual(await refreshed(), known);
   assert.deepEqual(asked, [], 'known by now');
   // Saved by an earlier version, which took a kept vote for one on the current patchset.
@@ -172,6 +193,7 @@ test('what a newer patchset changed is read once, only where it matters, and aga
   await fs.writeFile(file, JSON.stringify(saved));
   await queue.load();
   assert.deepEqual(await refreshed(), known);
+  assert.deepEqual(asked.sort(), [2, 3]);
   // My review of the newer patchset settles it.
   await queue.markReviewed(PROJECT, 3, 3);
   assert.deepEqual(queue.get(PROJECT).progress.filter(item => item.number === 3).map(item => [item.kind, item.update]), [['mine', undefined]]);
@@ -268,7 +290,7 @@ test('conflicts are read beside the lists, first where a conflict proves the gro
   const two = { review: review({ humans: [vote(5, 1), vote(6, 1)] }) }, plus = { review: review({ my_vote: 1, humans: [vote(ME, 1)] }) };
   const many = Array.from({ length: 6 }, (_, index) => record(10 + index, { activity: after }));
   const data = { ...snapshot(), reviews: { requested: [record(1)], done: [...many, record(2, { activity: after, ...two }), record(4, { activity: before, ...plus })] } };
-  const options = { file, dataDir: path.join(root, 'dashboard'), findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', now: () => clock, timeline: async () => ({}), messages: async () => ({}), uploads: async () => ({}),
+  const options = { file, dataDir: path.join(root, 'dashboard'), findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', now: () => clock, discussion: async () => ({}),
     conflicts: async (binary, number, ps) => { asked.push(`${number}/${ps}`); await gate; if (silent) throw new Error('no answer'); return conflicts.has(number); },
     landed: async (binary, project, since) => { questions.push([project, (clock - since) / minutes]); if (!landings) throw new Error('no answer'); return landings.filter(({ at }) => !(at < since)); },
     refresh: async (binary, { dataDir }) => {
@@ -391,7 +413,7 @@ test('a refresh is shared by windows, reads owner replies once per update and su
   const root = await temporary(t);
   const file = path.join(root, 'global', 'gerrit-reviews.json'), dataDir = path.join(root, 'global', 'gerrit-dashboard');
   let clock = Date.parse('2026-10-18T12:00:00.000Z'), data = snapshot();
-  const refreshes = [], timelines = [];
+  const refreshes = [], reads = [];
   const options = {
     file, dataDir, findDashboard: async () => '/bin/gerrit-dashboard', findGerrit: async () => '/bin/gerrit', now: () => clock, conflicts: async () => false,
     refresh: async (binary, { dataDir: directory, project }) => {
@@ -399,8 +421,8 @@ test('a refresh is shared by windows, reads owner replies once per update and su
       await fs.mkdir(path.join(directory, 'users', 'me'), { recursive: true });
       await fs.writeFile(path.join(directory, 'users', 'me', 'snapshot.json'), JSON.stringify(data));
     },
-    timeline: async (binary, number) => {
-      timelines.push(number);
+    discussion: async (binary, number) => {
+      reads.push(number);
       return { timeline: number === 204 ? [{ author: 'Patch Owner', updated: '2026-10-18 09:00:00.000000000' }] :
         number === 201 ? [{ author: 'Patch Owner', updated: '2026-10-01 00:00:00.000000000' }] :
         number === 101 ? [{ author: 'Chris Horn', patch_set: 3, updated: '2026-10-17 18:30:58.000000000', message: '**[AI review - opus]**\n\nLooks fine.' },
@@ -421,7 +443,7 @@ test('a refresh is shared by windows, reads owner replies once per update and su
   assert.deepEqual(current.progress.map(item => [item.number, item.kind]), [[201, 'newps'], [204, 'replied'], [202, 'author'], [203, 'ready']]);
   assert.equal(current.progress.find(item => item.number === 204).replyAt, '2026-10-18T09:00:00.000Z');
   assert.equal(current.progress.find(item => item.number === 201).replyAt, undefined, 'a reply before my review is not news');
-  assert.deepEqual(timelines.sort(), [101, 102, 103, 104, 105, 106, 107, 201, 202, 203, 204], 'every change is read once');
+  assert.deepEqual(reads.sort(), [101, 102, 103, 104, 105, 106, 107, 201, 202, 203, 204], 'every change is read once');
   assert.deepEqual(current.waiting.find(item => item.number === 101).aiOthers,
     [{ author: 'Chris Horn', signature: 'AI review - opus', count: 1, at: '2026-10-17T18:30:58.000Z' }], 'my own AI review is left out');
   assert.equal(current.waiting.find(item => item.number === 102).aiOthers, undefined);
@@ -436,10 +458,10 @@ test('a refresh is shared by windows, reads owner replies once per update and su
   assert.equal(refreshes.length, 1);
 
   // Later refreshes read comments only for changes updated since.
-  clock += 60000; timelines.length = 0;
+  clock += 60000; reads.length = 0;
   data.reviews.done[1].updated = '2026-10-18 11:30:00.000000000';
   await queue.refresh(PROJECT, root);
-  assert.deepEqual(timelines, [203]);
+  assert.deepEqual(reads, [203]);
   assert.equal(queue.get(PROJECT).progress.find(item => item.number === 204).replyAt, '2026-10-18T09:00:00.000Z', 'cached reply kept');
   assert.equal(queue.get(PROJECT).waiting.find(item => item.number === 101).aiOthers[0].author, 'Chris Horn', 'cached AI reviews kept');
   assert.equal(await other.reload(), true);
@@ -483,7 +505,7 @@ test('a review published from a window with older lists moves only its own card'
   let clock = Date.parse('2026-10-18T12:00:00.000Z'), during = async () => {};
   const data = snapshot();
   data.reviews = { requested: [record(1), record(2)] };
-  const options = { file, dataDir: path.join(root, 'dashboard'), findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', now: () => clock, timeline: async () => ({}), conflicts: async () => false,
+  const options = { file, dataDir: path.join(root, 'dashboard'), findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', now: () => clock, discussion: async () => ({}), conflicts: async () => false,
     refresh: async (binary, { dataDir }) => {
       await fs.mkdir(path.join(dataDir, 'users', 'me'), { recursive: true });
       await fs.writeFile(path.join(dataDir, 'users', 'me', 'snapshot.json'), JSON.stringify(data));

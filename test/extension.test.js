@@ -55,11 +55,11 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
       if(process.argv[3]!=='https://review.whamcloud.com/64086'||process.env.GERRIT_URL!=='https://review.whamcloud.com')process.exit(4);
       console.log(JSON.stringify({change_number:64086,project:'fs/lustre-release',branch:'master',subject:'LU-12345: Gerrit patch',owner:'Gerrit Author',current_patchset:2,patchsets:[{number:2}]}));process.exit(0);
     }
-    if(process.argv[2]==='comments'&&process.argv.includes('--timeline')) {
-      if(![64086,64087].map(n=>'https://review.whamcloud.com/'+n+' --all --no-context --timeline').includes(process.argv.slice(3).join(' '))||process.env.GERRIT_URL!=='https://review.whamcloud.com')process.exit(4);
-      if(process.argv[3].endsWith('64086'))console.log(JSON.stringify({timeline:[{author:'Chris Horn',patch_set:2,updated:'2026-10-17 18:30:58.000000000',message:'**[AI review - opus]**\\n\\nLooks fine.'},
-        {author:'Chris Horn',patch_set:1,updated:'2026-10-16 18:30:58.000000000',message:'**[AI review - opus]** older'},{author:'Other Reviewer',patch_set:2,updated:'2026-10-17 19:00:00.000000000',message:'[nit] typo'}]}));
-      else console.log(JSON.stringify({timeline:[{author:'Gerrit Author',updated:'2026-10-18 09:00:00.000000000',message:'Fixed, thanks.'}]}));process.exit(0);
+    if(process.argv[2]==='comments'&&process.argv.includes('--include-system')) {
+      if(![64086,64087].map(n=>'https://review.whamcloud.com/'+n+' --all --no-context --include-system').includes(process.argv.slice(3).join(' '))||process.env.GERRIT_URL!=='https://review.whamcloud.com')process.exit(4);
+      const said=(name,patch_set,updated,message)=>({author:{name},patch_set,updated:updated+'.000000000',message});
+      console.log(JSON.stringify({review_messages:[],threads:process.argv[3].endsWith('64086')?[{root_comment:said('Chris Horn',2,'2026-10-17 18:30:58','**[AI review - opus]**\\n\\nLooks fine.'),replies:[said('Other Reviewer',2,'2026-10-17 19:00:00','[nit] typo')]},
+        {root_comment:said('Chris Horn',1,'2026-10-16 18:30:58','**[AI review - opus]** older'),replies:[]}]:[{root_comment:said('Other Reviewer',1,'2026-10-16 09:00:00','Why?'),replies:[said('Gerrit Author',1,'2026-10-18 09:00:00','Fixed, thanks.')]}]}));process.exit(0);
     }
     if(process.argv[2]==='comments') {
       if(process.argv.slice(3).join(' ')==='https://review.whamcloud.com/64086 --no-context --thread a1_b2') {

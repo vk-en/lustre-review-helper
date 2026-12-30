@@ -231,8 +231,7 @@ host. The existing lreview backend depends on POSIX process groups and
     Merge conflicts, so a newer patchset or an owner reply shows in the row.
 
   What a patchset changed is what Gerrit says about its upload (`Patch Set 4 was
-  rebased`, `Commit message was updated`), read with `gerrit comments
-  --messages --include-system` once for each change with a newer patchset. Until
+  rebased`, `Commit message was updated`), read together with the comments. Until
   that is known, the patchset counts as new code. WIP changes and your own
   changes are left out.
   Merge conflicts are asked for with `gerrit info`, one In progress change at a
@@ -247,9 +246,10 @@ host. The existing lreview backend depends on POSIX process groups and
   the group it would have without a conflict.
   One **Refresh** reads both lists with `gerrit-dashboard refresh --projects
   <project>` in the extension's own data directory, then reads
-  `gerrit comments --all --no-context --timeline` only for changes updated
-  since the last refresh, to find owner replies, other people's AI reviews and
-  a `BUILD` that Jenkins has not answered. A refresh takes about
+  `gerrit comments --all --no-context --include-system` only for changes updated
+  since the last refresh, to find owner replies, other people's AI reviews, a
+  `BUILD` that Jenkins has not answered and what a newer patchset changed. A
+  refresh takes about
   ten seconds; the first look at a project loads it. After that the lists
   refresh by themselves every five minutes, in one window of the project
   only: whichever window's timer comes first refreshes, the others skip while

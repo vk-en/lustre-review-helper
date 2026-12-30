@@ -30,12 +30,15 @@ const buildRequest = (data, patchset, after) => latest(entries(data?.timeline)
 // last thing the account said on it?
 const lastWordIsBuild = (data, account, at) => !!at && entries(data?.timeline)
   .some(entry => entry?.author === account && isBuild(entry.message) && time(entry.updated) === at);
-// What the account said last before that: a comment from the timeline, or a vote
-// from the change messages, which leave out a message that only counts comments.
-function lastWords(data, messages, account) {
+// What Gerrit writes in the name of whoever uploads, rebases or sets a topic, and
+// a message that only counts comments.
+const UNSAID = /^(?:Uploaded patch set |Hashtags? (?:added|removed):|Topic )|^Patch Set \d+: (?:Patch Set \d+ was rebased|Commit message was updated|New patch set was added|Cherry Picked from)|^Patch Set \d+:\s*(?:\(\d+ comments?\)|BUILD)?\s*$/;
+// What the account said last before that: a comment, or a vote, which only the
+// change messages tell.
+function lastWords(data, account) {
   const own = list => entries(list).filter(entry => entry?.author === account && typeof entry.message === 'string');
   return latest([...own(data?.timeline).filter(entry => !isBuild(entry.message)).map(entry => time(entry.updated)),
-    ...own(messages?.messages).filter(entry => !/^Hashtags? (?:added|removed):|^Patch Set \d+:\s*(?:\(\d+ comments?\)|BUILD)?\s*$/.test(entry.message)).map(entry => time(entry.date))]);
+    ...own(data?.messages).filter(entry => !UNSAID.test(entry.message)).map(entry => time(entry.date))]);
 }
 
 // Its build failed or never ran: BUILD can start one, unless one is asked for.
@@ -79,7 +82,7 @@ async function sendBuilds({ queue, project, cwd, changes, lock, find, check, pos
         log(`BUILD on #${number}: gerrit message ended with ${error.signal || error.code || 'an error'}.`);
         // gerrit-cli ends the same way when Gerrit refused the comment and when
         // the answer to an accepted one was lost. Gerrit knows which it was.
-        const seen = await queue.timeline(binary, number, cwd).then(data => !!buildRequest(data, ps, item.buildAt), () => undefined);
+        const seen = await queue.discussion(binary, number, cwd).then(data => !!buildRequest(data, ps, item.buildAt), () => undefined);
         result = seen ? 'sent' : seen === undefined ? 'unknown' : 'failed';
         lost = seen === undefined;
       }

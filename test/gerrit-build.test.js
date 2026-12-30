@@ -30,12 +30,14 @@ test('BUILD asks for a build only as that very word, until Jenkins answers', () 
 
 test('what I said before BUILD is found among comments and votes', () => {
   const data = { timeline: [said('08:00', 'Looks odd'), said('09:00', 'Please check', 'Ann'), said('10:00', 'BUILD'), said('12:00', 'BUILD')] };
-  const messages = list => ({ messages: list.map(([at, message, author = ME]) => ({ date: `2026-10-17 ${at}:00.000000000`, message, author })) });
+  const votes = list => ({ ...data, messages: list.map(([at, message, author = ME]) => ({ date: `2026-10-17 ${at}:00.000000000`, message, author })) });
   assert.deepEqual([lastWordIsBuild(data, ME, iso('12:00')), lastWordIsBuild(data, ME, iso('08:00')), lastWordIsBuild(data, 'Ann', iso('12:00')), lastWordIsBuild(data, ME, undefined)], [true, false, false, false]);
-  assert.equal(lastWords(data, messages([]), ME), iso('08:00'));
-  assert.equal(lastWords(data, messages([['11:00', 'Patch Set 3: Code-Review+1'], ['11:30', 'Hashtag added: x'], ['11:40', 'Patch Set 3: Code-Review-1', 'Ann'], ['12:00', 'Patch Set 3:\n\n(1 comment)']]), ME), iso('11:00'), 'a vote without a comment');
-  assert.equal(lastWords(data, messages([['12:00', 'Patch Set 3: Code-Review+1\n\n(1 comment)']]), ME), iso('12:00'), 'a vote sent together with BUILD');
-  assert.equal(lastWords({ timeline: [said('10:00', 'BUILD')] }, messages([]), ME), undefined);
+  assert.equal(lastWords(votes([]), ME), iso('08:00'));
+  assert.equal(lastWords(votes([['11:00', 'Patch Set 3: Code-Review+1'], ['11:30', 'Hashtag added: x'], ['11:40', 'Patch Set 3: Code-Review-1', 'Ann'], ['12:00', 'Patch Set 3:\n\n(1 comment)']]), ME), iso('11:00'), 'a vote without a comment');
+  assert.equal(lastWords(votes([['12:00', 'Patch Set 3: Code-Review+1\n\n(1 comment)']]), ME), iso('12:00'), 'a vote sent together with BUILD');
+  for (const message of ['Uploaded patch set 4.', 'Uploaded patch set 4: Patch Set 3 was rebased.', 'Patch Set 4: Patch Set 3 was rebased', 'Patch Set 4: Commit message was updated.', 'Patch Set 1: Cherry Picked from branch master.', 'Topic set to x', 'Topic x removed'])
+    assert.equal(lastWords(votes([['11:00', message]]), ME), iso('08:00'), `${message}: said by Gerrit`);
+  assert.equal(lastWords({ timeline: [said('10:00', 'BUILD')], messages: [] }, ME), undefined);
 });
 
 // The lists over a Gerrit of made-up changes, which gets comments and answers.
@@ -58,8 +60,7 @@ async function world(t) {
       await fs.writeFile(path.join(directory, 'snapshot.json'), JSON.stringify({ self: { account_id: 930, name: ME }, projects: [PROJECT], reviews: { all: Object.values(state.changes).map(record) } }));
       await state.during?.();
     },
-    timeline: async (binary, number) => { state.reads++; if (state.silent) throw new Error('no answer'); return { timeline: state.changes[number].comments }; },
-    messages: async (binary, number) => { if (state.silent) throw new Error('no answer'); return { messages: state.changes[number].votes }; } };
+    discussion: async (binary, number) => { state.reads++; if (state.silent) throw new Error('no answer'); const { comments, votes } = state.changes[number]; return { timeline: comments, messages: votes }; } };
   // Conflicts are read beside the lists and have their own test.
   const queue = () => Object.assign(new GerritQueue(options), { checkConflicts: () => {} }), a = queue();
   const send = (changes, extra = {}) => sendBuilds({ queue: a, project: PROJECT, cwd: root, changes: changes.map(entry => Array.isArray(entry) ? { number: entry[0], ps: entry[1] } : { number: entry, ps: 3 }), lock: path.join(root, 'build'),
@@ -233,7 +234,7 @@ test('Send Build works on the ticked changes of the open list only', async t => 
     if(args[0]==='--version')console.log('gerrit 0.2.45');
     else if(args[0]==='check')console.log(JSON.stringify({status:'connected',message:'made up',authenticated:true}));
     else if(args[0]==='info')console.log(JSON.stringify({change_number:number,project:${JSON.stringify(PROJECT)},branch:'master',status:'NEW',subject:'LU-'+number+' change',owner:'Owner',current_patchset:3,patchsets:[{number:3}],current_revision:'a'.repeat(40)}));
-    else if(args[0]==='comments')console.log(JSON.stringify(args.includes('--messages')?{messages:[]}:{timeline:items[number].comments}));
+    else if(args[0]==='comments')console.log(JSON.stringify({threads:items[number].comments.map(({author,...said})=>({root_comment:{...said,author:{name:author}},replies:[]})),review_messages:[]}));
     else if(args[0]==='message'){
       fs.appendFileSync(${JSON.stringify(file('said.jsonl'))},JSON.stringify(args)+'\\n');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,300);
       const at=new Date().toISOString();items[number].comments.push({updated:at.slice(0,10)+' '+at.slice(11,19)+'.000000000',message:args[2],author:${JSON.stringify(ME)},patch_set:3});

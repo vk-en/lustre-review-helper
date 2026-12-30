@@ -27,7 +27,7 @@ const { GERRIT_URL, findGerrit, configFile: gerritConfigFile, probe: probeGerrit
 const { GerritPatches } = require('./gerrit-patches');
 const { draftsOnly, removeWorkFolder } = require('./gerrit-cli');
 const { repositoryProject } = require('./gerrit-project');
-const { GerritQueue, filters: queueFilterState, chosenAuthors, FILTERS: QUEUE_FILTERS, DEFAULT_FILTERS: QUEUE_DEFAULTS, readTimeline, aiReviews, latestState, AUTO_REFRESH } = require('./gerrit-queue');
+const { GerritQueue, filters: queueFilterState, chosenAuthors, FILTERS: QUEUE_FILTERS, DEFAULT_FILTERS: QUEUE_DEFAULTS, readDiscussion, aiReviews, latestState, AUTO_REFRESH } = require('./gerrit-queue');
 const { needsBuild, waitsForBuild, sendBuilds } = require('./gerrit-build');
 const { GerritLinks, readChange, changeDetails, readPatchsetFiles, searchChanges } = require('./gerrit-links');
 const { cleanupPlan } = require('./history-cleanup');
@@ -359,7 +359,7 @@ async function activate(context) {
     if (saved && Date.now() - saved.at < 60000) return;
     const pending = (async () => {
       let entry;
-      try { entry = { at: Date.now(), reviews: aiReviews(await readTimeline(await findGerritCli(), patch.number, gerritCwd())) }; }
+      try { entry = { at: Date.now(), reviews: aiReviews(await readDiscussion(await findGerritCli(), patch.number, gerritCwd())) }; }
       catch (error) { entry = { at: Date.now() }; output.appendLine(`Gerrit comments for #${patch.number}: ${error.message}`); }
       if (disposed) return;
       otherAi.set(patch.number, entry);

@@ -6,7 +6,7 @@ const path = require('node:path');
 const { temporary, script } = require('./helpers');
 const { ORIGIN, configured, gerritEnvironment, removeWorkFolder } = require('../src/gerrit-cli');
 const { probe } = require('../src/gerrit');
-const { refreshDashboard, readTimeline } = require('../src/gerrit-queue');
+const { refreshDashboard, readDiscussion } = require('../src/gerrit-queue');
 const { readComments } = require('../src/gerrit-comments');
 const { readPatch } = require('../src/gerrit-patches');
 const { readChange, findChanges, branchConflict, landedSince, readPatchsetFiles, searchChanges } = require('../src/gerrit-links');
@@ -16,7 +16,7 @@ const { readConflicts } = require('../src/gerrit-conflicts');
 const CALLS = {
   check: (binary, cwd) => probe(binary, cwd),
   queue: (binary, cwd) => refreshDashboard(binary, { dataDir: cwd, project: 'fs/lustre-release', cwd }),
-  timeline: (binary, cwd) => readTimeline(binary, 64086, cwd),
+  discussion: (binary, cwd) => readDiscussion(binary, 64086, cwd),
   comments: (binary, cwd) => readComments(binary, 64086, cwd),
   patch: (binary, cwd) => readPatch(binary, `${ORIGIN}/64086`, cwd),
   change: (binary, cwd) => readChange(binary, `${ORIGIN}/64086`, cwd),
@@ -96,12 +96,12 @@ test('reading in the background leaves the change a terminal session answers on 
     fs.appendFileSync(path.join(__dirname, 'folders'), process.cwd() + '\\n');
     fs.mkdirSync('.gerrit-cli', { recursive: true });
     fs.writeFileSync(path.join('.gerrit-cli', 'last-url.json'), JSON.stringify({ url: process.argv[3], file: process.env.GERRIT_CLI_ENV_FILE }));
-    setTimeout(() => console.log('{}'), 100);`);
+    setTimeout(() => console.log('{"threads":[],"review_messages":[]}'), 100);`);
   environment(t, { HOME: path.join(tools, 'home') });
   await fs.writeFile(path.join(repo, '.env'), `GERRIT_USER=me\n`);
   await fs.mkdir(path.dirname(last));
   await fs.writeFile(last, '71924');
-  const reads = Promise.all([readComments(binary, 71925, repo), readTimeline(binary, 71926, repo)]);
+  const reads = Promise.all([readComments(binary, 71925, repo), readDiscussion(binary, 71926, repo)]);
   await fs.writeFile(last, '71927');
   await reads;
   assert.equal(await fs.readFile(last, 'utf8'), '71927', 'a choice made during the calls stays');

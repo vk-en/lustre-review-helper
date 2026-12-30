@@ -86,16 +86,21 @@ async function latestSnapshot(dataDir) {
   catch { throw new Error(t('gerrit-dashboard saved unreadable review data. Update gerrit-dashboard, then refresh.')); }
 }
 
-// What was said on a change: every comment, or the change messages with a vote or a text.
-async function readComments(kind, binary, number, cwd, { signal, timeout = 30000 } = {}) {
-  const stdout = await runGerrit(binary, ['comments', `${ORIGIN}/${number}`, '--all', '--no-context', ...kind], cwd,
-    { signal, timeout, maxBuffer: 8 * 1024 * 1024 }).catch(error => { throw error.configuration ? error : new Error('Could not read Gerrit comments.'); });
-  try { return JSON.parse(stdout); } catch { throw new Error('Gerrit CLI returned invalid comments.'); }
+// What was said on a change: `timeline` has every comment, `messages` the change
+// messages, also those Gerrit writes itself, such as about an upload. In one
+// call: gerrit-cli reads all of it from Gerrit for each part it is asked to show.
+async function readDiscussion(binary, number, cwd, { signal, timeout = 30000 } = {}) {
+  const stdout = await runGerrit(binary, ['comments', `${ORIGIN}/${number}`, '--all', '--no-context', '--include-system'], cwd,
+    { signal, timeout, maxBuffer: 16 * 1024 * 1024 }).catch(error => { throw error.configuration ? error : new Error('Could not read Gerrit comments.'); });
+  let data;
+  try { data = JSON.parse(stdout); } catch {}
+  if (!Array.isArray(data?.threads) || !Array.isArray(data.review_messages)) throw new Error('Gerrit CLI returned invalid comments.');
+  const entry = said => ({ patch_set: said?.patch_set, author: said?.author?.name, message: said?.message });
+  return {
+    timeline: data.threads.flatMap(thread => [thread?.root_comment, ...(Array.isArray(thread?.replies) ? thread.replies : [])]).map(comment => ({ ...entry(comment), updated: comment?.updated })),
+    messages: data.review_messages.map(message => ({ ...entry(message), date: message?.date })),
+  };
 }
-const readTimeline = (...args) => readComments(['--timeline'], ...args);
-const readMessages = (...args) => readComments(['--messages'], ...args);
-// Gerrit's own messages too, such as those about an upload.
-const readUploads = (...args) => readComments(['--messages', '--include-system'], ...args);
 
 // The newest comment by the owner after my last message, from a timeline.
 // Patchset-level replies count: Gerrit keeps reply text as such a comment.
@@ -317,8 +322,8 @@ function requestedBuild(saved, number, patchset, at) {
 }
 
 class GerritQueue {
-  constructor({ file, dataDir, findDashboard, findGerrit, changed = () => {}, refresh = refreshDashboard, timeline = readTimeline, messages = readMessages, uploads = readUploads, conflicts = branchConflict, landed = landedSince, now = Date.now }) {
-    Object.assign(this, { file, dataDir, findDashboard, findGerrit, changed, refreshCommand: refresh, timeline, messages, uploads, conflicts, landed, now });
+  constructor({ file, dataDir, findDashboard, findGerrit, changed = () => {}, refresh = refreshDashboard, discussion = readDiscussion, conflicts = branchConflict, landed = landedSince, now = Date.now }) {
+    Object.assign(this, { file, dataDir, findDashboard, findGerrit, changed, refreshCommand: refresh, discussion, conflicts, landed, now });
     this.projects = {};
     this.pending = new Map();
     this.checks = new Map();
@@ -418,33 +423,35 @@ class GerritQueue {
       const readAt = new Date(this.now()).toISOString();
       await this.refreshCommand(dashboard, { dataDir, project, cwd });
       const result = classify(await latestSnapshot(dataDir), project);
-      // Comments, read again only for changes updated since the last refresh:
-      // owner replies for In progress, and other people's AI reviews and an
-      // unanswered BUILD of the current patchset for both lists.
+      // What was said, read again only for changes updated since the last
+      // refresh: owner replies and what a newer patchset changed for In
+      // progress, and other people's AI reviews and an unanswered BUILD of the
+      // current patchset for both lists.
       const known = new Map([...(previous?.waiting || []), ...(previous?.progress || [])].map(item => [item.number, item]));
       const gerrit = await this.findGerrit().catch(() => undefined);
       // My own BUILD is no review: the change counts as of what I said before it.
       const before = (item, at) => ({ ...result.asOf(item.number, at), lastMessage: item.lastMine });
-      // Not known without an answer, and asked again at the next refresh: until then the change counts as new code.
-      const readUpdate = item => gerrit && this.uploads(gerrit, item.number, cwd).then(data => updateSince(data, item.myPs, item.ps), () => undefined);
       const items = await mapLimit([...result.waiting, ...result.progress], 5, async item => {
         const old = known.get(item.number);
         if (old && old.aiChecked && !old.replyUnknown && old.ps === item.ps && old.updated === item.updated && (old.lastMessage || old.lastMine) === item.lastMine) {
           const next = old.lastMessage ? before(item, old.lastMine) : item;
-          if (next.reviewed && old.replyAt) next.replyAt = old.replyAt;
-          if (old.aiOthers) next.aiOthers = old.aiOthers;
-          if (old.buildAsked) next.buildAsked = old.buildAsked;
-          if (moved(next)) next.update = old.update || await readUpdate(next);
-          next.aiChecked = true;
-          return next;
+          // Earlier versions did not save what a newer patchset changed.
+          if (!moved(next) || old.update) {
+            if (next.reviewed && old.replyAt) next.replyAt = old.replyAt;
+            if (old.aiOthers) next.aiOthers = old.aiOthers;
+            if (old.buildAsked) next.buildAsked = old.buildAsked;
+            if (moved(next)) next.update = old.update;
+            next.aiChecked = true;
+            return next;
+          }
         }
         if (!gerrit) { item.replyUnknown = true; return item; }
         let next = item;
         try {
-          const data = await this.timeline(gerrit, item.number, cwd);
+          const data = await this.discussion(gerrit, item.number, cwd);
           if (lastWordIsBuild(data, result.account, item.lastMine)) {
             const earlier = old?.lastMine < item.lastMine && !lastWordIsBuild(data, result.account, old.lastMine) ? old.lastMine : undefined;
-            const said = [lastWords(data, await this.messages(gerrit, item.number, cwd), result.account), earlier].filter(Boolean).sort().at(-1);
+            const said = [lastWords(data, result.account), earlier].filter(Boolean).sort().at(-1);
             if (said !== item.lastMine) next = before(item, said);
           }
           const reply = next.reviewed ? ownerReply(data, next.owner, next.lastMine) : undefined;
@@ -454,9 +461,12 @@ class GerritQueue {
           if (others.length) next.aiOthers = others;
           const asked = ['failed', 'none'].includes(next.build) && buildRequest(data, next.ps, next.buildAt);
           if (asked) next.buildAsked = asked;
+          if (moved(next)) next.update = updateSince(data, next.myPs, next.ps);
           next.aiChecked = true;
-        } catch { next.replyUnknown = true; }
-        if (moved(next)) next.update = await readUpdate(next);
+        } catch {
+          // Asked again at the next refresh; until then a newer patchset counts as new code.
+          next.replyUnknown = true;
+        }
         return next;
       });
       const refreshedAt = new Date(this.now()).toISOString();
@@ -596,5 +606,5 @@ function chosenAuthors(saved, project) {
     [...new Set((Array.isArray(own?.[tab]) ? own[tab] : []).map(name => text(name, 200)).filter(Boolean))].slice(0, 100)]));
 }
 
-module.exports = { GerritQueue, classify, finish, ownerReply, aiReviews, gerritTime, refreshDashboard, readTimeline, latestSnapshot, latestState, updateSince, filters, chosenAuthors,
+module.exports = { GerritQueue, classify, finish, ownerReply, aiReviews, gerritTime, refreshDashboard, readDiscussion, latestSnapshot, latestState, updateSince, filters, chosenAuthors,
   FILTERS, DEFAULT_FILTERS, PROGRESS, READY_VOTES, AUTO_REFRESH };
