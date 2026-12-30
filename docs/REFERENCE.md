@@ -349,9 +349,9 @@ host. The existing lreview backend depends on POSIX process groups and
   An AI review by someone else does not stop it, as it does not stop the
   button. Local commits, failed reviews, cancelled batches and reviews that
   finished before it was turned on are not published. The Gerrit connection is
-  checked again right before sending; without it, or when Gerrit refuses a
-  patch, a message says what was not published, the other patches go on, and
-  the review waits in Reports & History for its button. The checkbox can be
+  checked again right before sending; without it, or when a publication is
+  not confirmed, a message says what was not published, the other patches go
+  on, and the review waits in Reports & History. The checkbox can be
   turned on only while Gerrit CLI is connected. The choice that counts is the
   one at the end of the batch, so it can be changed while a review runs.
   A disabled Review button explains why in its immediate tooltip; the enabled
@@ -617,8 +617,17 @@ host. The existing lreview backend depends on POSIX process groups and
   a newer patchset exists. Gerrit CLI credentials and write access are required;
   its Python package must also be available to the lreview installation.
   Successful publication is remembered in the manifest and cannot be repeated
-  by another click. Incomplete results cannot be published. A timeout or interrupted
-  publication is marked uncertain and requires checking Gerrit before any manual retry.
+  by another click. Incomplete results cannot be published. The connection is
+  checked before anything is sent, so a review not sent for that reason, or
+  because lreview did not start, can simply be published again. Any other
+  failure leaves it open whether Gerrit took the review: the patchset is then
+  held for every review of it, in all windows and after a restart. Look at the
+  change in Gerrit and say what you found with **It is there** or **It is not
+  there**, under the button of any review of that patchset. The second asks
+  once more, and then the review can be published again.
+  If the registry file is damaged, nothing is published until you click
+  **Restore**. It keeps the damaged file as `publications.damaged-….json` and
+  builds a new one from what can still be read and from the saved reviews.
   The configured signature, optionally including the reviewed model, reasoning, lenses
   and lreview version, is
   captured when a review starts and inserted first under **Overall assessment**

@@ -1999,12 +1999,14 @@ function renderPublish() {
   // Another review, in this window or another, already published this
   // patchset. A patchset gets one AI review, so this one counts as published.
   const shared = publication?.status !== 'posted' ? run?.sharedPublication : undefined;
-  const status = shared ? 'posted' : publication?.status;
+  const damaged = !!run && !shared && !!state.publicationsDamaged && !['posted', 'drafted'].includes(publication?.status);
+  const status = shared ? 'posted' : damaged ? 'damaged' : publication?.status;
+  const message = damaged ? t('The record of published reviews is damaged, so nothing is published: a review could be sent twice. Restore it first.') : publication?.message;
   const blocked = !run ? t('Choose a Gerrit review.') : shared ? (shared.signature ? t('Already published by another review as {signature}.', { signature: shared.signature }) : t('Already published by another review.')) :
     state.lreview?.status === 'outdated' ? t('Update lreview to {version} or newer.', { version: state.lreview.minimum }) :
     !state.lreview?.installed ? t('Install lreview in AI Settings.') :
     !state.gerrit?.installed ? t('Install gerrit-cli in AI Settings.') :
-    !['ready', 'error'].includes(status) ? publication?.message || t('Checking saved review…') : '';
+    !['ready', 'error'].includes(status) ? message || t('Checking saved review…') : '';
   if (blocked) unlockedPublish = undefined;
   const unlocked = !blocked && unlockedPublish === run.id;
   const lock = $('publishLock');
@@ -2032,9 +2034,25 @@ function renderPublish() {
   $('otherAiReviews').replaceChildren(...others.map(review => element('p',
     `${othersText({ ps: run.gerritPatch.patchset }, review, review.mine ? t('Your account') : review.author)}.`)));
   // The button itself says Published; the hint explains only what needs attention.
-  $('publicationStatus').hidden = !publication?.message || !['drafted', 'error', 'unknown', 'unavailable'].includes(status);
-  $('publicationStatus').textContent = publication?.message || '';
-  $('publicationStatus').className = `hint ${['error', 'unknown'].includes(status) ? 'error' : ''}`;
+  $('publicationStatus').hidden = !message || !['drafted', 'error', 'unknown', 'unavailable', 'busy', 'damaged'].includes(status);
+  $('publicationStatus').textContent = message || '';
+  $('publicationStatus').className = `hint ${['error', 'unknown', 'damaged'].includes(status) ? 'error' : ''}`;
+  // Only the user can tell whether Gerrit took a review whose answer was lost.
+  renderPublicationActions(run?.id, status === 'damaged' ? [[t('Restore'), 'restorePublications']] :
+    status === 'unknown' ? [[t('It is there'), 'settlePublication', true], [t('It is not there'), 'settlePublication', false]] : []);
+}
+
+function renderPublicationActions(id, actions) {
+  const box = $('publicationActions'), key = JSON.stringify([id, actions]);
+  box.hidden = !actions.length;
+  // Built once for each question: a new state must not take the focus away.
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.replaceChildren(...actions.map(([label, type, published]) => {
+    const button = element('button', label, 'notice-action');
+    button.addEventListener('click', () => send(type, published === undefined ? {} : { id, published }));
+    return button;
+  }));
 }
 
 function renderDiffButton(tab, run) {
@@ -2571,7 +2589,7 @@ function renderHistory() {
   renderDiffButton(gerrit ? 'gerrit' : 'local', shown);
   $('gerritReports').disabled = !state.gerritRun?.hasReport || activeStatus(state.gerritRun?.status);
   if (gerrit) renderPublish();
-  else { $('publicationStatus').hidden = true; $('sharedPublication').hidden = true; $('otherAiReviews').hidden = true; }
+  else { $('publicationStatus').hidden = true; $('publicationActions').hidden = true; $('sharedPublication').hidden = true; $('otherAiReviews').hidden = true; }
   fitTabs();
   const details = JSON.stringify([gerrit, shown?.id, shown?.status, shown?.error, shown?.summary, shown?.gerritPatch, shown?.gerritState, shown?.conflictScan,
     shown?.results?.[0]?.conflicts, shown?.results?.[0]?.conflictReport,

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { temporary, script } = require('./helpers');
-const { ORIGIN, configuredServer, gerritEnvironment, removeWorkFolder } = require('../src/gerrit-cli');
+const { ORIGIN, configured, gerritEnvironment, removeWorkFolder } = require('../src/gerrit-cli');
 const { probe } = require('../src/gerrit');
 const { refreshDashboard, readTimeline } = require('../src/gerrit-queue');
 const { readComments } = require('../src/gerrit-comments');
@@ -68,9 +68,9 @@ for (const source of ['environment', 'file']) test(`the server from the ${source
 
 test('the configuration is found as gerrit-cli finds it, and never left out silently', async t => {
   const directory = await temporary(t), home = path.join(directory, 'home'), standard = path.join(home, '.config', 'gerrit-cli', '.env');
-  assert.equal(configuredServer('GERRIT_URL = \'https://a.invalid\'\r\nGERRIT_URL=https://b.invalid'), 'https://a.invalid', 'the first value counts');
-  assert.equal(configuredServer('[work]\nGERRIT_URL=https://a.invalid\n[ default ]\nGERRIT_URL=https://b.invalid'), 'https://b.invalid');
-  assert.equal(configuredServer('#GERRIT_URL=https://a.invalid\nMY_GERRIT_URL=https://b.invalid\n[work]\nGERRIT_URL=https://c.invalid'), undefined);
+  assert.equal(configured('GERRIT_URL = \'https://a.invalid\'\r\nGERRIT_URL=https://b.invalid', 'GERRIT_URL'), 'https://a.invalid', 'the first value counts');
+  assert.equal(configured('[work]\nGERRIT_URL=https://a.invalid\n[ default ]\nGERRIT_URL=https://b.invalid', 'GERRIT_URL'), 'https://b.invalid');
+  assert.equal(configured('#GERRIT_URL=https://a.invalid\nMY_GERRIT_URL=https://b.invalid\n[work]\nGERRIT_URL=https://c.invalid', 'GERRIT_URL'), undefined);
 
   // Without a server gerrit-cli takes the account for review.whamcloud.com.
   assert.equal((await gerritEnvironment(directory, { env: {}, home })).GERRIT_URL, ORIGIN);
@@ -79,6 +79,8 @@ test('the configuration is found as gerrit-cli finds it, and never left out sile
   await fs.mkdir(path.dirname(standard), { recursive: true });
   await fs.writeFile(standard, `GERRIT_URL=${ORIGIN}\n`);
   await fs.writeFile(path.join(directory, 'own.env'), 'GERRIT_URL=https://own.example.invalid\n');
+  await fs.writeFile(path.join(directory, 'drafts.env'), 'GERRIT_CLI_MODE = drafts\n');
+  assert.equal((await gerritEnvironment(directory, { env: { GERRIT_CLI_ENV_FILE: 'drafts.env' }, home })).GERRIT_CLI_MODE, 'drafts');
   const found = await gerritEnvironment(directory, { env: { PATH: '/bin' }, home });
   assert.deepEqual(found, { PATH: '/bin', GERRIT_CLI_ENV_FILE: standard, NO_COLOR: '1' });
   await assert.rejects(gerritEnvironment(directory, { env: { GERRIT_CLI_ENV_FILE: 'own.env' }, home }), /own\.example\.invalid/, 'a relative name counts from the repository');

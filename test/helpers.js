@@ -60,7 +60,8 @@ async function until(fn, timeout = 8000) {
 // The whole extension over a repository, with its clock and long timers in the
 // hands of the test. Programs it is not given count as not installed. The
 // editor opens no documents unless the test passes a list for them, as shown.
-async function extension(t, { directory, root, head, settings: chosen = {}, saved = new Map(), shown, storage = 'storage' }) {
+// Questions go to answer(message, choices), which gives the choice taken.
+async function extension(t, { directory, root, head, settings: chosen = {}, saved = new Map(), shown, storage = 'storage', answer = () => undefined }) {
   const now = Date.now, clock = { ahead: 0 };
   Date.now = () => now() + clock.ahead;
   t.after(() => { Date.now = now; });
@@ -78,6 +79,8 @@ async function extension(t, { directory, root, head, settings: chosen = {}, save
     window: { createStatusBarItem: () => ({ show: noop, dispose: noop }), onDidChangeWindowState: disposable, onDidCloseTerminal: disposable,
       createOutputChannel: () => ({ appendLine: line => log.push(line), append: noop, clear: noop, show: noop, dispose: noop }),
       showTextDocument: async document => shown.push(document.uri.path),
+      showWarningMessage: async (message, ...choices) => answer(message, choices.filter(choice => typeof choice === 'string')),
+      showInformationMessage: async (message, ...choices) => answer(message, choices.filter(choice => typeof choice === 'string')),
       showErrorMessage: message => errors.push(message), registerWebviewViewProvider: (name, value) => { provider = value; return disposable(); } },
     commands: { registerCommand: (id, fn) => { commands.set(id, fn); return disposable(); }, executeCommand: async (id, ...args) => commands.get(id)?.(...args) },
     comments: { createCommentController: () => ({ createCommentThread: () => ({ dispose: noop }), dispose: noop }) },

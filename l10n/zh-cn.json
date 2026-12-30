@@ -149,7 +149,6 @@
  "This patch has no completed review to publish.": "此补丁没有可发布的完整审查。",
  "The saved result does not match the reviewed Gerrit patchset. Publication was blocked.": "保存的结果与所审查的 Gerrit 补丁集不符。已阻止发布。",
  "Publication status is uncertain. Check the patch in Gerrit before retrying.": "发布状态不确定。重试前请在 Gerrit 中检查该补丁。",
- "Could not publish the review. Check Gerrit CLI credentials, access and installation.": "无法发布审查。请检查 Gerrit CLI 的凭据、访问权限和安装。",
  "Checking saved review…": "正在检查已保存的审查…",
  "Published to Gerrit #{number}, patchset {ps}.": "已发布到 Gerrit #{number}，补丁集 {ps}。",
  "Publishes the assessment and inline comments to #{number}, patchset {ps}. No vote is added.": "将评估和行内评论发布到 #{number}，补丁集 {ps}。不会投票。",
@@ -907,5 +906,17 @@
  "Saved as private drafts in Gerrit: {list}.": "已在 Gerrit 中保存为私有草稿：{list}。",
  "The Gerrit CLI configuration {file} cannot be read. Check the file and GERRIT_CLI_ENV_FILE.": "无法读取 Gerrit CLI 配置 {file}。请检查该文件和 GERRIT_CLI_ENV_FILE。",
  "GERRIT_URL in the Gerrit CLI configuration is not a server address. Set it to {origin}.": "Gerrit CLI 配置中的 GERRIT_URL 不是服务器地址。请将其设为 {origin}。",
- "Gerrit CLI is set up for {server}, and Lustre Review works only with {origin}. Change GERRIT_URL in the Gerrit CLI configuration.": "Gerrit CLI 配置的是 {server}，而 Lustre Review 只支持 {origin}。请修改 Gerrit CLI 配置中的 GERRIT_URL。"
+ "Gerrit CLI is set up for {server}, and Lustre Review works only with {origin}. Change GERRIT_URL in the Gerrit CLI configuration.": "Gerrit CLI 配置的是 {server}，而 Lustre Review 只支持 {origin}。请修改 Gerrit CLI 配置中的 GERRIT_URL。",
+ "lreview could not be started, so nothing was published. Check its path in AI Settings.": "无法启动 lreview，因此没有发布任何内容。请在 AI 设置中检查其路径。",
+ "Another VS Code window is publishing this patchset.": "另一个 VS Code 窗口正在发布此补丁集。",
+ "This patchset may still be on its way to Gerrit. Try again in a few minutes.": "此补丁集可能仍在发送到 Gerrit。请几分钟后重试。",
+ "Gerrit CLI is not connected, so nothing was published. {message}": "Gerrit CLI 未连接，因此没有发布任何内容。{message}",
+ "The record of published reviews is damaged, so nothing is published: a review could be sent twice. Restore it first.": "已发布审查的记录已损坏，因此暂停发布：审查可能会被发送两次。请先恢复该记录。",
+ "The record of published reviews was rebuilt from the file and the saved reviews. The damaged file is kept as {file}.": "已根据该文件和保存的审查重建已发布审查的记录。损坏的文件保留为 {file}。",
+ "Restore": "恢复",
+ "Allow": "允许",
+ "Allow publishing PS {ps} of change #{number} again?": "允许再次发布变更 #{number} 的 PS {ps} 吗？",
+ "Only when Gerrit has neither the comments nor the drafts of this review. A second publication repeats them.": "仅当 Gerrit 中既没有此审查的评论也没有草稿时才允许。再次发布会造成重复。",
+ "It is there": "Gerrit 中已有",
+ "It is not there": "Gerrit 中没有"
 }

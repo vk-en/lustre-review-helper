@@ -62,11 +62,6 @@ test('every window shares the registry: history is backfilled from all workspace
   assert.deepEqual(first.entries.map(entry => entry.patchset), [6, 5, 3, 2], 'simultaneous publications from two windows are both kept');
   assert.deepEqual(second.entries, first.entries);
   assert.ok(!(await fs.readdir(path.dirname(file))).some(name => name.endsWith('.lock') || name.endsWith('.tmp')), 'no lock or temporary file is left');
-
-  await fs.writeFile(file, 'not json');
-  const recovered = new PublicationRegistry({ file });
-  await recovered.record(published('77777777-7777-7777-7777-777777777777', 7));
-  assert.deepEqual(recovered.entries.map(entry => entry.patchset), [7], 'a damaged registry is rebuilt instead of blocking publication');
 });
 
 test('finished reviews waiting to be published are shared until published, forgotten or gone from disk', async t => {
@@ -128,12 +123,106 @@ test('only one window can reserve a patchset, even across a restart or an unrela
   const reopened = new PublicationRegistry({ file });
   await reopened.initialize();
   await reopened.record(run(b, { patchset: 3 }));
-  assert.deepEqual(await reopened.reserve(patch), { busy: true });
+  assert.deepEqual(await reopened.reserve(patch), { busy: true, uncertain: false });
   await first.record(run(a, { posted: false }), results.find(r => r.token));
   const next = await reopened.reserve(patch);
   assert.ok(next.token, 'a definite failure permits a new attempt');
   await first.record(run(a, { posted: false }), results.find(r => r.token));
-  assert.deepEqual(await second.reserve(patch), { busy: true }, 'a stale release cannot clear the new reservation');
+  assert.deepEqual(await second.reserve(patch), { busy: true, uncertain: false }, 'a stale release cannot clear the new reservation');
   await reopened.record(run(b), next);
   assert.equal((await second.reserve(patch)).earlier.run, b);
+});
+
+test('a damaged registry is kept, stops every send and is rebuilt with its reservations only when asked to', async t => {
+  const root = await temporary(t), storage = path.join(root, 'workspaceStorage'), file = path.join(root, 'global', 'publications.json'), extensionId = 'x.y';
+  const id = n => `${n}`.repeat(8) + '-1111-1111-1111-111111111111';
+  const ready = { ...run(id(1), { patchset: 9 }), status: 'completed', repo: '/work', startedAt: '2026-10-18T09:00:00.000Z', publications: {},
+    results: [{ target: 'gerrit:64086:9', sha: 'b'.repeat(40), status: 'clean' }] };
+  const patch = patchset => run(id(1), { patchset }).gerritPatches[0];
+  const first = new PublicationRegistry({ file });
+  await first.initialize();
+  assert.ok((await first.reserve(patch(1))).token, 'a new installation without a registry works as before');
+  await first.record(run(id(2), { patchset: 2 }));
+  await first.record(run(id(3), { patchset: 3 }));
+  await first.reserve(patch(4), { run: id(4) });
+  await first.settle(patch(5), 'none');
+  const whole = await fs.readFile(file, 'utf8');
+  // A run of another window, cut off while it sent its review.
+  const directory = path.join(storage, 'a'.repeat(32), extensionId, 'runs', id(6));
+  await fs.mkdir(directory, { recursive: true });
+  const cut = run(id(6), { patchset: 6 });
+  cut.publications['gerrit:64086:6'] = { status: 'publishing', updatedAt: '2026-10-18T09:00:00.000Z' };
+  await fs.writeFile(path.join(directory, 'run.json'), JSON.stringify(cut));
+
+  for (const damaged of [whole.slice(0, -1), 'not json', '', '[]', '{"publications":{}}']) {
+    await fs.writeFile(file, damaged);
+    const second = new PublicationRegistry({ file, workspaceStorage: storage, extensionId });
+    await assert.rejects(second.initialize([ready]), { damaged: true });
+    await assert.rejects(second.reserve(patch(1)), { damaged: true });
+    await assert.rejects(second.reserve(patch(9)), { damaged: true });
+    await assert.rejects(second.record(run(id(7), { patchset: 7 })), { damaged: true });
+    assert.equal(second.damaged, true);
+    assert.equal(await fs.readFile(file, 'utf8'), damaged, 'nothing was written over it');
+  }
+
+  await fs.writeFile(file, whole.slice(0, -1));
+  const open = new PublicationRegistry({ file });
+  assert.equal(await open.refresh(), true);
+  assert.equal(open.damaged, true, 'a window that only reads it knows too');
+  const window = new PublicationRegistry({ file, workspaceStorage: storage, extensionId });
+  const copy = await window.restore([ready]);
+  assert.match(path.basename(copy), /^publications\.damaged-.*\.json$/);
+  assert.equal(await fs.readFile(copy, 'utf8'), whole.slice(0, -1));
+  assert.deepEqual(window.entries.map(entry => entry.patchset).sort(), [2, 3]);
+  assert.deepEqual(window.ready('fs/lustre-release', 64086, 9).length, 1);
+  for (const held of [1, 4, 6]) assert.deepEqual(await window.reserve(patch(held)), { busy: true, uncertain: true }, `PS ${held} may be on Gerrit`);
+  assert.ok((await window.reserve(patch(5))).token, 'the user already looked at this one');
+  assert.equal(window.damaged, false);
+  assert.equal(await window.restore([ready]), undefined, 'an intact registry is left alone');
+  // Cut in the middle of a reservation: its patchset stays held.
+  await fs.writeFile(file, whole.slice(0, whole.indexOf('"sending"') + 4));
+  await window.restore([ready]);
+  assert.deepEqual(await window.reserve(patch(1)), { busy: true, uncertain: true });
+});
+
+test('a send nobody confirmed holds its patchset across windows until the user says what Gerrit has', async t => {
+  const root = await temporary(t), storage = path.join(root, 'workspaceStorage'), file = path.join(root, 'global', 'publications.json'), extensionId = 'x.y';
+  const a = '11111111-1111-1111-1111-111111111111', b = '22222222-2222-2222-2222-222222222222', now = Date.now;
+  t.after(() => { Date.now = now; });
+  const save = async value => {
+    const directory = path.join(storage, 'a'.repeat(32), extensionId, 'runs', value.id);
+    await fs.mkdir(directory, { recursive: true });
+    await fs.writeFile(path.join(directory, 'run.json'), JSON.stringify(value));
+  };
+  const lost = (id, status = 'unknown') => { const value = run(id); value.publications['gerrit:64086:2'] = { status, updatedAt: new Date().toISOString() }; return value; };
+  const first = new PublicationRegistry({ file }), restart = async () => {
+    const registry = new PublicationRegistry({ file, workspaceStorage: storage, extensionId });
+    await registry.initialize();
+    return registry;
+  };
+  const [patch] = run(a).gerritPatches;
+  const reservation = await first.reserve(patch, { run: a });
+  await save(lost(a, 'publishing'));
+  assert.equal((await restart()).claim(patch).state, 'sending');
+  await assert.rejects(first.settle(patch, 'none'), /still be on its way/);
+  await save(lost(a));
+  await first.record(lost(a), reservation, { uncertain: true });
+  let second = await restart();
+  assert.deepEqual([second.claim(patch).state, second.claim(patch).run], ['unknown', a]);
+  assert.deepEqual(await second.reserve(patch), { busy: true, uncertain: true });
+
+  await second.settle(patch, 'none');
+  assert.equal(second.claim(patch), undefined);
+  second = await restart();
+  assert.equal(second.claim(patch), undefined, 'the run of the other window still says unknown; the answer is newer');
+  const again = await second.reserve(patch, { run: b });
+  assert.ok(again.token);
+  // The window went away in the middle of the send.
+  Date.now = () => now() + 6 * 60 * 1000;
+  assert.equal(second.claim(patch).state, 'unknown');
+  await second.settle(patch, 'posted', { run: b, postedAt: '2026-10-18T10:00:00.000Z' });
+  assert.equal((await first.reserve(patch)).earlier.run, b);
+  // Without the claim, such as after an update, the run brings it back.
+  await fs.unlink(file);
+  assert.equal((await restart()).claim(patch).run, a);
 });

@@ -365,7 +365,8 @@ never votes.
   checks and without a vote.
 - **Published once, everywhere.** Publishing is recorded for every VS Code
   window of your profile: the button says **Published** with its date in each
-  of them.
+  of them. When an answer from Gerrit is lost, nothing is sent again until you
+  say whether the review is there.
 - **Signed.** Your bot name goes into the report and the comments. If you
   choose so in AI Settings → Agent, it also says how the review was made:
   `[Lustre Bot - Opus 5.5 - high - lenses - v.0.7.1]`.

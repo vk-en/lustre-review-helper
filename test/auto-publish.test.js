@@ -60,8 +60,8 @@ async function setup(t) {
   `);
   const posted = async () => (await fs.readFile(file('posted.jsonl'), 'utf8').catch(() => '')).split('\n').filter(Boolean).map(JSON.parse);
   const saved = new Map([['agent', 'auggie'], ['model:auggie', { id: 'test', name: 'Test', efforts: [] }], ['autoOpenReports', false]]);
-  const activate = async storage => {
-    const host = await extension(t, { directory: repo.directory, root, head, saved, storage, settings: { gerritPath, auggiePath, lreviewPath } });
+  const activate = async (storage, answer) => {
+    const host = await extension(t, { directory: repo.directory, root, head, saved, storage, answer, settings: { gerritPath, auggiePath, lreviewPath } });
     await until(() => host.last().connections?.find(entry => entry.agent === 'auggie')?.status === 'connected' && host.last().gerrit?.status === 'connected');
     // Reviews the patches, and the local commit too when asked, to the end of the batch.
     const review = async (numbers, { local = false, during = async () => {} } = {}) => {
@@ -82,6 +82,7 @@ async function setup(t) {
 }
 // Long enough for a publication that must not happen.
 const settle = () => new Promise(resolve => setTimeout(resolve, 600));
+const open = (host, run) => host.receive({ type: 'gerritHistory', id: host.last().gerritHistory.find(entry => entry.runId === run).id });
 
 test('finished Gerrit reviews are published only when asked to, each once and through the checks of the button', async t => {
   const { world, posted, saved, activate, registry } = await setup(t);
@@ -97,14 +98,14 @@ test('finished Gerrit reviews are published only when asked to, each once and th
   await settle();
   assert.deepEqual(await posted(), [], 'a review finished earlier waits for its button');
 
-  // A batch of everything: a local commit, a clean patch, one with findings, one Gerrit refuses, one that failed.
+  // A batch of everything: a local commit, a clean patch, one with findings, one whose answer is lost, one that failed.
   await world({ results: { 102: 'findings', 104: 'failed' }, refused: [103] });
   const batch = await review([101, 102, 103, 104], { local: true });
   await until(() => errors.length);
   const signature = api.getReview(batch).signature;
   assert.deepEqual(await posted(), ['101', '102', '103'].map(number => ['post', number, '--results-dir', '--prefix', signature]),
     'one command for each finished patch, without --force, a vote or the local commit');
-  assert.deepEqual(errors.splice(0), ['Not published automatically. #103 PS 1: Could not publish the review. Check Gerrit CLI credentials, access and installation.']);
+  assert.deepEqual(errors.splice(0), ['Not published automatically. #103 PS 1: Publication status is uncertain. Check the patch in Gerrit before retrying.']);
   assert.deepEqual((await registry()).map(entry => [entry.change, entry.run]).sort(), [[101, batch], [102, batch]]);
   const row = number => last().gerritHistory.find(entry => entry.gerrit.change === number && entry.runId !== manual);
   await until(() => row(101)?.gerrit.published && row(102)?.gerrit.published);
@@ -225,4 +226,74 @@ test('two windows completing the same patchset send one review', async t => {
     assert.deepEqual((await posted()).map(args => args[1]), ['307']);
     assert.equal((await registry()).length, 1);
   } finally { await a.stop(); await b.stop(); }
+});
+
+test('a review whose answer was lost is sent once, whatever starts it again, until the user has looked at Gerrit', async t => {
+  const { world, posted, saved, activate, registry } = await setup(t), questions = [];
+  let allow = false;
+  const answer = (message, choices) => { questions.push(message); return allow ? choices[0] : undefined; };
+  saved.set('autoPublish', true);
+  await world({ refused: [401] });
+  let a = await activate('first', answer);
+  const first = await a.review([401]);
+  await until(() => a.errors.some(message => message.includes('uncertain')));
+  await until(() => a.last().busy === false);
+  await a.stop();
+
+  // Restarted, and in a second window; both review the patchset again.
+  a = await activate('first', answer);
+  const b = await activate('second', answer);
+  try {
+    await until(() => a.last().gerritHistory.length);
+    await open(a, first);
+    await until(() => a.last().gerritRun?.publication.status === 'unknown');
+    const again = [];
+    for (const window of [a, b]) {
+      again.push(await window.review([401]));
+      await until(() => window.errors.some(message => message.includes('uncertain')));
+      await open(window, again.at(-1));
+      await until(() => window.last().gerritRun?.publication.status === 'unknown');
+      await window.receive({ type: 'publishGerrit', id: window.last().gerritRun.id });
+    }
+    assert.equal((await posted()).length, 1);
+
+    // It is not there: asked once more, then any window may send it.
+    await world({});
+    await b.receive({ type: 'settlePublication', id: b.last().gerritRun.id, published: false });
+    assert.equal(b.last().gerritRun.publication.status, 'unknown', 'the question was not confirmed');
+    allow = true;
+    await b.receive({ type: 'settlePublication', id: b.last().gerritRun.id, published: false });
+    assert.equal(questions.filter(message => message === 'Allow publishing PS 1 of change #401 again?').length, 2);
+    assert.equal(b.last().gerritRun.publication.status, 'ready');
+    await b.receive({ type: 'publishGerrit', id: b.last().gerritRun.id });
+    assert.equal((await posted()).length, 2);
+    assert.deepEqual((await registry()).map(entry => [entry.change, entry.run]), [[401, again[1]]]);
+    assert.deepEqual(b.errors.filter(message => !message.includes('uncertain')), []);
+  } finally { await a.stop(); await b.stop(); }
+});
+
+test('a damaged record of publications stops them in the panel until it is restored', async t => {
+  const { posted, activate, file, registry } = await setup(t), warnings = [];
+  let host = await activate('first');
+  const id = await host.review([402]);
+  await host.stop();
+  const record = file('global/publications.json'), damaged = (await fs.readFile(record, 'utf8')).slice(0, -1);
+  await fs.writeFile(record, damaged);
+  host = await activate('first', message => { warnings.push(message); });
+  try {
+    await until(() => warnings.some(message => message.includes('damaged')));
+    await until(() => host.last().gerritHistory.length);
+    assert.equal(host.last().publicationsDamaged, true);
+    await open(host, id);
+    await host.receive({ type: 'publishGerrit', id: host.last().gerritRun.id });
+    assert.match(host.errors.splice(0).join(), /damaged/);
+    assert.deepEqual(await posted(), []);
+    assert.equal(await fs.readFile(record, 'utf8'), damaged);
+    await host.receive({ type: 'restorePublications' });
+    assert.equal(host.last().publicationsDamaged, false);
+    assert.equal((await fs.readdir(file('global'))).filter(name => name.includes('.damaged-')).length, 1);
+    await host.receive({ type: 'publishGerrit', id: host.last().gerritRun.id });
+    assert.deepEqual((await registry()).map(entry => entry.change), [402]);
+    assert.deepEqual(host.errors, []);
+  } finally { await host.stop(); }
 });

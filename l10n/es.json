@@ -150,7 +150,6 @@
  "This patch has no completed review to publish.": "Este parche no tiene una revisión completa para publicar.",
  "The saved result does not match the reviewed Gerrit patchset. Publication was blocked.": "El resultado guardado no coincide con el patchset de Gerrit revisado. Se bloqueó la publicación.",
  "Publication status is uncertain. Check the patch in Gerrit before retrying.": "El estado de la publicación es incierto. Revise el parche en Gerrit antes de reintentar.",
- "Could not publish the review. Check Gerrit CLI credentials, access and installation.": "No se pudo publicar la revisión. Revise las credenciales, el acceso y la instalación de Gerrit CLI.",
  "Checking saved review…": "Comprobando la revisión guardada…",
  "Published to Gerrit #{number}, patchset {ps}.": "Publicado en Gerrit #{number}, patchset {ps}.",
  "Publishes the assessment and inline comments to #{number}, patchset {ps}. No vote is added.": "Publica la evaluación y los comentarios en línea en #{number}, patchset {ps}. No se añade ningún voto.",
@@ -946,5 +945,17 @@
  "Saved as private drafts in Gerrit: {list}.": "Guardado como borradores privados en Gerrit: {list}.",
  "The Gerrit CLI configuration {file} cannot be read. Check the file and GERRIT_CLI_ENV_FILE.": "No se puede leer la configuración de Gerrit CLI {file}. Revise el archivo y GERRIT_CLI_ENV_FILE.",
  "GERRIT_URL in the Gerrit CLI configuration is not a server address. Set it to {origin}.": "GERRIT_URL en la configuración de Gerrit CLI no es la dirección de un servidor. Establézcala en {origin}.",
- "Gerrit CLI is set up for {server}, and Lustre Review works only with {origin}. Change GERRIT_URL in the Gerrit CLI configuration.": "Gerrit CLI está configurado para {server}, y Lustre Review solo funciona con {origin}. Cambie GERRIT_URL en la configuración de Gerrit CLI."
+ "Gerrit CLI is set up for {server}, and Lustre Review works only with {origin}. Change GERRIT_URL in the Gerrit CLI configuration.": "Gerrit CLI está configurado para {server}, y Lustre Review solo funciona con {origin}. Cambie GERRIT_URL en la configuración de Gerrit CLI.",
+ "lreview could not be started, so nothing was published. Check its path in AI Settings.": "No se pudo iniciar lreview, así que no se publicó nada. Revise su ruta en los ajustes de IA.",
+ "Another VS Code window is publishing this patchset.": "Otra ventana de VS Code está publicando este patchset.",
+ "This patchset may still be on its way to Gerrit. Try again in a few minutes.": "Es posible que este patchset todavía se esté enviando a Gerrit. Inténtelo de nuevo en unos minutos.",
+ "Gerrit CLI is not connected, so nothing was published. {message}": "Gerrit CLI no está conectado, así que no se publicó nada. {message}",
+ "The record of published reviews is damaged, so nothing is published: a review could be sent twice. Restore it first.": "El registro de revisiones publicadas está dañado, así que no se publica nada: una revisión podría enviarse dos veces. Restáurelo primero.",
+ "The record of published reviews was rebuilt from the file and the saved reviews. The damaged file is kept as {file}.": "El registro de revisiones publicadas se reconstruyó a partir del archivo y de las revisiones guardadas. El archivo dañado se conserva como {file}.",
+ "Restore": "Restaurar",
+ "Allow": "Permitir",
+ "Allow publishing PS {ps} of change #{number} again?": "¿Permitir publicar de nuevo el PS {ps} del cambio #{number}?",
+ "Only when Gerrit has neither the comments nor the drafts of this review. A second publication repeats them.": "Solo si en Gerrit no están ni los comentarios ni los borradores de esta revisión. Una segunda publicación los repetiría.",
+ "It is there": "Está allí",
+ "It is not there": "No está allí"
 }

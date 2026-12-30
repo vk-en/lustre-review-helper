@@ -152,7 +152,6 @@
  "This patch has no completed review to publish.": "У этого патча нет завершённого обзора для публикации.",
  "The saved result does not match the reviewed Gerrit patchset. Publication was blocked.": "Сохранённый результат не соответствует проверенному патчсету Gerrit. Публикация заблокирована.",
  "Publication status is uncertain. Check the patch in Gerrit before retrying.": "Состояние публикации неизвестно. Проверьте патч в Gerrit, прежде чем повторять.",
- "Could not publish the review. Check Gerrit CLI credentials, access and installation.": "Не удалось опубликовать обзор. Проверьте учётные данные, доступ и установку Gerrit CLI.",
  "Checking saved review…": "Проверка сохранённого обзора…",
  "Published to Gerrit #{number}, patchset {ps}.": "Опубликовано в Gerrit #{number}, патчсет {ps}.",
  "Publishes the assessment and inline comments to #{number}, patchset {ps}. No vote is added.": "Публикует оценку и встроенные комментарии в #{number}, патчсет {ps}. Голос не ставится.",
@@ -1024,5 +1023,17 @@
  "Saved as private drafts in Gerrit: {list}.": "Сохранено как личные черновики в Gerrit: {list}.",
  "The Gerrit CLI configuration {file} cannot be read. Check the file and GERRIT_CLI_ENV_FILE.": "Не удалось прочитать конфигурацию Gerrit CLI {file}. Проверьте этот файл и GERRIT_CLI_ENV_FILE.",
  "GERRIT_URL in the Gerrit CLI configuration is not a server address. Set it to {origin}.": "GERRIT_URL в конфигурации Gerrit CLI не является адресом сервера. Укажите {origin}.",
- "Gerrit CLI is set up for {server}, and Lustre Review works only with {origin}. Change GERRIT_URL in the Gerrit CLI configuration.": "Gerrit CLI настроен на {server}, а Lustre Review работает только с {origin}. Измените GERRIT_URL в конфигурации Gerrit CLI."
+ "Gerrit CLI is set up for {server}, and Lustre Review works only with {origin}. Change GERRIT_URL in the Gerrit CLI configuration.": "Gerrit CLI настроен на {server}, а Lustre Review работает только с {origin}. Измените GERRIT_URL в конфигурации Gerrit CLI.",
+ "lreview could not be started, so nothing was published. Check its path in AI Settings.": "Не удалось запустить lreview, поэтому ничего не опубликовано. Проверьте путь к нему в настройках ИИ.",
+ "Another VS Code window is publishing this patchset.": "Этот патчсет сейчас публикует другое окно VS Code.",
+ "This patchset may still be on its way to Gerrit. Try again in a few minutes.": "Возможно, этот патчсет ещё отправляется в Gerrit. Повторите через несколько минут.",
+ "Gerrit CLI is not connected, so nothing was published. {message}": "Gerrit CLI не подключён, поэтому ничего не опубликовано. {message}",
+ "The record of published reviews is damaged, so nothing is published: a review could be sent twice. Restore it first.": "Список опубликованных обзоров повреждён, поэтому публикация остановлена: обзор мог бы уйти дважды. Сначала восстановите список.",
+ "The record of published reviews was rebuilt from the file and the saved reviews. The damaged file is kept as {file}.": "Список опубликованных обзоров восстановлен из файла и сохранённых обзоров. Повреждённый файл сохранён как {file}.",
+ "Restore": "Восстановить",
+ "Allow": "Разрешить",
+ "Allow publishing PS {ps} of change #{number} again?": "Разрешить повторную публикацию PS {ps} изменения #{number}?",
+ "Only when Gerrit has neither the comments nor the drafts of this review. A second publication repeats them.": "Только если в Gerrit нет ни комментариев, ни черновиков этого обзора. Повторная публикация их продублирует.",
+ "It is there": "Он там есть",
+ "It is not there": "Его там нет"
 }

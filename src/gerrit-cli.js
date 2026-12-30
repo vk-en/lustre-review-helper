@@ -23,15 +23,16 @@ async function configFile(cwd, env = process.env, home = os.homedir()) {
   return standard;
 }
 
-// GERRIT_URL of the default credential set, as parse_env_file reads it: the
-// keys before the first [name] or under [default], the first value of a key.
-function configuredServer(text) {
+// A value of the default credential set, as parse_env_file reads it: the keys
+// before the first [name] or under [default], the first value of a key. Only
+// ever asked for the server and the mode, never for the account.
+function configured(text, name) {
   let named = false;
   for (const line of text.split(/\r\n|[\r\n]/).map(value => value.trim())) {
     const section = line.match(/^\[\s*([A-Za-z0-9._@+-]+)\s*\]$/);
     if (section) named = section[1].toLowerCase() !== 'default';
-    const match = !named && line.match(/^GERRIT_URL\s*=\s*(.*)$/);
-    if (match) return match[1].replace(/^(["'])(.*)\1$/, '$2');
+    const [key, ...value] = line.split('=');
+    if (!named && value.length && key.trim() === name) return value.join('=').trim().replace(/^(["'])(.*)\1$/, '$2');
   }
   return undefined;
 }
@@ -47,8 +48,12 @@ async function gerritEnvironment(cwd, { env = process.env, home } = {}) {
   const exists = await fs.stat(file).then(stat => stat.isFile(), () => false);
   const unreadable = () => problem(t('The Gerrit CLI configuration {file} cannot be read. Check the file and GERRIT_CLI_ENV_FILE.', { file }));
   if (!exists && env.GERRIT_CLI_ENV_FILE) throw unreadable();
-  let server = env.GERRIT_URL;
-  if (server === undefined && exists) server = configuredServer(await fs.readFile(file, 'utf8').catch(() => { throw unreadable(); }));
+  let server = env.GERRIT_URL, mode;
+  if (exists) {
+    const text = await fs.readFile(file, 'utf8').catch(() => { throw unreadable(); });
+    server ??= configured(text, 'GERRIT_URL');
+    if (env.GERRIT_CLI_MODE === undefined) mode = configured(text, 'GERRIT_CLI_MODE');
+  }
   if (server) {
     let url;
     try { url = new URL(server); } catch { /* Refused below. */ }
@@ -59,7 +64,7 @@ async function gerritEnvironment(cwd, { env = process.env, home } = {}) {
       throw problem(t('Gerrit CLI is set up for {server}, and Lustre Review works only with {origin}. Change GERRIT_URL in the Gerrit CLI configuration.', { server: url.origin, origin: ORIGIN }));
     }
   }
-  return { ...env, ...(server ? {} : { GERRIT_URL: ORIGIN }), ...(exists ? { GERRIT_CLI_ENV_FILE: file } : {}), NO_COLOR: '1' };
+  return { ...env, ...(server ? {} : { GERRIT_URL: ORIGIN }), ...(exists ? { GERRIT_CLI_ENV_FILE: file } : {}), ...(mode === undefined ? {} : { GERRIT_CLI_MODE: mode }), NO_COLOR: '1' };
 }
 
 // gerrit-cli keeps the last change it showed in the folder it runs in, and a
@@ -94,4 +99,4 @@ async function runGerrit(binary, args, repo, { env: extra, ...options } = {}) {
   });
 }
 
-module.exports = { ORIGIN, configFile, configuredServer, gerritEnvironment, runGerrit, removeWorkFolder };
+module.exports = { ORIGIN, configFile, configured, gerritEnvironment, runGerrit, removeWorkFolder };

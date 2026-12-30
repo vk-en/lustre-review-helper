@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { ReviewService } = require('../src/service');
 const { GerritPublication, postTarget } = require('../src/publication');
+const { PublicationRegistry } = require('../src/publication-registry');
 const { gerritTarget } = require('../src/review-targets');
 const { reviewSignature, signedReport } = require('../src/signature');
 const { temporary, script } = require('./helpers');
@@ -171,20 +172,86 @@ test('publication supports clean results and successful patches in a partially f
   assert.equal(target.entry.status,'clean');
 });
 
-test('failed and unconfirmed publication never claims success or exposes raw CLI diagnostics', async t => {
+test('only a program that never started leaves a review unsent; other failures wait for the user', async t => {
   const f=await setup(t);
-  const binary=await script(f.root,'failed-post',"console.error('GERRIT_PASS=secret');process.exit(1)");
-  const publication=new GerritPublication({service:f.service,find:async()=>binary});
-  await assert.rejects(publication.publish(f.id,f.key),e=>/Could not publish/.test(e.message)&&!e.message.includes('secret'));
-  assert.equal(publication.get(f.id,f.key).status,'error');
+  const missing=new GerritPublication({service:f.service,find:async()=>path.join(f.root,'gone')});
+  await assert.rejects(missing.publish(f.id,f.key),/could not be started, so nothing was published/);
+  assert.equal(missing.get(f.id,f.key).status,'error');
   assert.equal(f.run.publications[f.key].status,'error');
-  const unconfirmed=new GerritPublication({service:f.service,find:async()=>binary,execute:async()=>{}});
-  await assert.rejects(unconfirmed.publish(f.id,f.key),/not confirmed/);
-  assert.equal(unconfirmed.get(f.id,f.key).status,'unknown');
+  await missing.refresh(f.id,f.key);
+  assert.equal(missing.get(f.id,f.key).status,'ready','it can be sent again');
+
+  // Gerrit takes the review and the answer is lost: lreview ends with 1.
+  const binary=await script(f.root,'lost-answer',"require('fs').appendFileSync('requests','one\\n');console.error('GERRIT_PASS=secret');process.exit(1)");
+  const publication=new GerritPublication({service:f.service,find:async()=>binary});
+  await assert.rejects(publication.publish(f.id,f.key),e=>/uncertain/.test(e.message)&&!e.message.includes('secret'));
+  assert.equal(publication.get(f.id,f.key).status,'unknown');
   const restored=new GerritPublication({service:f.service,find:async()=>binary});
   await restored.refresh(f.id,f.key);
   assert.equal(restored.get(f.id,f.key).status,'unknown');
   await assert.rejects(restored.publish(f.id,f.key),/uncertain/);
+  assert.equal(await fs.readFile(path.join(f.root,'requests'),'utf8'),'one\n');
+
+  await restored.settle(f.id,f.key,false);
+  assert.equal(restored.get(f.id,f.key).status,'ready');
+  const unconfirmed=new GerritPublication({service:f.service,find:async()=>binary,execute:async()=>{}});
+  await assert.rejects(unconfirmed.publish(f.id,f.key),/not confirmed/);
+  await unconfirmed.settle(f.id,f.key,true);
+  assert.equal(unconfirmed.get(f.id,f.key).status,'posted');
+  assert.equal(f.run.publications[f.key].status,'posted');
+  await unconfirmed.publish(f.id,f.key);
+  assert.equal(unconfirmed.get(f.id,f.key).status,'posted');
+});
+
+test('lreview noting the publication before it fails confirms it', async t => {
+  const f=await setup(t);
+  const execute=async()=>{f.summary[f.manifestKey].posted=true;await f.save();throw Object.assign(new Error('timeout'),{uncertain:true});};
+  const publication=new GerritPublication({service:f.service,find:async()=>'lreview',execute});
+  await publication.publish(f.id,f.key);
+  assert.equal(publication.get(f.id,f.key).status,'posted');
+  // The window closed before it could save that.
+  f.run.publications[f.key]={status:'publishing',updatedAt:'2026-10-16T15:00:00.000Z'};
+  const restored=new GerritPublication({service:f.service,find:async()=>'lreview',execute});
+  await restored.refresh(f.id,f.key);
+  assert.equal(restored.get(f.id,f.key).status,'posted');
+  assert.equal(f.run.publications[f.key].status,'posted');
+});
+
+test('a lost connection is found before anything is sent', async t => {
+  const f=await setup(t);let status='disconnected';const sent=[];
+  const publication=new GerritPublication({service:f.service,find:async()=>'lreview',check:async repo=>({status,message:`Login failed in ${path.basename(repo)}.`}),
+    execute:async()=>{sent.push(f.key);f.summary[f.manifestKey].posted=true;await f.save();return 'posted';}});
+  await assert.rejects(publication.publish(f.id,f.key),/nothing was published\. Login failed/);
+  assert.equal(publication.get(f.id,f.key).status,'error');
+  assert.equal(f.run.publications,undefined);
+  assert.deepEqual(sent,[]);
+  status='connected';
+  await publication.publish(f.id,f.key);
+  assert.equal(publication.get(f.id,f.key).status,'posted');
+});
+
+test('a review whose patchset another review holds waits for the same answer', async t => {
+  const f=await setup(t);f.run.signature='[Bot]';let sent=0;
+  const registry=new PublicationRegistry({file:path.join(f.root,'publications.json')}),other='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+  await registry.initialize();
+  const publication=new GerritPublication({service:f.service,find:async()=>'lreview',registry,execute:async()=>{sent++;}});
+  await publication.refresh(f.id,f.key);
+  assert.equal(publication.get(f.id,f.key).status,'ready');
+  const hold=async()=>{const held=await registry.reserve(f.run.gerritPatches[0],{run:other});assert.equal(publication.get(f.id,f.key).status,'busy');await registry.record({id:other},held,{uncertain:true});};
+  await hold();
+  assert.equal(publication.get(f.id,f.key).status,'unknown');
+  await publication.settle(f.id,f.key,false);
+  assert.equal(publication.get(f.id,f.key).status,'ready');
+  await hold();
+  await publication.settle(f.id,f.key,true);
+  const [entry]=registry.entries;
+  assert.deepEqual([entry.change,entry.patchset,entry.run,entry.signature],[64086,2,other,undefined],'the publication belongs to the review that was sent');
+
+  // The answer given in another window reaches the run that asked.
+  f.run.publications={[f.key]:{status:'unknown',updatedAt:'2026-10-16T15:00:00.000Z',draft:true}};
+  await publication.refresh(f.id,f.key);
+  assert.equal(publication.get(f.id,f.key).status,'posted');
+  assert.equal(sent,0);
 });
 
 test('publication refuses findings that lreview post would omit', async t => {

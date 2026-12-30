@@ -22,7 +22,7 @@ const { readConflicts } = require('./gerrit-conflicts');
 const { findReviews, reviewDetails, commitInfo } = require('./review-lookup');
 const { connectMcp, checkMcp } = require('./mcp-setup');
 const { GlobalStatistics } = require('./global-statistics');
-const { PublicationRegistry } = require('./publication-registry');
+const { PublicationRegistry, UNCONFIRMED } = require('./publication-registry');
 const { GERRIT_URL, findGerrit, configFile: gerritConfigFile, probe: probeGerrit, GerritConnection, botName } = require('./gerrit');
 const { GerritPatches } = require('./gerrit-patches');
 const { removeWorkFolder } = require('./gerrit-cli');
@@ -31,7 +31,7 @@ const { GerritQueue, filters: queueFilterState, chosenAuthors, FILTERS: QUEUE_FI
 const { GerritLinks, readChange, changeDetails, readPatchsetFiles, searchChanges } = require('./gerrit-links');
 const { cleanupPlan } = require('./history-cleanup');
 const { reviewSignature } = require('./signature');
-const { GerritPublication } = require('./publication');
+const { GerritPublication, draftsOnly } = require('./publication');
 const { migrateStorage } = require('./migrate');
 const l10n = require('./l10n');
 const { t, tn } = l10n;
@@ -120,7 +120,7 @@ async function activate(context) {
   // Reviews published from any window, keyed by Gerrit project rather than folder.
   const registry = new PublicationRegistry({ file: path.join(context.globalStorageUri.fsPath, 'publications.json'),
     workspaceStorage: context.storageUri ? path.dirname(path.dirname(storage)) : undefined, extensionId: path.basename(storage) });
-  await registry.initialize(service.runs.values()).catch(error => output.appendLine(`Published reviews: ${error.message}`));
+  await registry.initialize([...service.runs.values()]).catch(error => output.appendLine(`Published reviews: ${error.message}`));
   let statisticsTimer;
   const saveStatistics = () => {
     clearTimeout(statisticsTimer); statisticsTimer = undefined;
@@ -251,7 +251,8 @@ async function activate(context) {
   const gerrit = new GerritConnection(findGerritCli, () => update());
   const gerritPatches = new GerritPatches({ find: findGerritCli,
     cwd: () => selectedRepository?.path, changed: () => update() });
-  const publication = new GerritPublication({ service, find: findLreview, changed: () => update() });
+  const gerritReady = repo => findGerritCli().then(binary => probeGerrit(binary, repo), () => ({ status: 'missing', message: t('Install gerrit-cli in AI Settings.') }));
+  const publication = new GerritPublication({ service, find: findLreview, registry, check: repo => gerritReady(repo), changed: () => update() });
   // Runs whose finished patches are being published automatically.
   const publishingRuns = new Set();
   const sendingReports = new Map();
@@ -756,7 +757,7 @@ async function activate(context) {
       busy: starting || !!active, activeId: active?.id,
       history: local.map(historyRow), gerritHistory: online.map(historyRow),
       gerritRun: currentGerrit ? forView(currentGerrit) : undefined, historyTab, settingsTab,
-      canClearHistory: entries.some(finished), run: current ? forView(current) : undefined,
+      canClearHistory: entries.some(finished), publicationsDamaged: registry.damaged, run: current ? forView(current) : undefined,
       statsRun: review && (!finished(review) || (!statsCleared && !runWasRead(review))) ? forView(review) : undefined };
   };
   const update = () => {
@@ -1270,8 +1271,11 @@ async function activate(context) {
   }
   async function sendReport(report, allowed) {
     const patch = report.gerritPatch;
-    const reservation = await registry.reserve(patch);
-    if (reservation.busy) throw new Error(t('Publication status is uncertain. Check the patch in Gerrit before retrying.'));
+    const reservation = await registry.reserve(patch, { run: report.runId, draft: draftsOnly(process.env) });
+    if (reservation.busy) {
+      update();
+      throw new Error(reservation.uncertain ? t('Publication status is uncertain. Check the patch in Gerrit before retrying.') : t('Another VS Code window is publishing this patchset.'));
+    }
     const { earlier } = reservation;
     if (earlier?.run === report.runId) return 'posted';
     if (earlier) {
@@ -1284,9 +1288,8 @@ async function activate(context) {
       await publication.publish(report.runId, report.reportSha, allowed);
     } finally {
       const run = service.runs.get(report.runId);
-      const state = run?.publications?.[report.reportSha]?.status;
-      const uncertain = ['publishing', 'drafting', 'unknown'].includes(state);
-      await registry.record(run, uncertain ? undefined : reservation);
+      await registry.record(run, reservation, { uncertain: UNCONFIRMED.has(run?.publications?.[report.reportSha]?.status) });
+      update();
     }
     const { status } = publication.get(report.runId, report.reportSha);
     if (status === 'posted') {
@@ -1299,6 +1302,35 @@ async function activate(context) {
     if (!report) throw new Error(t('Choose a Gerrit report from Reports & History.'));
     await publishReport(report);
     notice = ''; update();
+  }
+  // What the user found in Gerrit after a publication nobody confirmed.
+  async function settlePublication(id, published) {
+    const report = visibleReports(selectedRepository?.id).find(report => report.id === id && report.gerritPatch);
+    if (!report || typeof published !== 'boolean' || publication.get(report.runId, report.reportSha).status !== 'unknown') { update(); return; }
+    if (!published) {
+      const values = { ps: report.gerritPatch.patchset, number: report.gerritPatch.number }, again = t('Allow');
+      const answer = await vscode.window.showWarningMessage(t('Allow publishing PS {ps} of change #{number} again?', values), { modal: true,
+        detail: t('Only when Gerrit has neither the comments nor the drafts of this review. A second publication repeats them.') }, again);
+      if (answer !== again) return;
+    }
+    await publication.settle(report.runId, report.reportSha, published);
+    notice = ''; update();
+  }
+  // The shared record of publications cannot be read: nothing is sent until the
+  // user lets it be rebuilt. The damaged file is kept.
+  async function restorePublications() {
+    const copy = await registry.restore([...service.runs.values()]);
+    await publication.sync();
+    update();
+    if (copy) void vscode.window.showInformationMessage(t('The record of published reviews was rebuilt from the file and the saved reviews. The damaged file is kept as {file}.', { file: copy }));
+  }
+  let damageShown = false;
+  async function warnDamaged() {
+    if (!registry.damaged || damageShown || disposed) return;
+    damageShown = true;
+    const restore = t('Restore');
+    const answer = await vscode.window.showWarningMessage(t('The record of published reviews is damaged, so nothing is published: a review could be sent twice. Restore it first.'), restore);
+    if (answer === restore) await restorePublications();
   }
   // The choice on Review: every patch a finished batch reviewed goes to Gerrit
   // as if its button were clicked. No sooner, as lreview writes the file it
@@ -1313,7 +1345,7 @@ async function activate(context) {
     notice = t('Publishing to Gerrit…'); update();
     try {
       // Asked now: a review can take an hour, and its repository need not be the chosen one.
-      const { status: connection } = await findGerritCli().then(binary => probeGerrit(binary, run.repo), () => ({ status: 'missing' }));
+      const { status: connection } = await gerritReady(run.repo);
       if (!allowed()) { notice = ''; update(); return; }
       if (connection !== 'connected') throw new Error(t('Gerrit CLI is not connected, so the finished reviews were not published. Publish them from Reports & History.'));
       for (const report of ready) {
@@ -1484,6 +1516,8 @@ async function activate(context) {
           case 'openBatchReport': await openBatchReport(message.key); break;
           case 'gerritReports': await openReports(message.id || state().gerritRun?.id); break;
           case 'publishGerrit': await publishGerrit(message.id); break;
+          case 'settlePublication': await settlePublication(message.id, message.published); break;
+          case 'restorePublications': await restorePublications(); break;
           case 'checkConflicts': await checkPatchConflicts(message.id, message.other); break;
           case 'cancelConflicts': if (conflictScan?.id === message.id) conflictRequest?.abort(); break;
           case 'autoOpenReports':
@@ -1741,6 +1775,7 @@ async function activate(context) {
     for (const [id, pending] of accountTerminals) if (pending === terminal) { accountTerminals.delete(id); void refreshAccounts(true).then(update); }
   }));
   void connections.refreshAll(); void checkLreview(); void checkGit(); void gerrit.refresh(gerritCwd());
+  void guarded(warnDamaged)();
   const authTimer = setInterval(() => {
     if (disposed) return;
     for (const target of loginTerminals.keys()) {
@@ -1764,7 +1799,7 @@ async function activate(context) {
   const globalStatisticsTimer = setInterval(() => {
     if (disposed) return;
     void statistics.sync().then(update).catch(e => output.appendLine(`Usage statistics: ${e.message}`));
-    void registry.refresh().then(changed => { if (changed) update(); });
+    void registry.refresh().then(async changed => { if (!changed) return; await publication.sync(); update(); await guarded(warnDamaged)(); }).catch(() => {});
     void queue.reload().then(changed => { if (changed) update(); }).catch(() => {});
     void links.reload().then(changed => { if (changed) update(); }).catch(() => {});
   }, 5000);

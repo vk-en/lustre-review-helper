@@ -149,7 +149,6 @@
  "This patch has no completed review to publish.": "このパッチには公開できる完了済みのレビューがありません。",
  "The saved result does not match the reviewed Gerrit patchset. Publication was blocked.": "保存された結果がレビューした Gerrit のパッチセットと一致しません。公開をブロックしました。",
  "Publication status is uncertain. Check the patch in Gerrit before retrying.": "公開の状態が不明です。再試行する前に Gerrit でパッチを確認してください。",
- "Could not publish the review. Check Gerrit CLI credentials, access and installation.": "レビューを公開できませんでした。Gerrit CLI の資格情報、アクセス権、インストールを確認してください。",
  "Checking saved review…": "保存済みのレビューを確認中…",
  "Published to Gerrit #{number}, patchset {ps}.": "Gerrit の #{number}、パッチセット {ps} に公開しました。",
  "Publishes the assessment and inline comments to #{number}, patchset {ps}. No vote is added.": "評価とインラインコメントを #{number}、パッチセット {ps} に公開します。投票は行いません。",
@@ -907,5 +906,17 @@
  "Saved as private drafts in Gerrit: {list}.": "Gerrit に非公開の下書きとして保存しました: {list}。",
  "The Gerrit CLI configuration {file} cannot be read. Check the file and GERRIT_CLI_ENV_FILE.": "Gerrit CLI の設定 {file} を読み取れません。ファイルと GERRIT_CLI_ENV_FILE を確認してください。",
  "GERRIT_URL in the Gerrit CLI configuration is not a server address. Set it to {origin}.": "Gerrit CLI の設定の GERRIT_URL がサーバーのアドレスではありません。{origin} に設定してください。",
- "Gerrit CLI is set up for {server}, and Lustre Review works only with {origin}. Change GERRIT_URL in the Gerrit CLI configuration.": "Gerrit CLI は {server} 用に設定されていますが、Lustre Review は {origin} でのみ動作します。Gerrit CLI の設定の GERRIT_URL を変更してください。"
+ "Gerrit CLI is set up for {server}, and Lustre Review works only with {origin}. Change GERRIT_URL in the Gerrit CLI configuration.": "Gerrit CLI は {server} 用に設定されていますが、Lustre Review は {origin} でのみ動作します。Gerrit CLI の設定の GERRIT_URL を変更してください。",
+ "lreview could not be started, so nothing was published. Check its path in AI Settings.": "lreview を起動できなかったため、何も公開されていません。AI 設定でパスを確認してください。",
+ "Another VS Code window is publishing this patchset.": "別の VS Code ウィンドウがこのパッチセットを公開しています。",
+ "This patchset may still be on its way to Gerrit. Try again in a few minutes.": "このパッチセットはまだ Gerrit へ送信中の可能性があります。数分後にもう一度お試しください。",
+ "Gerrit CLI is not connected, so nothing was published. {message}": "Gerrit CLI が接続されていないため、何も公開されていません。{message}",
+ "The record of published reviews is damaged, so nothing is published: a review could be sent twice. Restore it first.": "公開済みレビューの記録が破損しているため、公開を停止しています。レビューが二重に送信されるおそれがあります。先に記録を復元してください。",
+ "The record of published reviews was rebuilt from the file and the saved reviews. The damaged file is kept as {file}.": "公開済みレビューの記録を、ファイルと保存済みレビューから再構築しました。破損したファイルは {file} として残しています。",
+ "Restore": "復元",
+ "Allow": "許可",
+ "Allow publishing PS {ps} of change #{number} again?": "変更 #{number} の PS {ps} の再公開を許可しますか？",
+ "Only when Gerrit has neither the comments nor the drafts of this review. A second publication repeats them.": "Gerrit にこのレビューのコメントも下書きもない場合だけ許可してください。再度公開すると重複します。",
+ "It is there": "Gerrit にある",
+ "It is not there": "Gerrit にない"
 }
