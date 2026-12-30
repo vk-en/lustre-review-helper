@@ -25,6 +25,7 @@ const { GlobalStatistics } = require('./global-statistics');
 const { PublicationRegistry } = require('./publication-registry');
 const { GERRIT_URL, findGerrit, configFile: gerritConfigFile, probe: probeGerrit, GerritConnection, botName } = require('./gerrit');
 const { GerritPatches } = require('./gerrit-patches');
+const { removeWorkFolder } = require('./gerrit-cli');
 const { repositoryProject } = require('./gerrit-project');
 const { GerritQueue, filters: queueFilterState, chosenAuthors, FILTERS: QUEUE_FILTERS, DEFAULT_FILTERS: QUEUE_DEFAULTS, readTimeline, aiReviews, AUTO_REFRESH } = require('./gerrit-queue');
 const { GerritLinks, readChange, changeDetails, readPatchsetFiles, searchChanges } = require('./gerrit-links');
@@ -1782,7 +1783,7 @@ async function activate(context) {
     autoAttempt = Date.now();
     void queue.refresh(projectInfo.project, selectedRepository.path, { auto: true });
   }, 60000 + Math.floor(Math.random() * 15000));
-  shutdown = async () => { disposed = true; ++refreshSequence; clearTimeout(timer); clearInterval(limitsTimer); clearInterval(authTimer); clearInterval(globalStatisticsTimer); clearInterval(autoTimer); for (const check of mcpChecks.values()) check.controller.abort(); gerrit.dispose(); gerritPatches.dispose(); connections.dispose(); claudeAccounts.dispose(); accountLimits.dispose(); await bridge.dispose(); await discarding?.catch(() => {}); await service.dispose(); await saveStatistics(); };
+  shutdown = async () => { disposed = true; ++refreshSequence; clearTimeout(timer); clearInterval(limitsTimer); clearInterval(authTimer); clearInterval(globalStatisticsTimer); clearInterval(autoTimer); for (const check of mcpChecks.values()) check.controller.abort(); gerrit.dispose(); gerritPatches.dispose(); connections.dispose(); claudeAccounts.dispose(); accountLimits.dispose(); await bridge.dispose(); await discarding?.catch(() => {}); await service.dispose(); await saveStatistics(); await removeWorkFolder(); };
   return { listRepositories: () => service.repositories, listModels: agent => service.models(false, agent),
     startReview: input => service.start(input), getReview: id => service.get(id) };
 }

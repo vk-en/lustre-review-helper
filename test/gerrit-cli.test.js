@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { temporary, script } = require('./helpers');
-const { ORIGIN, configuredServer, gerritEnvironment } = require('../src/gerrit-cli');
+const { ORIGIN, configuredServer, gerritEnvironment, removeWorkFolder } = require('../src/gerrit-cli');
 const { probe } = require('../src/gerrit');
 const { refreshDashboard, readTimeline } = require('../src/gerrit-queue');
 const { readComments } = require('../src/gerrit-comments');
@@ -26,10 +26,10 @@ const CALLS = {
   conflicts: (binary, cwd) => readConflicts(binary, { number: 64086, project: 'fs/lustre-release' }, cwd),
 };
 
+const ORIGINAL = { GERRIT_URL: process.env.GERRIT_URL, GERRIT_CLI_ENV_FILE: undefined, HOME: process.env.HOME };
 function environment(t, values) {
-  const before = Object.fromEntries(Object.keys(values).map(key => [key, process.env[key]]));
   const set = entries => { for (const [key, value] of Object.entries(entries)) if (value === undefined) delete process.env[key]; else process.env[key] = value; };
-  set(values); t.after(() => set(before));
+  set(values); t.after(() => set(ORIGINAL));
 }
 
 // Notes the server and the configuration each call would use.
@@ -82,4 +82,36 @@ test('the configuration is found as gerrit-cli finds it, and never left out sile
   const found = await gerritEnvironment(directory, { env: { PATH: '/bin' }, home });
   assert.deepEqual(found, { PATH: '/bin', GERRIT_CLI_ENV_FILE: standard, NO_COLOR: '1' });
   await assert.rejects(gerritEnvironment(directory, { env: { GERRIT_CLI_ENV_FILE: 'own.env' }, home }), /own\.example\.invalid/, 'a relative name counts from the repository');
+});
+
+test('reading in the background leaves the change a terminal session answers on alone', async t => {
+  const repo = await temporary(t), clean = await temporary(t), tools = await temporary(t), last = path.join(repo, '.gerrit-cli', 'last-url.json');
+  // gerrit-cli saves the change of `comments` in the folder it runs in.
+  const binary = await script(tools, 'gerrit', `
+    const fs = require('fs'), path = require('path');
+    fs.appendFileSync(path.join(__dirname, 'folders'), process.cwd() + '\\n');
+    fs.mkdirSync('.gerrit-cli', { recursive: true });
+    fs.writeFileSync(path.join('.gerrit-cli', 'last-url.json'), JSON.stringify({ url: process.argv[3], file: process.env.GERRIT_CLI_ENV_FILE }));
+    setTimeout(() => console.log('{}'), 100);`);
+  environment(t, { HOME: path.join(tools, 'home') });
+  await fs.writeFile(path.join(repo, '.env'), `GERRIT_USER=me\n`);
+  await fs.mkdir(path.dirname(last));
+  await fs.writeFile(last, '71924');
+  const reads = Promise.all([readComments(binary, 71925, repo), readTimeline(binary, 71926, repo)]);
+  await fs.writeFile(last, '71927');
+  await reads;
+  assert.equal(await fs.readFile(last, 'utf8'), '71927', 'a choice made during the calls stays');
+  await readComments(binary, 71925, clean);
+  assert.deepEqual(await fs.readdir(clean), []);
+  const [folder, ...others] = (await fs.readFile(path.join(tools, 'folders'), 'utf8')).trim().split('\n');
+  assert.ok(others.every(other => other === folder));
+  assert.equal((await fs.stat(folder)).mode & 0o777, 0o700);
+  // The configuration beside the repository still counts.
+  await readComments(binary, 71925, repo);
+  assert.equal(JSON.parse(await fs.readFile(path.join(folder, '.gerrit-cli', 'last-url.json'))).file, path.join(repo, '.env'));
+  await fs.rm(folder, { recursive: true });
+  await readComments(binary, 71925, repo);
+  const next = (await fs.readFile(path.join(tools, 'folders'), 'utf8')).trim().split('\n').at(-1);
+  await removeWorkFolder();
+  await assert.rejects(fs.stat(next), { code: 'ENOENT' });
 });

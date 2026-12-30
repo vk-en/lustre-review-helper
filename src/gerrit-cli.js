@@ -2,6 +2,7 @@
 
 const { execFile } = require('node:child_process');
 const fs = require('node:fs/promises');
+const { rmSync } = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { t } = require('./l10n');
@@ -61,15 +62,36 @@ async function gerritEnvironment(cwd, { env = process.env, home } = {}) {
   return { ...env, ...(server ? {} : { GERRIT_URL: ORIGIN }), ...(exists ? { GERRIT_CLI_ENV_FILE: file } : {}), NO_COLOR: '1' };
 }
 
-// cwd: the repository whose configuration counts. The call runs there too.
+// gerrit-cli keeps the last change it showed in the folder it runs in, and a
+// later `gerrit reply` in a terminal there answers on that change. Our calls
+// run in a private folder instead, one for the life of this window.
+let folder;
+const createFolder = () => fs.mkdtemp(path.join(os.tmpdir(), 'lustre-review-gerrit-')).then(directory => {
+  process.once('exit', () => rmSync(directory, { recursive: true, force: true }));
+  return directory;
+});
+async function workFolder() {
+  const current = folder ||= createFolder();
+  if (await current.then(directory => fs.access(directory)).then(() => true, () => false)) return current;
+  // A clean-up of the temporary folder can take it away.
+  if (folder === current) folder = createFolder();
+  return folder;
+}
+async function removeWorkFolder() {
+  const current = folder;
+  folder = undefined;
+  await current?.then(directory => fs.rm(directory, { recursive: true, force: true })).catch(() => {});
+}
+
+// repo: the folder whose configuration counts; the call does not run there.
 // Rejects with .configuration when the configured server is not ours, before
 // anything is sent. Never forward the output of an error: it can contain credentials.
-async function runGerrit(binary, args, cwd, { env: extra, ...options } = {}) {
-  const env = { ...await gerritEnvironment(cwd), ...extra };
+async function runGerrit(binary, args, repo, { env: extra, ...options } = {}) {
+  const env = { ...await gerritEnvironment(repo), ...extra }, cwd = await workFolder();
   return new Promise((resolve, reject) => {
     execFile(binary, args, { cwd, killSignal: 'SIGKILL', maxBuffer: 2 * 1024 * 1024, ...options, env },
       (error, stdout) => error ? reject(Object.assign(error, { output: stdout })) : resolve(stdout));
   });
 }
 
-module.exports = { ORIGIN, configFile, configuredServer, gerritEnvironment, runGerrit };
+module.exports = { ORIGIN, configFile, configuredServer, gerritEnvironment, runGerrit, removeWorkFolder };
