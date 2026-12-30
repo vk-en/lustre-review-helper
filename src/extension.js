@@ -1113,11 +1113,13 @@ async function activate(context) {
     return { ...agentLink(projectInfo?.project, live.link), ...(live.current ? { current_patchset: live.current } : {}),
       ...(live.status ? { status: live.status } : {}), ...agentCi(live) };
   }
-  const QUEUE_STATE = { newps: 'new_patchset', replied: 'owner_replied', author: 'waiting_for_author', mine: 'my_plus_one' };
+  const QUEUE_STATE = { newps: 'new_patchset', replied: 'owner_replied', rebased: 'rebased_comments_open', author: 'waiting_for_author', kept: 'updated_my_plus_one_kept',
+    mine: 'my_plus_one', ready: 'ready_for_landing' };
+  const QUEUE_UPDATE = { rebase: 'rebase only', message: 'commit message only', code: 'code' };
   const agentQueueItem = (project, item) => {
     const marks = queueMarks(project, item);
     return { change: item.number, patchset: item.ps, subject: item.subject, owner: item.owner, branch: item.branch, url: changeUrl(project, item.number),
-      ...(item.kind !== 'waiting' ? { state: QUEUE_STATE[item.kind], my_patchset: item.myPs } : {}), ...(item.myVote ? { my_vote: item.myVote } : {}),
+      ...(item.kind !== 'waiting' ? { state: QUEUE_STATE[item.kind], my_patchset: item.myPs, ...(item.update ? { changed_since: QUEUE_UPDATE[item.update] } : {}) } : {}), ...(item.myVote ? { my_vote: item.myVote } : {}),
       ci: item.ci, ...agentCi(item), ...(waitsForBuild(item) ? { build_requested_at: item.buildAsked } : {}), unresolved_comments: item.unresolved, ready_for_landing: item.ready,
       ...(item.replyAt ? { owner_replied_at: item.replyAt } : {}), ...(item.updated ? { updated_at: item.updated } : {}),
       ...(marks.published ? { ai_review: 'published', ai_review_published_at: marks.published.postedAt } : {}),

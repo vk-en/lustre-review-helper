@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { temporary, until } = require('./helpers');
-const { GerritQueue, classify, finish, ownerReply, aiReviews, gerritTime, latestState, filters, chosenAuthors, DEFAULT_FILTERS, AUTO_REFRESH } = require('../src/gerrit-queue');
+const { GerritQueue, classify, finish, ownerReply, aiReviews, gerritTime, latestState, updateSince, filters, chosenAuthors, DEFAULT_FILTERS, PROGRESS, AUTO_REFRESH } = require('../src/gerrit-queue');
 
 const ME = 930, OWNER = 1228, PROJECT = 'fs/lustre-release';
 const vote = (account_id, value, name = `Reviewer ${account_id}`) => ({ account_id, value, name });
@@ -59,11 +59,107 @@ test('changes split by whether I already reviewed them, with CI, votes and ready
   assert.deepEqual([byNumber[107].ready, byNumber[107].votes.map(entry => entry.value)], [false, [1]], 'the owner’s own vote does not count');
   assert.deepEqual([byNumber[201].kind, byNumber[201].myPs, byNumber[201].prior], ['newps', 2, { ps: 2, value: -1 }]);
   assert.deepEqual([byNumber[202].kind, byNumber[202].myPs, byNumber[202].noUpdates], ['author', 3, true]);
-  assert.deepEqual([byNumber[203].kind, byNumber[203].mine, byNumber[203].ready], ['mine', true, true], 'my +1 counts toward the two votes');
+  assert.deepEqual([byNumber[203].kind, byNumber[203].mine, byNumber[203].ready], ['ready', false, true], 'my +1 counts toward the two votes');
   const replied = finish({ ...result.progress.find(item => item.number === 204), replyAt: '2026-10-18T09:00:00.000Z' });
   assert.deepEqual([replied.kind, replied.noUpdates], ['replied', false], 'an owner reply is an update');
   assert.throws(() => classify({ reviews: {} }, PROJECT), /unknown format/);
   assert.throws(() => classify({ ...snapshot(), projects: ['other/project'] }, PROJECT), /another project/);
+});
+
+const upload = (ps, what = '') => ({ message: `${what === 'by button' ? `Patch Set ${ps}: Patch Set ${ps - 1} was rebased` : `Uploaded patch set ${ps}${what && `: ${what}`}.`}\n\nOutdated Votes:\n* Verified+1 (copy condition: "changekind:NO_CODE_CHANGE")\n`, author: 'Patch Owner' });
+
+test('what the patchsets since my review changed is what Gerrit says about each of them', () => {
+  const messages = [upload(1), upload(2, 'Patch Set 1 was rebased'), upload(3, 'by button'), upload(4, 'Commit message was updated'), upload(5, 'Patch Set 4 was rebased. Commit message was updated'), upload(6),
+    upload(7, 'New patch set was added with same tree, parent, and commit message as Patch Set 6'),
+    { message: 'Patch Set 6: Code-Review+1\n\nPatch Set 5 was rebased' }, { message: 'Uploaded patch set 8' }, {}, null];
+  const since = (from, to) => updateSince({ messages }, from, to);
+  assert.deepEqual([since(1, 2), since(1, 3), since(6, 7)], ['rebase', 'rebase', 'rebase']);
+  assert.deepEqual([since(3, 4), since(4, 5), since(1, 5)], ['message', 'message', 'message'], 'one new commit message is more than a rebase');
+  assert.deepEqual([since(5, 6), since(1, 6), since(5, 7), since(7, 8)], ['code', 'code', 'code', 'code'], 'new code anywhere since my review counts');
+  assert.deepEqual([since(8, 9), updateSince({}, 1, 2), updateSince(undefined, 1, 2)], ['code', 'code', 'code'], 'not told: to be looked at');
+});
+
+test('changes in progress are grouped by what is left to do', () => {
+  const before = { me: '2026-10-09 10:00:00.000000000' }, after = { me: '2026-10-17 09:00:00.000000000' };
+  const mine = (value, ...others) => ({ review: review({ my_vote: value, neg: value < 0, humans: [...(value ? [vote(ME, value)] : []), ...others] }) });
+  const kind = (extra, update, more) => {
+    const [item] = classify({ ...snapshot(), reviews: { done: [record(1, { activity: before, ...extra })] } }, PROJECT).progress;
+    const { kind, myPs, noUpdates, mine } = finish({ ...item, update, ...more });
+    return [kind, myPs, noUpdates, mine];
+  };
+  // Commented on PS 2; the owner uploaded PS 3.
+  assert.deepEqual(kind({ unresolved: 1 }, 'code'), ['newps', 2, false, false]);
+  assert.deepEqual(kind({ unresolved: 1 }, undefined), ['newps', 2, false, false], 'not known yet');
+  assert.deepEqual(kind({ unresolved: 1 }, 'rebase'), ['rebased', 2, false, false]);
+  assert.deepEqual(kind({ unresolved: 1 }, 'message'), ['newps', 2, false, false], 'a new commit message can answer a comment');
+  assert.deepEqual(kind({}, 'rebase'), ['newps', 2, false, false], 'nothing is left open');
+  assert.deepEqual(kind(mine(-1), 'rebase'), ['rebased', 2, false, false], 'my −1 went on with the rebase');
+  assert.deepEqual(kind(mine(-1), 'message'), ['newps', 2, false, false]);
+  assert.deepEqual(kind({ unresolved: 1 }, 'rebase', { replyAt: '2026-10-18T09:00:00.000Z' })[0], 'replied', 'the owner answered besides');
+  assert.deepEqual(kind({ unresolved: 1, activity: after }), ['author', 3, true, false]);
+  // Gerrit keeps a vote only while the code is the same.
+  assert.deepEqual(kind(mine(1), 'rebase'), ['kept', 2, false, false]);
+  assert.deepEqual(kind(mine(1), 'message'), ['kept', 2, false, false]);
+  assert.deepEqual(kind(mine(1)), ['kept', 2, false, false]);
+  assert.deepEqual(kind({ ...mine(1), activity: after }), ['mine', 3, true, true], 'voted or commented on the current patchset');
+  // Ready for landing: CI passed and two positive votes, whoever gave them.
+  const two = [vote(5, 1), vote(6, 1)];
+  assert.equal(kind({ ...mine(0, ...two), unresolved: 1 }, 'code')[0], 'ready', 'also without mine');
+  assert.equal(kind(mine(1, vote(5, 1)), 'rebase')[0], 'ready');
+  assert.equal(kind({ ...mine(1, vote(5, 1)), gate: 'PENDING', test: { state: 'RUNNING' } }, 'rebase')[0], 'kept', 'tests still running');
+  assert.equal(kind({ ...mine(1, vote(5, 1)), gate: 'FAIL', test: { state: 'FAIL' }, activity: after })[0], 'mine');
+  assert.equal(kind({ review: review({ neg: true, humans: [...two, vote(7, -1)] }), activity: after })[0], 'author', 'a −1 stops it');
+  assert.equal(kind({ backport: true, review: review({ my_vote: 1, threshold: 1, pass: true, humans: [vote(ME, 1)] }), activity: after })[0], 'mine', 'one vote is enough to land a backport, not for this group');
+  // The panel has a heading and a colour for each.
+  const media = name => require('node:fs').readFileSync(path.join(__dirname, '..', 'media', name), 'utf8'), page = media('review.js'), css = media('review.css');
+  const groups = Function('t', `${page.slice(page.indexOf('const QUEUE_GROUPS ='), page.indexOf('// Collapsed groups are'))}\nreturn QUEUE_GROUPS;`)(text => text);
+  assert.deepEqual(groups.progress[1].map(([id]) => id), PROGRESS);
+  for (const id of PROGRESS.filter(id => id !== 'author')) assert.ok(css.includes(`.kind-${id} {`) && new RegExp(`\\.group-${id}\\b[^{]*\\{ --group-color`).test(css), id);
+});
+
+test('a row tells a rebase from new code', () => {
+  const page = require('node:fs').readFileSync(path.join(__dirname, '..', 'media', 'review.js'), 'utf8');
+  const from = page.indexOf('const moved ='), code = page.slice(from, page.indexOf('\n}\n', page.indexOf('function stateChips(', from)) + 2);
+  const chips = item => Function('t', 'chip', 'element', 'age', 'reviewWord', `${code}\nreturn stateChips;`)((text, values) => text.replace(/\{(\w+)\}/g, (_, key) => values[key]),
+    (label, tone) => `${label}|${tone}`, (tag, label) => label, () => '1h', () => 'comments')(item);
+  const item = { ps: 5, myPs: 4, myVote: 0 };
+  assert.deepEqual(chips({ ...item, kind: 'newps', update: 'code' }), ['PS 4 → 5|newps']);
+  assert.deepEqual(chips({ ...item, kind: 'rebased', update: 'rebase' }), ['PS 4 → 5|muted', 'rebase only', 'Comments open|rebased']);
+  assert.deepEqual(chips({ ...item, kind: 'kept', update: 'message', myVote: 1 }), ['PS 4 → 5|muted', 'commit message only', '+1 you|ok']);
+  assert.deepEqual(chips({ ...item, kind: 'ready', update: 'code', replyAt: 'x' }), ['PS 4 → 5|newps', 'Owner 1h|replied'], 'ready for landing hides nothing that happened');
+  assert.deepEqual(chips({ ...item, kind: 'mine', myPs: 5, myVote: 1 }), ['PS 5|ps', '+1 you|ok']);
+  assert.deepEqual(chips({ ps: 5, kind: 'waiting', myVote: 0 }), ['PS 5|ps']);
+});
+
+test('what a newer patchset changed is read once, only where it matters, and again after an error or an update of the extension', async t => {
+  const root = await temporary(t), file = path.join(root, 'global', 'gerrit-reviews.json'), asked = [];
+  let clock = Date.parse('2026-10-18T12:00:00.000Z'), silent = true;
+  const before = { me: '2026-10-09 10:00:00.000000000' }, after = { me: '2026-10-17 09:00:00.000000000' };
+  const data = { ...snapshot(), reviews: { requested: [record(1)], done: [record(2, { activity: before, unresolved: 1 }), record(3, { activity: before, review: review({ my_vote: 1, humans: [vote(ME, 1)] }) }), record(4, { activity: after })] } };
+  const queue = new GerritQueue({ file, dataDir: path.join(root, 'dashboard'), findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', now: () => clock, timeline: async () => ({}), messages: async () => ({}),
+    uploads: async (binary, number) => { asked.push(number); if (silent) throw new Error('no answer'); return { messages: [upload(3, 'Patch Set 2 was rebased')] }; },
+    refresh: async (binary, { dataDir }) => {
+      await fs.mkdir(path.join(dataDir, 'users', 'me'), { recursive: true });
+      await fs.writeFile(path.join(dataDir, 'users', 'me', 'snapshot.json'), JSON.stringify(data));
+    } });
+  const refreshed = async () => { clock += 60000; asked.length = 0; await queue.refresh(PROJECT, root); return queue.get(PROJECT).progress.map(item => [item.number, item.kind, item.update]); };
+  assert.deepEqual(await refreshed(), [[2, 'newps', undefined], [4, 'author', undefined], [3, 'kept', undefined]], 'without an answer it counts as new code');
+  assert.deepEqual(asked.sort(), [2, 3]);
+  silent = false;
+  const known = [[2, 'rebased', 'rebase'], [4, 'author', undefined], [3, 'kept', 'rebase']];
+  assert.deepEqual(await refreshed(), known);
+  assert.deepEqual(asked.sort(), [2, 3]);
+  assert.deepEqual(await refreshed(), known);
+  assert.deepEqual(asked, [], 'known by now');
+  // Saved by an earlier version, which took a kept vote for one on the current patchset.
+  const saved = JSON.parse(await fs.readFile(file, 'utf8'));
+  for (const item of saved.projects[PROJECT].progress) { delete item.update; if (item.number === 3) Object.assign(item, { kind: 'mine', mine: true, myPs: 3 }); }
+  await fs.writeFile(file, JSON.stringify(saved));
+  await queue.load();
+  assert.deepEqual(await refreshed(), known);
+  // My review of the newer patchset settles it.
+  await queue.markReviewed(PROJECT, 3, 3);
+  assert.deepEqual(queue.get(PROJECT).progress.filter(item => item.number === 3).map(item => [item.kind, item.update]), [['mine', undefined]]);
 });
 
 test('a change the account also carries is listed once, when it is a reviewer there too', () => {
@@ -223,7 +319,7 @@ test('a refresh is shared by windows, reads owner replies once per update and su
   let current = queue.get(PROJECT);
   assert.equal(current.error, undefined);
   assert.deepEqual(current.waiting.map(item => [item.number, item.ci]), [[101, 'passed'], [102, 'passed'], [106, 'passed'], [107, 'passed'], [104, 'running'], [105, 'running'], [103, 'failed']]);
-  assert.deepEqual(current.progress.map(item => [item.number, item.kind]), [[201, 'newps'], [204, 'replied'], [202, 'author'], [203, 'mine']]);
+  assert.deepEqual(current.progress.map(item => [item.number, item.kind]), [[201, 'newps'], [204, 'replied'], [202, 'author'], [203, 'ready']]);
   assert.equal(current.progress.find(item => item.number === 204).replyAt, '2026-10-18T09:00:00.000Z');
   assert.equal(current.progress.find(item => item.number === 201).replyAt, undefined, 'a reply before my review is not news');
   assert.deepEqual(timelines.sort(), [101, 102, 103, 104, 105, 106, 107, 201, 202, 203, 204], 'every change is read once');
@@ -253,7 +349,7 @@ test('a refresh is shared by windows, reads owner replies once per update and su
   await queue.markReviewed(PROJECT, 102, 3);
   current = queue.get(PROJECT);
   assert.ok(!current.waiting.some(item => item.number === 102));
-  assert.deepEqual(current.progress.filter(item => item.number === 102).map(item => [item.kind, item.myPs, item.ready]), [['author', 3, true]]);
+  assert.deepEqual(current.progress.filter(item => item.number === 102).map(item => [item.kind, item.myPs, item.ready]), [['ready', 3, true]]);
   await queue.markReviewed(PROJECT, 101, 9);
   assert.ok(queue.get(PROJECT).waiting.some(item => item.number === 101), 'a stale patchset is not marked');
 

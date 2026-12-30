@@ -17,6 +17,8 @@ const PROJECT = /^[\w.-]+(?:\/[\w.-]+)*$/;
 const validProject = name => typeof name === 'string' && name.length <= 200 && PROJECT.test(name) && !name.split('/').some(part => part === '.' || part === '..');
 // Default for a native patch when an older snapshot omits its review threshold.
 const READY_VOTES = 2;
+// Positive votes, from anyone, for the group of the changes ready for landing.
+const GROUP_VOTES = 2;
 const PROJECT_LIMIT = 20;
 // Refreshed by itself this often, by whichever window of the project gets there first.
 const AUTO_REFRESH = 5 * 60 * 1000;
@@ -25,7 +27,13 @@ const FILTERS = {
   progress: ['noUpdates', 'mine', 'ciFailed', 'ciRunning', 'ready', 'negOther'],
 };
 const DEFAULT_FILTERS = { waiting: ['ciFailed', 'ciRunning'], progress: ['mine', 'ciFailed', 'ciRunning'] };
-const KINDS = ['waiting', 'newps', 'replied', 'author', 'mine'];
+// In progress, in the order of its groups: new code since my review, an owner
+// reply, only a rebase while comments are open, nothing since, an update Gerrit
+// kept my +1 for, my +1, and ready for landing, whoever voted.
+const PROGRESS = ['newps', 'replied', 'rebased', 'author', 'kept', 'mine', 'ready'];
+const KINDS = ['waiting', ...PROGRESS];
+// What the patchsets since my review changed, as Gerrit says.
+const UPDATES = ['rebase', 'message', 'code'];
 const CI = ['passed', 'running', 'failed'];
 const STEPS = ['passed', 'running', 'failed', 'none'];
 
@@ -71,12 +79,14 @@ async function latestSnapshot(dataDir) {
 
 // What was said on a change: every comment, or the change messages with a vote or a text.
 async function readComments(kind, binary, number, cwd, { signal, timeout = 30000 } = {}) {
-  const stdout = await runGerrit(binary, ['comments', `${ORIGIN}/${number}`, '--all', '--no-context', kind], cwd,
+  const stdout = await runGerrit(binary, ['comments', `${ORIGIN}/${number}`, '--all', '--no-context', ...kind], cwd,
     { signal, timeout, maxBuffer: 8 * 1024 * 1024 }).catch(error => { throw error.configuration ? error : new Error('Could not read Gerrit comments.'); });
   try { return JSON.parse(stdout); } catch { throw new Error('Gerrit CLI returned invalid comments.'); }
 }
-const readTimeline = (...args) => readComments('--timeline', ...args);
-const readMessages = (...args) => readComments('--messages', ...args);
+const readTimeline = (...args) => readComments(['--timeline'], ...args);
+const readMessages = (...args) => readComments(['--messages'], ...args);
+// Gerrit's own messages too, such as those about an upload.
+const readUploads = (...args) => readComments(['--messages', '--include-system'], ...args);
 
 // The newest comment by the owner after my last message, from a timeline.
 // Patchset-level replies count: Gerrit keeps reply text as such a comment.
@@ -89,6 +99,24 @@ function ownerReply(data, owner, since) {
     if (at && (!since || at > since) && (!latest || at > latest)) latest = at;
   }
   return latest;
+}
+
+// What the patchsets after `since` changed. The first line of Gerrit's message
+// about an upload tells: 'Uploaded patch set 5: Patch Set 4 was rebased. Commit
+// message was updated.' It is silent about new code, and a patchset without a
+// message counts as new code too.
+function updateSince(data, since, ps) {
+  const uploads = new Map();
+  for (const entry of Array.isArray(data?.messages) ? data.messages : []) {
+    const found = typeof entry?.message === 'string' && /^(?:Uploaded patch set|Patch Set) (\d+)(?:: (Patch Set \d+ was rebased|Commit message was updated|New patch set was added with same tree)(.*))?/.exec(entry.message);
+    if (found?.[2]) uploads.set(Number(found[1]), /Commit message was updated/.test(found[2] + found[3]) ? 'message' : 'rebase');
+  }
+  let update = 'rebase';
+  for (let number = since + 1; number <= ps; number++) {
+    if (!uploads.has(number)) return 'code';
+    if (uploads.get(number) === 'message') update = 'message';
+  }
+  return update;
 }
 
 function ciState(record) {
@@ -116,11 +144,12 @@ function change(record, me, project) {
     { ps: review.prior_vote.ps, value: Math.max(-2, Math.min(2, review.prior_vote.value)) } : undefined;
   // My last message, vote or comment. Its patchset is the one current then.
   const mine = gerritTime(record.activity?.me);
-  const uploads = (Array.isArray(record.ps_history) ? record.ps_history : []).map(entry => ({ ps: integer(entry?.ps), at: gerritTime(entry?.date) }))
+  const uploads = [...(Array.isArray(record.ps_history) ? record.ps_history : []), { ps, date: record.ps_created }].map(entry => ({ ps: integer(entry?.ps), at: gerritTime(entry?.date) }))
     .filter(entry => entry.ps && entry.at);
   const atMine = mine ? uploads.filter(entry => entry.at <= mine).reduce((best, entry) => Math.max(best, entry.ps), 0) : 0;
   const reviewed = myVote !== 0 || !!prior || !!mine;
-  const myPs = !reviewed ? undefined : myVote !== 0 ? ps : Math.min(ps, Math.max(prior?.ps || 0, atMine)) || ps;
+  // My vote can be on a newer patchset than the one I saw: Gerrit copies it when the code is the same.
+  const myPs = !reviewed ? undefined : Math.min(ps, Math.max(prior?.ps || 0, atMine)) || ps;
   const negative = review.neg === true || votes.some(vote => vote.value < 0);
   const voteThreshold = integer(review.threshold, 0) ?? (record.backport === true ? 1 : READY_VOTES);
   const passed = typeof review.pass === 'boolean' ? review.pass : votes.filter(vote => vote.value > 0).length >= voteThreshold;
@@ -158,19 +187,27 @@ function aiReviews(data, patchset) {
 }
 
 // Kind and filter flags, once owner replies are known.
+const moved = item => item.reviewed && item.myPs < item.ps;
+function progressKind(item) {
+  if (item.ready && item.votes.filter(vote => vote.value > 0).length >= GROUP_VOTES) return 'ready';
+  if (item.myVote > 0) return moved(item) ? 'kept' : 'mine';
+  // A rebase answers no comment. A new commit message can.
+  const rebased = moved(item) && item.update === 'rebase';
+  if (moved(item) && !rebased) return 'newps';
+  if (item.replyAt) return 'replied';
+  return !rebased ? 'author' : item.unresolved || item.myVote < 0 ? 'rebased' : 'newps';
+}
 function finish(item) {
-  const mine = item.reviewed && item.myVote > 0;
-  const kind = !item.reviewed ? 'waiting' : mine ? 'mine' : item.myPs < item.ps ? 'newps' : item.replyAt ? 'replied' : 'author';
-  return { ...item, kind, mine, noUpdates: item.reviewed && item.myPs === item.ps && !item.replyAt,
+  const kind = item.reviewed ? progressKind(item) : 'waiting';
+  return { ...item, kind, mine: kind === 'mine', noUpdates: item.reviewed && item.myPs === item.ps && !item.replyAt,
     ciFailed: item.ci === 'failed', ciRunning: item.ci === 'running' };
 }
 
 const CI_RANK = { passed: 0, running: 1, failed: 2 };
-const KIND_RANK = { newps: 0, replied: 1, author: 2, mine: 3 };
-const eventTime = item => (item.kind === 'newps' ? item.psCreated : item.kind === 'replied' ? item.replyAt : item.updated) || '';
+const eventTime = item => (['newps', 'rebased', 'kept'].includes(item.kind) ? item.psCreated : item.kind === 'replied' ? item.replyAt : item.updated) || '';
 const order = {
   waiting: (a, b) => CI_RANK[a.ci] - CI_RANK[b.ci] || (b.updated || '').localeCompare(a.updated || '') || a.number - b.number,
-  progress: (a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || eventTime(b).localeCompare(eventTime(a)) || a.number - b.number,
+  progress: (a, b) => PROGRESS.indexOf(a.kind) - PROGRESS.indexOf(b.kind) || eventTime(b).localeCompare(eventTime(a)) || a.number - b.number,
 };
 
 function classify(snapshot, project) {
@@ -212,7 +249,7 @@ function restore(item) {
   });
   return { number, ps, subject: text(item.subject) || `Change ${number}`, owner: text(item.owner, 200), branch: text(item.branch, 200),
     ...Object.fromEntries(['updated', 'psCreated', 'lastMine', 'lastMessage', 'replyAt', 'buildAt', 'buildAsked'].map(key => [key, iso(item[key])]).filter(([, value]) => value)),
-    myVote: Number.isSafeInteger(item.myVote) ? Math.max(-2, Math.min(2, item.myVote)) : 0, ...(integer(item.myPs) ? { myPs: item.myPs } : {}),
+    myVote: Number.isSafeInteger(item.myVote) ? Math.max(-2, Math.min(2, item.myVote)) : 0, ...(integer(item.myPs) ? { myPs: item.myPs } : {}), ...(UPDATES.includes(item.update) ? { update: item.update } : {}),
     ...(prior ? { prior } : {}), ci: item.ci, build: STEPS.includes(item.build) ? item.build : 'none', tests: STEPS.includes(item.tests) ? item.tests : 'none',
     failedTests: (Array.isArray(item.failedTests) ? item.failedTests : []).map(name => text(name, 120)).filter(Boolean).slice(0, 5),
     votes, voteThreshold: integer(item.voteThreshold, 0) ?? READY_VOTES,
@@ -242,7 +279,7 @@ async function mapLimit(items, limit, fn) {
 function publishedReview(saved, number, patchset, at) {
   const item = saved && [...saved.waiting, ...saved.progress].find(entry => entry.number === number);
   if (!item || item.ps !== patchset) return undefined;
-  const updated = finish({ ...item, reviewed: true, myPs: patchset, lastMine: at, lastMessage: undefined, replyAt: undefined, replyUnknown: false });
+  const updated = finish({ ...item, reviewed: true, myPs: patchset, lastMine: at, lastMessage: undefined, replyAt: undefined, update: undefined, replyUnknown: false });
   return { ...saved, waiting: saved.waiting.filter(entry => entry.number !== number),
     progress: [...saved.progress.filter(entry => entry.number !== number), updated].sort(order.progress) };
 }
@@ -259,8 +296,8 @@ function requestedBuild(saved, number, patchset, at) {
 }
 
 class GerritQueue {
-  constructor({ file, dataDir, findDashboard, findGerrit, changed = () => {}, refresh = refreshDashboard, timeline = readTimeline, messages = readMessages, now = Date.now }) {
-    Object.assign(this, { file, dataDir, findDashboard, findGerrit, changed, refreshCommand: refresh, timeline, messages, now });
+  constructor({ file, dataDir, findDashboard, findGerrit, changed = () => {}, refresh = refreshDashboard, timeline = readTimeline, messages = readMessages, uploads = readUploads, now = Date.now }) {
+    Object.assign(this, { file, dataDir, findDashboard, findGerrit, changed, refreshCommand: refresh, timeline, messages, uploads, now });
     this.projects = {};
     this.pending = new Map();
     this.errors = new Map();
@@ -364,6 +401,8 @@ class GerritQueue {
       const gerrit = await this.findGerrit().catch(() => undefined);
       // My own BUILD is no review: the change counts as of what I said before it.
       const before = (item, at) => ({ ...result.asOf(item.number, at), lastMessage: item.lastMine });
+      // Not known without an answer, and asked again at the next refresh: until then the change counts as new code.
+      const readUpdate = item => gerrit && this.uploads(gerrit, item.number, cwd).then(data => updateSince(data, item.myPs, item.ps), () => undefined);
       const items = await mapLimit([...result.waiting, ...result.progress], 5, async item => {
         const old = known.get(item.number);
         if (old && old.aiChecked && !old.replyUnknown && old.ps === item.ps && old.updated === item.updated && (old.lastMessage || old.lastMine) === item.lastMine) {
@@ -371,6 +410,7 @@ class GerritQueue {
           if (next.reviewed && old.replyAt) next.replyAt = old.replyAt;
           if (old.aiOthers) next.aiOthers = old.aiOthers;
           if (old.buildAsked) next.buildAsked = old.buildAsked;
+          if (moved(next)) next.update = old.update || await readUpdate(next);
           next.aiChecked = true;
           return next;
         }
@@ -392,6 +432,7 @@ class GerritQueue {
           if (asked) next.buildAsked = asked;
           next.aiChecked = true;
         } catch { next.replyUnknown = true; }
+        if (moved(next)) next.update = await readUpdate(next);
         return next;
       });
       const entry = { refreshedAt: new Date(this.now()).toISOString(), readAt, account: result.account,
@@ -469,5 +510,5 @@ function chosenAuthors(saved, project) {
     [...new Set((Array.isArray(own?.[tab]) ? own[tab] : []).map(name => text(name, 200)).filter(Boolean))].slice(0, 100)]));
 }
 
-module.exports = { GerritQueue, classify, finish, ownerReply, aiReviews, gerritTime, refreshDashboard, readTimeline, latestSnapshot, latestState, filters, chosenAuthors,
-  FILTERS, DEFAULT_FILTERS, READY_VOTES, AUTO_REFRESH };
+module.exports = { GerritQueue, classify, finish, ownerReply, aiReviews, gerritTime, refreshDashboard, readTimeline, latestSnapshot, latestState, updateSince, filters, chosenAuthors,
+  FILTERS, DEFAULT_FILTERS, PROGRESS, READY_VOTES, AUTO_REFRESH };

@@ -954,5 +954,11 @@
  "Another VS Code window is sending BUILD. Try again shortly.": "另一个 VS Code 窗口正在发送 BUILD。请稍后重试。",
  "Gerrit CLI is not connected, so BUILD was not sent. {message}": "Gerrit CLI 未连接，因此未发送 BUILD。{message}",
  "Signs reports and published comments as [Bot name], or [AI review] if empty. Enable the checkbox to append the reviewed model, its reasoning level (or Default), lenses if lens reviewers took part, and the lreview version. Reviews published automatically always carry these details. Changes apply to new reviews; saved reports keep their signature. This label does not change the Gerrit account.": "以 [机器人名称] 为报告和已发布的评论签名；为空时使用 [AI review]。勾选复选框可附加所审查的模型、推理强度（或 Default）、有专项审查者参与时的 lenses，以及 lreview 版本。自动发布的审查始终附带这些信息。更改适用于新的审查；已保存的报告保留原签名。此标签不会更改 Gerrit 账户。",
- "Published automatically: {signature}": "自动发布时：{signature}"
+ "Published automatically: {signature}": "自动发布时：{signature}",
+ "Rebased, comments open": "仅变基，评论未解决",
+ "Updated, my +1 kept": "已更新，我的 +1 保留",
+ "rebase only": "仅变基",
+ "commit message only": "仅提交说明",
+ "Comments open": "评论未解决",
+ "your {vote} from PS {ps} still counts": "你在 PS {ps} 的 {vote} 仍然有效"
 }

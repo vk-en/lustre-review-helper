@@ -369,6 +369,9 @@ button.repository-picker svg { width: 14px; height: 14px; flex-shrink: 0; }
    like the typos and nits next to a note. */
 :root { --q-note: #3dc3e4; }
 body.vscode-light, body.vscode-high-contrast-light { --q-note: #0a82a8; }
+/* An update that kept my +1: between the blue of a new patchset and the green of my +1. */
+:root { --q-kept: #2bb5a0; }
+body.vscode-light, body.vscode-high-contrast-light { --q-kept: #0b7f70; }
 /* charts.orange falls back to the find-match highlight, which themes such as
    Panda make translucent: keep the theme's hue, drop its transparency, and
    darken it a little on light themes so small text stays readable. */
@@ -459,6 +462,7 @@ label.queue-filter-option:hover { background: var(--vscode-list-hoverBackground)
 .qchip.newps { color: var(--q-link); background: color-mix(in srgb, var(--q-link) 20%, transparent); }
 .qchip.replied, .qchip.run { color: var(--q-warn); background: color-mix(in srgb, var(--q-warn) 18%, transparent); }
 .qchip.ok, .qchip.ready { color: var(--q-ok); background: color-mix(in srgb, var(--q-ok) 17%, transparent); }
+.qchip.rebased { color: var(--q-orange); background: color-mix(in srgb, var(--q-orange) 18%, transparent); }
 .qchip.bad { color: var(--q-bad); background: color-mix(in srgb, var(--q-bad) 16%, transparent); }
 .qchip.others { color: var(--q-others); background: color-mix(in srgb, var(--q-others) 16%, transparent); }
 .qmark.others { color: var(--q-others); }
@@ -487,7 +491,10 @@ input.queue-check:disabled { cursor: default; opacity: .45; }
 /* The kind of an In progress change as a colored left edge, in List and Cards. */
 .kind-newps { --stripe: var(--q-link); }
 .kind-replied { --stripe: var(--q-warn); }
+.kind-rebased { --stripe: var(--q-orange); }
+.kind-kept { --stripe: var(--q-kept); }
 .kind-mine { --stripe: var(--q-ok); }
+.kind-ready { --stripe: var(--q-ai); }
 .kind-author { --stripe: color-mix(in srgb, var(--vscode-descriptionForeground) 55%, transparent); }
 .queue-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 4px 6px 8px; border-radius: 4px; box-shadow: inset 2px 0 0 var(--stripe, transparent); }
 .queue-row + .queue-row { margin-top: 1px; }
@@ -523,6 +530,9 @@ button.queue-group:hover { background: transparent; color: var(--vscode-foregrou
 .group-count { padding: 0 5px; border-radius: 8px; font-weight: 500; font-variant-numeric: tabular-nums; background: color-mix(in srgb, currentColor 16%, transparent); }
 .group-newps { --group-color: var(--q-link); }
 .group-replied, .group-running { --group-color: var(--q-warn); }
+.group-rebased { --group-color: var(--q-orange); }
+.group-kept { --group-color: var(--q-kept); }
+.group-ready { --group-color: var(--q-ai); }
 .group-mine, .group-passed { --group-color: var(--q-ok); }
 .group-failed { --group-color: var(--q-bad); }
 .queue-group + .queue-items { margin-bottom: 4px; }

@@ -993,5 +993,11 @@
  "Another VS Code window is sending BUILD. Try again shortly.": "Ein anderes VS-Code-Fenster sendet gerade BUILD. Versuchen Sie es gleich noch einmal.",
  "Gerrit CLI is not connected, so BUILD was not sent. {message}": "Die Gerrit CLI ist nicht verbunden, daher wurde BUILD nicht gesendet. {message}",
  "Signs reports and published comments as [Bot name], or [AI review] if empty. Enable the checkbox to append the reviewed model, its reasoning level (or Default), lenses if lens reviewers took part, and the lreview version. Reviews published automatically always carry these details. Changes apply to new reviews; saved reports keep their signature. This label does not change the Gerrit account.": "Signiert Berichte und veröffentlichte Kommentare als [Bot-Name] oder, wenn leer, als [AI review]. Mit dem Kontrollkästchen werden das Modell, seine Reasoning-Stufe (oder Default), lenses bei Spezialprüfern und die lreview-Version angehängt. Automatisch veröffentlichte Reviews enthalten diese Angaben immer. Änderungen gelten für neue Reviews; gespeicherte Berichte behalten ihre Signatur. Das Gerrit-Konto ändert sich dadurch nicht.",
- "Published automatically: {signature}": "Bei automatischer Veröffentlichung: {signature}"
+ "Published automatically: {signature}": "Bei automatischer Veröffentlichung: {signature}",
+ "Rebased, comments open": "Nur Rebase, Kommentare offen",
+ "Updated, my +1 kept": "Aktualisiert, mein +1 bleibt",
+ "rebase only": "nur Rebase",
+ "commit message only": "nur Commit-Nachricht",
+ "Comments open": "Kommentare offen",
+ "your {vote} from PS {ps} still counts": "Ihr {vote} von PS {ps} zählt weiter"
 }

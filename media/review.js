@@ -1054,7 +1054,8 @@ const QUEUE_FILTERS = {
 };
 const QUEUE_GROUPS = {
   waiting: ['ci', [['passed', t('CI passed')], ['running', t('CI running')], ['failed', t('CI failed')]]],
-  progress: ['kind', [['newps', t('New patchset')], ['replied', t('Owner replied')], ['author', t('Waiting for author')], ['mine', t('My +1')]]],
+  progress: ['kind', [['newps', t('New patchset')], ['replied', t('Owner replied')], ['rebased', t('Rebased, comments open')], ['author', t('Waiting for author')],
+    ['kept', t('Updated, my +1 kept')], ['mine', t('My +1')], ['ready', t('Ready for landing')]]],
 };
 // Collapsed groups are a per-view convenience, kept across reloads of the view.
 const ui = { collapsed: {}, ...(vscode.getState() || {}) };
@@ -1163,14 +1164,21 @@ function ciGlyph(item) {
   return glyph;
 }
 const reviewWord = item => item.myVote ? voteWord(item.myVote) : item.prior && item.myPs < item.ps ? voteWord(item.prior.value) : t('comments');
+// A newer patchset than the one I reviewed, and what it changed when that is not the code.
+const moved = item => item.kind !== 'waiting' && item.myPs < item.ps;
+const patchsetChips = item => {
+  if (!moved(item)) return [chip(`PS ${item.ps}`, 'ps')];
+  const same = { rebase: t('rebase only'), message: t('commit message only') }[item.update];
+  return [chip(`PS ${item.myPs} → ${item.ps}`, same ? 'muted' : 'newps', 'layers'), ...(same ? [element('span', same, 'qtext')] : [])];
+};
+const myPlus = item => item.kind !== 'waiting' && item.myVote > 0;
 // The state of a change as chips: patchset, what changed since my review, owner reply, AI review.
 function stateChips(item) {
-  const chips = [];
-  if (item.kind === 'newps') chips.push(chip(`PS ${item.myPs} → ${item.ps}`, 'newps', 'layers'));
-  else chips.push(chip(`PS ${item.ps}`, 'ps'));
+  const chips = patchsetChips(item);
   if (item.replyAt) chips.push(chip(t('Owner {age}', { age: age(item.replyAt) }), 'replied', 'reply'));
   if (item.kind === 'author') chips.push(element('span', t('your {vote} · waiting', { vote: reviewWord(item) }), 'qtext'));
-  if (item.kind === 'mine') chips.push(chip(t('+1 you'), 'ok'));
+  if (item.kind === 'rebased') chips.push(chip(t('Comments open'), 'rebased', 'msg'));
+  if (myPlus(item)) chips.push(chip(t('+1 you'), 'ok'));
   if (item.published) chips.push(chip(t('AI posted'), 'muted', 'lock'));
   return chips;
 }
@@ -1251,7 +1259,8 @@ function tipContent(item) {
   title.append(element('span', `#${item.number}`, 'tip-number'), element('span', item.subject, 'tip-subject'));
   const status = element('div', undefined, 'tip-row');
   status.append(...stateChips(item));
-  if (item.kind === 'newps' && item.myPs) status.append(element('span', t('your {vote} was on PS {ps}', { vote: reviewWord(item), ps: item.myPs }), 'qtext'));
+  if (moved(item)) status.append(element('span', item.myVote ? t('your {vote} from PS {ps} still counts', { vote: voteWord(item.myVote), ps: item.myPs }) :
+    t('your {vote} was on PS {ps}', { vote: reviewWord(item), ps: item.myPs }), 'qtext'));
   if (item.kind === 'waiting') status.append(element('span', t('not reviewed yet'), 'qtext'));
   const ci = element('div', undefined, 'tip-row');
   ci.append(buildStep(item));
@@ -1320,7 +1329,7 @@ function listRow(item) {
   const first = element('div', undefined, 'queue-first');
   first.append(element('span', String(item.number), 'queue-number'), element('span', item.subject, 'queue-subject'));
   const second = element('div', undefined, 'queue-second');
-  second.append(...stateChips(item), othersChip(item) || '', ciGlyph(item), voteSlots(item, 'plus'), owner(item));
+  second.append(...stateChips(item), item.kind === 'ready' ? chip(t('Ready to land'), 'ready', 'ready') : '', othersChip(item) || '', ciGlyph(item), voteSlots(item, 'plus'), owner(item));
   if (item.kind === 'waiting' && item.psCreated) second.append(element('span', age(item.psCreated), 'qtext'));
   main.append(first, second);
   const icons = element('div', undefined, 'queue-icons');
@@ -1333,11 +1342,11 @@ function cardRow(item) {
   const card = withTip(element('li', undefined, `queue-card kind-${item.kind}${item.adding ? ' is-adding' : ''}`), () => tipContent(item), false, `change:${item.number}`);
   const head = element('div', undefined, 'card-head');
   head.append(queueCheckbox(item), element('span', `#${item.number}`, 'card-number'));
-  if (item.kind === 'newps') head.append(chip(`PS ${item.myPs} → ${item.ps}`, 'newps', 'layers'));
-  else head.append(chip(`PS ${item.ps}`, 'ps'));
+  head.append(...patchsetChips(item));
   if (item.replyAt) head.append(chip(item.kind === 'replied' ? t('Owner replied {age}', { age: age(item.replyAt) }) : age(item.replyAt), 'replied', 'reply'));
   if (item.kind === 'author') head.append(chip(t('Waiting for author'), ''));
-  if (item.kind === 'mine') head.append(chip(t('+1 from you'), 'ok'));
+  if (item.kind === 'rebased') head.append(chip(t('Comments open'), 'rebased', 'msg'));
+  if (myPlus(item)) head.append(chip(t('+1 from you'), 'ok'));
   head.append(openButton(item));
   const meta = element('div', undefined, 'card-meta');
   meta.append(owner(item, true));
@@ -1348,7 +1357,7 @@ function cardRow(item) {
   foot.append(buildStep(item));
   if (item.build === 'passed') foot.append(ciStep('tests', item.tests, item.tests === 'failed' && item.failedTests?.length ? ` · ${item.failedTests[0]}` : ''));
   foot.append(voteSlots(item, 'plus'), ...voteChips(item, true));
-  if (item.kind === 'newps' && item.prior?.value) foot.append(chip(t('your {vote} on PS {ps}', { vote: voteWord(item.prior.value), ps: item.myPs }), 'muted'));
+  if (moved(item) && !item.myVote && item.prior?.value) foot.append(chip(t('your {vote} on PS {ps}', { vote: voteWord(item.prior.value), ps: item.myPs }), 'muted'));
   const others = othersChip(item, true); if (others) foot.append(others);
   card.append(head, element('div', item.subject, 'card-subject'), meta, foot);
   if (item.aiReady) {
@@ -1369,7 +1378,7 @@ function cardRow(item) {
 function lineRow(item, tab) {
   const row = withTip(element('li', undefined, `queue-line${item.adding ? ' is-adding' : ''}`), () => tipContent(item), false, `change:${item.number}`);
   const mini = element('span', undefined, 'queue-mini');
-  if (item.kind === 'newps' && item.replyAt) { const reply = element('span', undefined, 'qmark replied'); reply.append(qicon('reply')); mini.append(reply); }
+  if (['newps', 'kept', 'ready'].includes(item.kind) && item.replyAt) { const reply = element('span', undefined, 'qmark replied'); reply.append(qicon('reply')); mini.append(reply); }
   if (item.published) { const lock = element('span', undefined, 'qmark muted'); lock.append(qicon('lock')); mini.append(lock); }
   if (item.aiOthers?.length) {
     const bot = element('span', undefined, 'qmark others'); bot.append(qicon('bot'));
