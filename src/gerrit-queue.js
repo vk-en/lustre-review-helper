@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { fileLock } = require('./file-lock');
 const { runGerrit } = require('./gerrit-cli');
+const { branchConflict } = require('./gerrit-links');
 const { buildRequest, lastWordIsBuild, lastWords, waitsForBuild } = require('./gerrit-build');
 const { t } = require('./l10n');
 
@@ -20,15 +21,20 @@ const READY_VOTES = 2;
 const PROJECT_LIMIT = 20;
 // Refreshed by itself this often, by whichever window of the project gets there first.
 const AUTO_REFRESH = 5 * 60 * 1000;
+// A conflict with the branch is asked for again after this long, and a refresh
+// asks for no further change once it has spent this long on them.
+const CONFLICT_AGE = 30 * 60 * 1000;
+const CONFLICT_TIME = 15 * 1000;
 const FILTERS = {
   waiting: ['ciFailed', 'ciRunning', 'plusOther', 'negOther', 'ready'],
   progress: ['noUpdates', 'mine', 'ciFailed', 'ciRunning', 'ready', 'negOther'],
 };
 const DEFAULT_FILTERS = { waiting: ['ciFailed', 'ciRunning'], progress: ['mine', 'ciFailed', 'ciRunning'] };
 // In progress, in the order of its groups: new code since my review, an owner
-// reply, only a rebase while comments are open, nothing since, an update Gerrit
-// kept my +1 for, my +1, and ready for landing, whoever voted.
-const PROGRESS = ['newps', 'replied', 'rebased', 'author', 'kept', 'mine', 'ready'];
+// reply, only a rebase while comments are open, a conflict with the branch,
+// nothing since, an update Gerrit kept my +1 for, my +1, and ready for landing,
+// whoever voted.
+const PROGRESS = ['newps', 'replied', 'rebased', 'conflict', 'author', 'kept', 'mine', 'ready'];
 const KINDS = ['waiting', ...PROGRESS];
 // What the patchsets since my review changed, as Gerrit says.
 const UPDATES = ['rebase', 'message', 'code'];
@@ -187,6 +193,8 @@ function aiReviews(data, patchset) {
 // Kind and filter flags, once owner replies are known.
 const moved = item => item.reviewed && item.myPs < item.ps;
 function progressKind(item) {
+  // Whatever else happened, such a change needs a rebase before it can land.
+  if (item.conflict) return 'conflict';
   if (item.ready) return 'ready';
   if (item.myVote > 0) return moved(item) ? 'kept' : 'mine';
   // A rebase answers no comment. A new commit message can.
@@ -197,7 +205,7 @@ function progressKind(item) {
 }
 function finish(item) {
   const kind = item.reviewed ? progressKind(item) : 'waiting';
-  return { ...item, kind, mine: kind === 'mine', noUpdates: item.reviewed && item.myPs === item.ps && !item.replyAt,
+  return { ...item, kind, ready: item.ready && kind !== 'conflict', mine: kind === 'mine', noUpdates: item.reviewed && item.myPs === item.ps && !item.replyAt,
     ciFailed: item.ci === 'failed', ciRunning: item.ci === 'running' };
 }
 
@@ -240,13 +248,13 @@ function restore(item) {
   const votes = (Array.isArray(item.votes) ? item.votes : []).filter(vote => Number.isSafeInteger(vote?.value) && vote.value !== 0).slice(0, 30)
     .map(vote => ({ name: text(vote.name, 200) || 'Gerrit user', value: Math.max(-2, Math.min(2, vote.value)), ...(vote.me === true ? { me: true } : {}) }));
   const prior = integer(item.prior?.ps) && Number.isSafeInteger(item.prior?.value) ? { ps: item.prior.ps, value: Math.max(-2, Math.min(2, item.prior.value)) } : undefined;
-  const flags = Object.fromEntries(['reviewed', 'plusOther', 'negOther', 'ready', 'mine', 'noUpdates', 'ciFailed', 'ciRunning', 'replyUnknown', 'aiChecked'].map(key => [key, item[key] === true]));
+  const flags = Object.fromEntries(['reviewed', 'plusOther', 'negOther', 'ready', 'mine', 'noUpdates', 'ciFailed', 'ciRunning', 'replyUnknown', 'aiChecked', 'conflict'].map(key => [key, item[key] === true]));
   const aiOthers = (Array.isArray(item.aiOthers) ? item.aiOthers : []).slice(0, 10).flatMap(entry => {
     const at = iso(entry?.at), count = integer(entry?.count);
     return at && count ? [{ author: text(entry.author, 200) || 'Gerrit user', signature: text(entry.signature, 200), count, at }] : [];
   });
   return { number, ps, subject: text(item.subject) || `Change ${number}`, owner: text(item.owner, 200), branch: text(item.branch, 200),
-    ...Object.fromEntries(['updated', 'psCreated', 'lastMine', 'lastMessage', 'replyAt', 'buildAt', 'buildAsked'].map(key => [key, iso(item[key])]).filter(([, value]) => value)),
+    ...Object.fromEntries(['updated', 'psCreated', 'lastMine', 'lastMessage', 'replyAt', 'buildAt', 'buildAsked', 'conflictAt'].map(key => [key, iso(item[key])]).filter(([, value]) => value)),
     myVote: Number.isSafeInteger(item.myVote) ? Math.max(-2, Math.min(2, item.myVote)) : 0, ...(integer(item.myPs) ? { myPs: item.myPs } : {}), ...(UPDATES.includes(item.update) ? { update: item.update } : {}),
     ...(prior ? { prior } : {}), ci: item.ci, build: STEPS.includes(item.build) ? item.build : 'none', tests: STEPS.includes(item.tests) ? item.tests : 'none',
     failedTests: (Array.isArray(item.failedTests) ? item.failedTests : []).map(name => text(name, 120)).filter(Boolean).slice(0, 5),
@@ -294,8 +302,8 @@ function requestedBuild(saved, number, patchset, at) {
 }
 
 class GerritQueue {
-  constructor({ file, dataDir, findDashboard, findGerrit, changed = () => {}, refresh = refreshDashboard, timeline = readTimeline, messages = readMessages, uploads = readUploads, now = Date.now }) {
-    Object.assign(this, { file, dataDir, findDashboard, findGerrit, changed, refreshCommand: refresh, timeline, messages, uploads, now });
+  constructor({ file, dataDir, findDashboard, findGerrit, changed = () => {}, refresh = refreshDashboard, timeline = readTimeline, messages = readMessages, uploads = readUploads, conflicts = branchConflict, now = Date.now }) {
+    Object.assign(this, { file, dataDir, findDashboard, findGerrit, changed, refreshCommand: refresh, timeline, messages, uploads, conflicts, now });
     this.projects = {};
     this.pending = new Map();
     this.errors = new Map();
@@ -334,11 +342,12 @@ class GerritQueue {
 
   // An automatic refresh never waits for another window: if one is already
   // refreshing the project, or did so recently, this window leaves it alone.
-  refresh(project, cwd, { auto = false } = {}) {
+  // conflicts false: for a caller that waits and does not need them.
+  refresh(project, cwd, { auto = false, conflicts = true } = {}) {
     if (!validProject(project)) return Promise.resolve();
     if (this.pending.has(project)) return this.pending.get(project);
     if (!auto) this.errors.delete(project);
-    const pending = this.run(project, cwd, auto)
+    const pending = this.run(project, cwd, auto, conflicts)
       .catch(error => { this.errors.set(project, { message: error.message, ...(typeof error.code === 'string' ? { code: error.code } : {}) }); })
       .finally(() => { this.pending.delete(project); this.changed(); });
     this.pending.set(project, pending);
@@ -366,14 +375,14 @@ class GerritQueue {
     for (;;) {
       // A refresh already under way can be an automatic one that finds nothing due.
       const joined = this.pending.has(project);
-      await this.refresh(project, cwd);
+      await this.refresh(project, cwd, { conflicts: false });
       const data = this.get(project);
       if (!data.error && data.loaded && Date.parse(data.refreshedAt) > from - 20000) return data;
       if (!joined) throw new Error(data.error || t('Could not read your reviews from Gerrit. Check the Gerrit connection in AI Settings, then refresh.'));
     }
   }
 
-  async run(project, cwd, auto = false) {
+  async run(project, cwd, auto, conflicts) {
     const dashboard = await this.findDashboard().catch(() => {
       throw Object.assign(new Error(t('Install gerrit-dashboard to list the changes where you are a reviewer. See AI Settings → Utilities.')), { code: 'dashboard' });
     });
@@ -433,15 +442,41 @@ class GerritQueue {
         if (moved(next)) next.update = await readUpdate(next);
         return next;
       });
-      const entry = { refreshedAt: new Date(this.now()).toISOString(), readAt, account: result.account,
-        waiting: items.filter(item => !item.reviewed).map(finish).sort(order.waiting), progress: items.filter(item => item.reviewed).map(finish).sort(order.progress) };
-      // Reviews and BUILD sent while Gerrit was read are not in what it said.
-      await this.save(project, saved => {
+      for (const item of items) {
+        const old = known.get(item.number);
+        if (old?.conflictAt && old.ps === item.ps) Object.assign(item, { conflict: old.conflict, conflictAt: old.conflictAt });
+      }
+      const refreshedAt = new Date(this.now()).toISOString();
+      const store = () => this.save(project, saved => {
+        const entry = { refreshedAt, readAt, account: result.account,
+          waiting: items.filter(item => !item.reviewed).map(finish).sort(order.waiting), progress: items.filter(item => item.reviewed).map(finish).sort(order.progress) };
+        // Reviews and BUILD sent while Gerrit was read are not in what it said.
         const published = (saved?.progress || []).filter(item => item.lastMine > readAt).reduce((next, item) => publishedReview(next, item.number, item.ps, item.lastMine) || next, entry);
         return [...(saved?.waiting || []), ...(saved?.progress || [])].filter(item => item.buildAsked > readAt)
           .reduce((next, item) => requestedBuild(next, item.number, item.ps, item.buildAsked), published);
       });
+      await store();
+      const due = gerrit && conflicts ? items.filter(item => item.reviewed && !(this.now() - Date.parse(item.conflictAt) < CONFLICT_AGE)) : [];
+      if (due.length) {
+        // The lists are complete but for this, so they are shown meanwhile.
+        this.changed();
+        await this.readConflicts(gerrit, due, cwd);
+        await store();
+      }
     } finally { await release(); }
+  }
+
+  // Which In progress changes conflict with their branch. Gerrit tells it for one
+  // change at a time, and a change gets a conflict when another one lands, without
+  // an update of its own. So it is asked for each new patchset and now and then
+  // again, the longest unasked first. Without an answer the last one stands.
+  async readConflicts(gerrit, due, cwd) {
+    const start = this.now();
+    await mapLimit(due.sort((a, b) => (a.conflictAt || '').localeCompare(b.conflictAt || '')), 5, async item => {
+      if (this.now() - start >= CONFLICT_TIME) return;
+      try { Object.assign(item, { conflict: await this.conflicts(gerrit, item.number, item.ps, cwd), conflictAt: new Date(this.now()).toISOString() }); }
+      catch { /* Asked again at the next refresh. */ }
+    });
   }
 
   // next: the entry to save, or what makes it from the newest saved one, whose

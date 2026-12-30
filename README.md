@@ -198,8 +198,8 @@ Three tabs. **Gerrit URL** adds any change by its URL. **Waiting Review** lists
 the changes where you are a reviewer and have not reviewed yet. **In
 progress** lists the ones you already looked at, by what is left to do: a **new
 patchset** since your review, an **owner reply**, only a rebase while comments
-are open, still waiting for the author, an update that kept your +1, your own
-+1, or **ready for landing**.
+are open, a **merge conflict** with the branch, still waiting for the author,
+an update that kept your +1, your own +1, or **ready for landing**.
 
 - Each change shows its patchset, CI (build and tests, with failing test
   names), Code-Review votes as slots, and whether anyone already posted an AI

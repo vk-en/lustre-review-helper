@@ -114,6 +114,13 @@ test('changes in progress are grouped by what is left to do', () => {
   assert.equal(kind({ ...port, review: review(one) })[0], 'ready', 'from a dashboard that does not name the threshold');
   assert.equal(kind({ ...port, gate: 'FAIL', test: { state: 'FAIL' } })[0], 'mine', 'a backport needs its tests too');
   assert.equal(kind({ review: review({ ...one, threshold: 2, pass: false }), activity: after })[0], 'mine', 'one vote is not enough for any other change');
+  // A conflict with the branch comes before everything: only a rebase helps.
+  const conflict = { conflict: true };
+  assert.deepEqual(kind({ unresolved: 1 }, 'code', conflict), ['conflict', 2, false, false]);
+  assert.deepEqual(kind({ ...mine(1), activity: after }, undefined, conflict), ['conflict', 3, true, false], 'not hidden with my +1');
+  assert.equal(kind(port, undefined, conflict)[0], 'conflict');
+  const [landing] = classify({ ...snapshot(), reviews: { done: [record(1, port)] } }, PROJECT).progress;
+  assert.deepEqual([landing.ready, finish(landing).ready, finish({ ...landing, ...conflict }).ready], [true, true, false], 'it cannot land');
   // The panel has a heading and a colour for each.
   const media = name => require('node:fs').readFileSync(path.join(__dirname, '..', 'media', name), 'utf8'), page = media('review.js'), css = media('review.css');
   const groups = Function('t', `${page.slice(page.indexOf('const QUEUE_GROUPS ='), page.indexOf('// Collapsed groups are'))}\nreturn QUEUE_GROUPS;`)(text => text);
@@ -132,7 +139,13 @@ test('a row tells a rebase from new code', () => {
   assert.deepEqual(chips({ ...item, kind: 'kept', update: 'message', myVote: 1 }), ['PS 4 → 5|muted', 'commit message only', '+1 you|ok']);
   assert.deepEqual(chips({ ...item, kind: 'ready', update: 'code', replyAt: 'x' }), ['PS 4 → 5|newps', 'Owner 1h|replied'], 'ready for landing hides nothing that happened');
   assert.deepEqual(chips({ ...item, kind: 'mine', myPs: 5, myVote: 1 }), ['PS 5|ps', '+1 you|ok']);
+  assert.deepEqual(chips({ ...item, kind: 'conflict', update: 'code', replyAt: 'x' }), ['PS 4 → 5|newps', 'Merge conflict|bad', 'Owner 1h|replied']);
   assert.deepEqual(chips({ ps: 5, kind: 'waiting', myVote: 0 }), ['PS 5|ps']);
+  // The number on the tab: what is new for me, in a change with a conflict too.
+  const fresh = Function(`${page.slice(from, page.indexOf('\n', from))}\n${page.slice(page.indexOf('const newCode ='), page.indexOf('\n\n', page.indexOf('const freshItem =')))}\nreturn freshItem;`)();
+  assert.deepEqual([{ kind: 'newps' }, { kind: 'replied' }, { kind: 'conflict', update: 'code' }, { kind: 'conflict', update: 'rebase', replyAt: 'x' }].map(extra => fresh({ ...item, ...extra })), [true, true, true, true]);
+  assert.deepEqual([{ kind: 'rebased', update: 'rebase' }, { kind: 'kept', replyAt: 'x' }, { kind: 'conflict', update: 'rebase' }, { kind: 'conflict', myPs: 5 }, { kind: 'conflict', update: 'rebase', myVote: 1, replyAt: 'x' }]
+    .map(extra => fresh({ ...item, ...extra })), [false, false, false, false, false]);
 });
 
 test('what a newer patchset changed is read once, only where it matters, and again after an error or an update of the extension', async t => {
@@ -140,7 +153,7 @@ test('what a newer patchset changed is read once, only where it matters, and aga
   let clock = Date.parse('2026-10-18T12:00:00.000Z'), silent = true;
   const before = { me: '2026-10-09 10:00:00.000000000' }, after = { me: '2026-10-17 09:00:00.000000000' };
   const data = { ...snapshot(), reviews: { requested: [record(1)], done: [record(2, { activity: before, unresolved: 1 }), record(3, { activity: before, review: review({ my_vote: 1, humans: [vote(ME, 1)] }) }), record(4, { activity: after })] } };
-  const queue = new GerritQueue({ file, dataDir: path.join(root, 'dashboard'), findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', now: () => clock, timeline: async () => ({}), messages: async () => ({}),
+  const queue = new GerritQueue({ file, dataDir: path.join(root, 'dashboard'), findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', now: () => clock, timeline: async () => ({}), messages: async () => ({}), conflicts: async () => false,
     uploads: async (binary, number) => { asked.push(number); if (silent) throw new Error('no answer'); return { messages: [upload(3, 'Patch Set 2 was rebased')] }; },
     refresh: async (binary, { dataDir }) => {
       await fs.mkdir(path.join(dataDir, 'users', 'me'), { recursive: true });
@@ -249,6 +262,72 @@ test('the chosen authors are kept by project and list, as plain names', () => {
   assert.deepEqual(chosenAuthors({ 'a/b': { waiting: ['Ann', 7, '', 'Ann', ' Bob\n'], elsewhere: ['Eve'] } }, 'a/b'), { waiting: ['Ann', 'Bob'], progress: [] });
 });
 
+test('a conflict with the branch is asked for each patchset and again after a while, and never holds up a refresh', async t => {
+  const root = await temporary(t), file = path.join(root, 'global', 'gerrit-reviews.json'), asked = [], conflicts = new Set([2]);
+  let clock = Date.parse('2026-10-18T12:00:00.000Z'), silent = false, slow = 0;
+  const after = { me: '2026-10-17 09:00:00.000000000' }, two = { review: review({ humans: [vote(5, 1), vote(6, 1)] }) };
+  const data = { ...snapshot(), reviews: { requested: [record(1)], done: [record(2, { activity: after, ...two }), record(3, { activity: after })] } };
+  const options = { file, dataDir: path.join(root, 'dashboard'), findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', now: () => clock, timeline: async () => ({}), messages: async () => ({}), uploads: async () => ({}),
+    conflicts: async (binary, number, ps) => { asked.push(`${number}/${ps}`); clock += slow; if (silent) throw new Error('no answer'); return conflicts.has(number); },
+    refresh: async (binary, { dataDir }) => {
+      await fs.mkdir(path.join(dataDir, 'users', 'me'), { recursive: true });
+      await fs.writeFile(path.join(dataDir, 'users', 'me', 'snapshot.json'), JSON.stringify(data));
+    } };
+  const queue = new GerritQueue(options), minutes = 60000;
+  const refreshed = async (later = minutes) => { clock += later; asked.length = 0; await queue.refresh(PROJECT, root); return queue.get(PROJECT).progress.map(item => [item.number, item.kind]); };
+  assert.deepEqual(await refreshed(), [[2, 'conflict'], [3, 'author']], 'ready for landing otherwise');
+  assert.deepEqual(asked.sort(), ['2/3', '3/3'], 'not for Waiting Review');
+  assert.deepEqual([await refreshed(), asked], [[[2, 'conflict'], [3, 'author']], []], 'known by now');
+  const other = new GerritQueue(options);
+  await other.load();
+  assert.deepEqual(other.get(PROJECT).progress, queue.get(PROJECT).progress, 'in every window');
+
+  // Another change landed: the conflict came without an update of the change.
+  conflicts.add(3);
+  assert.deepEqual(await refreshed(30 * minutes), [[2, 'conflict'], [3, 'conflict']]);
+  // Without an answer the last one stands, and the question stays.
+  conflicts.clear(); silent = true;
+  assert.deepEqual(await refreshed(30 * minutes), [[2, 'conflict'], [3, 'conflict']]);
+  silent = false;
+  assert.deepEqual(await refreshed(), [[3, 'author'], [2, 'ready']]);
+  // A new patchset is asked for at once, and nothing said about the old one counts.
+  conflicts.add(2); await refreshed(30 * minutes);
+  Object.assign(data.reviews.done[0], { ps: 4, ps_created: '2026-10-18 10:00:00.000000000', updated: '2026-10-18 10:00:00.000000000' });
+  silent = true;
+  assert.deepEqual(await refreshed(), [[3, 'author'], [2, 'ready']]);
+  assert.deepEqual(asked, ['2/4']);
+  // The lists are shown before the answers come; a review published meanwhile stays.
+  let shown, answer;
+  const early = new GerritQueue({ ...options, changed: () => { shown ??= early.get(PROJECT).refreshedAt > before && early.get(PROJECT).progress.map(item => [item.number, item.kind]) || undefined; },
+    conflicts: async () => { await new Promise(resolve => { answer = resolve; }); return true; } });
+  await early.load();
+  clock += 31 * minutes; silent = false;
+  data.reviews.done.pop();
+  const before = queue.get(PROJECT).refreshedAt;
+  const pending = early.refresh(PROJECT, root);
+  await until(() => answer);
+  assert.deepEqual([shown, early.get(PROJECT).refreshing], [[[2, 'ready']], true]);
+  clock += 1000;
+  await early.markReviewed(PROJECT, 1, 3);
+  answer(); await pending;
+  assert.deepEqual(early.get(PROJECT).progress.map(item => [item.number, item.kind]), [[2, 'conflict'], [1, 'author']]);
+  // Who waits to send BUILD does not wait for them.
+  clock += 31 * minutes; asked.length = 0;
+  await queue.reload(); await queue.current(PROJECT, root);
+  assert.deepEqual(asked, []);
+  // A slow Gerrit gets the rest of the questions at the next refresh, the longest unasked first.
+  data.reviews.done.push(...Array.from({ length: 10 }, (_, index) => record(10 + index, { activity: after })));
+  silent = false; slow = 3000;
+  await refreshed();
+  assert.equal(asked.length, 5);
+  const first = [...asked];
+  await refreshed();
+  assert.equal(asked.length, 5);
+  assert.ok(!asked.some(entry => first.includes(entry)));
+  await refreshed();
+  assert.equal(asked.length, 1, 'all eleven asked');
+});
+
 test('a list shows the changes that pass both the filter by state and the one by author', () => {
   const page = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'media', 'review.js'), 'utf8');
   const start = page.indexOf('const hiddenKeys ='), end = page.indexOf('const freshItem =');
@@ -298,7 +377,7 @@ test('a refresh is shared by windows, reads owner replies once per update and su
   let clock = Date.parse('2026-10-18T12:00:00.000Z'), data = snapshot();
   const refreshes = [], timelines = [];
   const options = {
-    file, dataDir, findDashboard: async () => '/bin/gerrit-dashboard', findGerrit: async () => '/bin/gerrit', now: () => clock,
+    file, dataDir, findDashboard: async () => '/bin/gerrit-dashboard', findGerrit: async () => '/bin/gerrit', now: () => clock, conflicts: async () => false,
     refresh: async (binary, { dataDir: directory, project }) => {
       refreshes.push(project);
       await fs.mkdir(path.join(directory, 'users', 'me'), { recursive: true });
@@ -387,7 +466,7 @@ test('a review published from a window with older lists moves only its own card'
   let clock = Date.parse('2026-10-18T12:00:00.000Z'), during = async () => {};
   const data = snapshot();
   data.reviews = { requested: [record(1), record(2)] };
-  const options = { file, dataDir: path.join(root, 'dashboard'), findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', now: () => clock, timeline: async () => ({}),
+  const options = { file, dataDir: path.join(root, 'dashboard'), findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', now: () => clock, timeline: async () => ({}), conflicts: async () => false,
     refresh: async (binary, { dataDir }) => {
       await fs.mkdir(path.join(dataDir, 'users', 'me'), { recursive: true });
       await fs.writeFile(path.join(dataDir, 'users', 'me', 'snapshot.json'), JSON.stringify(data));

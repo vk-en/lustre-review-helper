@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { temporary, script } = require('./helpers');
-const { GerritLinks, findChanges, ownChange, entryFrom, changeDetails, readPatchsetFiles, searchChanges, FRESH } = require('../src/gerrit-links');
+const { GerritLinks, findChanges, ownChange, entryFrom, changeDetails, branchConflict, readPatchsetFiles, searchChanges, FRESH } = require('../src/gerrit-links');
 
 const PROJECT = 'ex/lustre-release';
 const id = digit => `I${digit.repeat(40)}`;
@@ -215,6 +215,35 @@ test('report details come from gerrit info and the files a newer patchset change
   `);
   assert.deepEqual(await readPatchsetFiles(cli, 69476, 2, 3, dir), ['lipe/src/lpurge.c', 'new.c', 'old.c', '/COMMIT_MSG']);
   await assert.rejects(readPatchsetFiles(cli, 69476, 1, 3, dir), /Could not compare/);
+});
+
+test('a change conflicts with its branch when Gerrit cannot merge it and no change below it is open', async t => {
+  const dir = await temporary(t), file = path.join(dir, 'answers.json'), log = path.join(dir, 'asked');
+  const cli = await script(dir, 'gerrit', `
+    const fs=require('fs'),[command,url]=process.argv.slice(2),answer=JSON.parse(fs.readFileSync(${JSON.stringify(file)}))[command];
+    fs.appendFileSync(${JSON.stringify(log)},command+' ');
+    if(!answer||url!=='https://review.whamcloud.com/68890'){console.log('GERRIT_PASS=secret');process.exit(2);}
+    console.log(JSON.stringify(answer));
+  `);
+  const change = (change_number, status = 'NEW') => ({ change_number, status, patchset: 1, current_patchset: 1 }), own = change(68890);
+  const info = { change_number: 68890, current_patchset: 5, status: 'NEW', mergeable: false };
+  const asked = async (series, extra = {}) => {
+    await fs.writeFile(file, JSON.stringify({ info: { ...info, ...extra }, ...(series ? { related: { change_number: 68890, series } } : {}) })); await fs.writeFile(log, '');
+    const conflict = await branchConflict(cli, 68890, 5, dir);
+    return [conflict, (await fs.readFile(log, 'utf8')).trim()];
+  };
+  assert.deepEqual(await asked([]), [true, 'info related'], 'a change of its own');
+  // Gerrit names a series from its top down.
+  assert.deepEqual(await asked([change(3), change(2), own, change(1)]), [false, 'info related'], 'it waits for the open one below');
+  assert.deepEqual(await asked([change(3), change(2), own]), [true, 'info related'], 'the lowest of a series: those above build on it');
+  assert.deepEqual(await asked([change(2), own, change(1, 'MERGED')]), [true, 'info related'], 'the one below landed');
+  assert.deepEqual(await asked([own, change(1, 'ABANDONED')]), [true, 'info related'], 'or never will');
+  assert.deepEqual(await asked([own, change(2, 'MERGED'), change(1)]), [false, 'info related'], 'an open one further down');
+  // Only a conflict needs the second question.
+  assert.deepEqual(await asked(undefined, { mergeable: true }), [false, 'info']);
+  for (const extra of [{ mergeable: undefined }, { mergeable: null }, { status: 'MERGED' }, { current_patchset: 6 }]) assert.deepEqual(await asked(undefined, extra), [false, 'info'], 'not said about this open patchset');
+  await assert.rejects(asked(undefined), { message: 'Could not read the related changes.' });
+  for (const series of ['x', {}, [change(1)]]) await assert.rejects(asked(series), { message: 'Gerrit CLI returned invalid related changes.' });
 });
 
 test('one Gerrit search gives the status of many changes, and those it no longer shows are missing', async t => {

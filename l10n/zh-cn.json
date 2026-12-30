@@ -960,5 +960,7 @@
  "rebase only": "仅变基",
  "commit message only": "仅提交说明",
  "Comments open": "评论未解决",
- "your {vote} from PS {ps} still counts": "你在 PS {ps} 的 {vote} 仍然有效"
+ "your {vote} from PS {ps} still counts": "你在 PS {ps} 的 {vote} 仍然有效",
+ "Merge conflicts": "合并冲突",
+ "Gerrit cannot merge PS {ps} into {branch}, and it builds on no open changes. It needs a rebase.": "Gerrit 无法将 PS {ps} 合并到 {branch}，且它不基于任何未合并的变更。需要变基。"
 }

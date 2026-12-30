@@ -1113,7 +1113,7 @@ async function activate(context) {
     return { ...agentLink(projectInfo?.project, live.link), ...(live.current ? { current_patchset: live.current } : {}),
       ...(live.status ? { status: live.status } : {}), ...agentCi(live) };
   }
-  const QUEUE_STATE = { newps: 'new_patchset', replied: 'owner_replied', rebased: 'rebased_comments_open', author: 'waiting_for_author', kept: 'updated_my_plus_one_kept',
+  const QUEUE_STATE = { newps: 'new_patchset', replied: 'owner_replied', rebased: 'rebased_comments_open', conflict: 'merge_conflict', author: 'waiting_for_author', kept: 'updated_my_plus_one_kept',
     mine: 'my_plus_one', ready: 'ready_for_landing' };
   const QUEUE_UPDATE = { rebase: 'rebase only', message: 'commit message only', code: 'code' };
   const agentQueueItem = (project, item) => {

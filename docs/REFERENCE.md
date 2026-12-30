@@ -215,6 +215,11 @@ host. The existing lreview backend depends on POSIX process groups and
   - **Rebased, comments open** (orange): the newer patchsets are only rebases,
     while comments are still unresolved or your −1 stands. An owner reply puts
     the change under Owner replied instead.
+  - **Merge conflicts** (red): Gerrit cannot merge the current patchset into its
+    branch, and no change below it is open, so only a rebase helps. A patch of a
+    series that merely waits for the open ones below it is not listed here. This
+    comes before all other groups; a newer patchset, an owner reply and your +1
+    show in the row.
   - **Waiting for author** (grey): nothing happened since your review.
   - **Updated, my +1 kept** (teal): a patchset was uploaded after your last
     message and Gerrit copied your +1 to it, which it does only while the code
@@ -222,14 +227,21 @@ host. The existing lreview backend depends on POSIX process groups and
   - **My +1** (green): your +1 on the patchset you saw.
   - **Ready for landing** (purple): CI passed, two reviewers gave a positive
     vote, you or others, nobody a negative one, and the dashboard lists no
-    blockers. A backport needs one vote. This comes before all other groups, so
-    a newer patchset or an owner reply shows in the row.
+    blockers. A backport needs one vote. This comes before all other groups but
+    Merge conflicts, so a newer patchset or an owner reply shows in the row.
 
   What a patchset changed is what Gerrit says about its upload (`Patch Set 4 was
   rebased`, `Commit message was updated`), read with `gerrit comments
   --messages --include-system` once for each change with a newer patchset. Until
   that is known, the patchset counts as new code. WIP changes and your own
   changes are left out.
+  Merge conflicts are asked for with `gerrit info`, one In progress change at a
+  time: Gerrit tries each change without the ones below it, so for those it
+  cannot merge `gerrit related` tells whether one of them is still open. That is
+  done for every new patchset and again after 30 minutes, since a conflict can
+  come with someone else's change. The refreshed lists are shown first; then a
+  refresh asks for about 15 seconds and leaves the rest to the next one, the
+  changes not asked for the longest coming first.
   One **Refresh** reads both lists with `gerrit-dashboard refresh --projects
   <project>` in the extension's own data directory, then reads
   `gerrit comments --all --no-context --timeline` only for changes updated
@@ -245,8 +257,8 @@ host. The existing lreview backend depends on POSIX process groups and
   running build or tests, a +1 or a −1 from another reviewer, and ready for
   landing; In progress on no updates since your review, your +1, failed and
   running build or tests, ready for landing and a −1 from another reviewer.
-  Your +1 means the group **My +1**: a kept +1 and a change ready for landing are
-  not hidden with it.
+  Your +1 means the group **My +1**: a kept +1, a merge conflict and a change
+  ready for landing are not hidden with it.
   By default unfinished CI is hidden in both, and your +1 in In progress.
   **Reset** restores these defaults; **Show all** under the list clears the
   filter and the choice of authors. The person icon beside it chooses the

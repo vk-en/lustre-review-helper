@@ -999,5 +999,7 @@
  "rebase only": "nur Rebase",
  "commit message only": "nur Commit-Nachricht",
  "Comments open": "Kommentare offen",
- "your {vote} from PS {ps} still counts": "Ihr {vote} von PS {ps} zählt weiter"
+ "your {vote} from PS {ps} still counts": "Ihr {vote} von PS {ps} zählt weiter",
+ "Merge conflicts": "Merge-Konflikte",
+ "Gerrit cannot merge PS {ps} into {branch}, and it builds on no open changes. It needs a rebase.": "Gerrit kann PS {ps} nicht in {branch} mergen, und er baut auf keinen offenen Changes auf. Ein Rebase ist nötig."
 }

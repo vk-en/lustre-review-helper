@@ -274,6 +274,20 @@ function changeDetails(data, number) {
     ...(typeof data.mergeable === 'boolean' ? { mergeable: data.mergeable } : {}) };
 }
 
+// Whether a patchset conflicts with its branch itself. Gerrit tries a change
+// without its parents, so `mergeable` is also false for a patch that only has to
+// wait for the open ones below it. Gerrit names related changes from the top of
+// the series down, so those after the change are the ones it builds on.
+async function branchConflict(binary, number, ps, cwd, { timeout = 30000 } = {}) {
+  const url = `${ORIGIN}/${number}`, details = changeDetails(await readChange(binary, url, cwd, { timeout }), number);
+  if (details?.ps !== ps || details.status !== 'NEW' || details.mergeable !== false) return false;
+  const invalid = 'Gerrit CLI returned invalid related changes.';
+  const { series } = await readJson(binary, ['related', url], cwd, { timeout }, { failed: 'Could not read the related changes.', invalid });
+  const at = Array.isArray(series) ? series.findIndex(entry => Number(entry?.change_number) === number) : undefined;
+  if (at === undefined || at < 0 && series.length) throw new Error(invalid);
+  return !series.slice(at + 1).some(entry => entry?.status === 'NEW');
+}
+
 // The files a newer patchset changed, from `gerrit diff <change> A B`.
 async function readPatchsetFiles(binary, number, from, to, cwd, { timeout = 30000 } = {}) {
   const invalid = 'Gerrit CLI returned an invalid patchset comparison.';
@@ -298,4 +312,4 @@ async function searchChanges(binary, numbers, cwd, { timeout = 60000 } = {}) {
   return statuses;
 }
 
-module.exports = { GerritLinks, readChange, findChanges, ownChange, entryFrom, changeDetails, readPatchsetFiles, searchChanges, FRESH };
+module.exports = { GerritLinks, readChange, findChanges, ownChange, entryFrom, changeDetails, branchConflict, readPatchsetFiles, searchChanges, FRESH };

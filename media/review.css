@@ -474,6 +474,7 @@ label.queue-filter-option:hover { background: var(--vscode-list-hoverBackground)
 .qci.passed { color: var(--q-ok); }
 .qci.failed { color: var(--q-bad); }
 .qci.running, .qmark.replied { color: var(--q-warn); }
+.qmark.newps { color: var(--q-link); }
 .qmark.muted { color: var(--vscode-descriptionForeground); }
 .qowner { display: inline-flex; align-items: center; gap: 3px; min-width: 0; color: var(--vscode-descriptionForeground); white-space: nowrap; }
 .qowner svg { width: 11px; height: 11px; flex-shrink: 0; }
@@ -492,6 +493,7 @@ input.queue-check:disabled { cursor: default; opacity: .45; }
 .kind-newps { --stripe: var(--q-link); }
 .kind-replied { --stripe: var(--q-warn); }
 .kind-rebased { --stripe: var(--q-orange); }
+.kind-conflict { --stripe: var(--q-bad); }
 .kind-kept { --stripe: var(--q-kept); }
 .kind-mine { --stripe: var(--q-ok); }
 .kind-ready { --stripe: var(--q-ai); }
@@ -534,7 +536,7 @@ button.queue-group:hover { background: transparent; color: var(--vscode-foregrou
 .group-kept { --group-color: var(--q-kept); }
 .group-ready { --group-color: var(--q-ai); }
 .group-mine, .group-passed { --group-color: var(--q-ok); }
-.group-failed { --group-color: var(--q-bad); }
+.group-failed, .group-conflict { --group-color: var(--q-bad); }
 .queue-group + .queue-items { margin-bottom: 4px; }
 .queue-line { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 2px 2px 2px 18px; border-radius: 4px; }
 .queue-line .queue-subject { flex: 1; }

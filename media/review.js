@@ -1054,7 +1054,7 @@ const QUEUE_FILTERS = {
 };
 const QUEUE_GROUPS = {
   waiting: ['ci', [['passed', t('CI passed')], ['running', t('CI running')], ['failed', t('CI failed')]]],
-  progress: ['kind', [['newps', t('New patchset')], ['replied', t('Owner replied')], ['rebased', t('Rebased, comments open')], ['author', t('Waiting for author')],
+  progress: ['kind', [['newps', t('New patchset')], ['replied', t('Owner replied')], ['rebased', t('Rebased, comments open')], ['conflict', t('Merge conflicts')], ['author', t('Waiting for author')],
     ['kept', t('Updated, my +1 kept')], ['mine', t('My +1')], ['ready', t('Ready for landing')]]],
 };
 // Collapsed groups are a per-view convenience, kept across reloads of the view.
@@ -1082,7 +1082,9 @@ function authorCounts(tab) {
   }
   return [...authors.values()].sort((a, b) => b.total - a.total || a.author.localeCompare(b.author, LOCALE));
 }
-const freshItem = item => item.kind === 'newps' || item.kind === 'replied';
+// Something new for me, also in a change that conflicts with its branch.
+const newCode = item => moved(item) && !['rebase', 'message'].includes(item.update) && !(item.myVote > 0);
+const freshItem = item => ['newps', 'replied'].includes(item.kind) || item.kind === 'conflict' && (newCode(item) || !!item.replyAt && !(item.myVote > 0));
 
 const QICONS = {
   cloudCheck: ['M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 7.9', 'm9.5 15 2 2 4-4'],
@@ -1175,6 +1177,7 @@ const myPlus = item => item.kind !== 'waiting' && item.myVote > 0;
 // The state of a change as chips: patchset, what changed since my review, owner reply, AI review.
 function stateChips(item) {
   const chips = patchsetChips(item);
+  if (item.kind === 'conflict') chips.push(chip(t('Merge conflict'), 'bad', 'alert'));
   if (item.replyAt) chips.push(chip(t('Owner {age}', { age: age(item.replyAt) }), 'replied', 'reply'));
   if (item.kind === 'author') chips.push(element('span', t('your {vote} · waiting', { vote: reviewWord(item) }), 'qtext'));
   if (item.kind === 'rebased') chips.push(chip(t('Comments open'), 'rebased', 'msg'));
@@ -1271,6 +1274,8 @@ function tipContent(item) {
   if (item.ready) votes.append(chip(t('Ready for landing'), 'ready', 'ready'));
   if (!item.votes.length) votes.append(element('span', t('No Code-Review votes yet'), 'qtext'));
   const parts = [title, status, ci, votes];
+  if (item.kind === 'conflict') parts.push(element('div', t('Gerrit cannot merge PS {ps} into {branch}, and it builds on no open changes. It needs a rebase.',
+    { ps: item.ps, branch: item.branch || t('its branch') }), 'tip-line bad'));
   if (item.aiReady) parts.push(element('div', item.aiReady.here ? t('AI review of PS {ps} is ready to publish. Click its icon to open it.', { ps: item.ps }) :
     item.aiReady.folder ? t('AI review of PS {ps} is ready in another window: {folder}.', { ps: item.ps, folder: item.aiReady.folder }) :
     t('AI review of PS {ps} is ready in another window.', { ps: item.ps }), 'tip-line ai'));
@@ -1343,6 +1348,7 @@ function cardRow(item) {
   const head = element('div', undefined, 'card-head');
   head.append(queueCheckbox(item), element('span', `#${item.number}`, 'card-number'));
   head.append(...patchsetChips(item));
+  if (item.kind === 'conflict') head.append(chip(t('Merge conflict'), 'bad', 'alert'));
   if (item.replyAt) head.append(chip(item.kind === 'replied' ? t('Owner replied {age}', { age: age(item.replyAt) }) : age(item.replyAt), 'replied', 'reply'));
   if (item.kind === 'author') head.append(chip(t('Waiting for author'), ''));
   if (item.kind === 'rebased') head.append(chip(t('Comments open'), 'rebased', 'msg'));
@@ -1378,7 +1384,8 @@ function cardRow(item) {
 function lineRow(item, tab) {
   const row = withTip(element('li', undefined, `queue-line${item.adding ? ' is-adding' : ''}`), () => tipContent(item), false, `change:${item.number}`);
   const mini = element('span', undefined, 'queue-mini');
-  if (['newps', 'kept', 'ready'].includes(item.kind) && item.replyAt) { const reply = element('span', undefined, 'qmark replied'); reply.append(qicon('reply')); mini.append(reply); }
+  if (item.kind === 'conflict' && newCode(item)) { const code = element('span', undefined, 'qmark newps'); code.append(qicon('layers')); mini.append(code); }
+  if (['newps', 'conflict', 'kept', 'ready'].includes(item.kind) && item.replyAt) { const reply = element('span', undefined, 'qmark replied'); reply.append(qicon('reply')); mini.append(reply); }
   if (item.published) { const lock = element('span', undefined, 'qmark muted'); lock.append(qicon('lock')); mini.append(lock); }
   if (item.aiOthers?.length) {
     const bot = element('span', undefined, 'qmark others'); bot.append(qicon('bot'));
