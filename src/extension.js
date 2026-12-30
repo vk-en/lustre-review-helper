@@ -548,9 +548,13 @@ async function activate(context) {
   await claudeAccounts.load().catch(error => output.appendLine(`Claude Code accounts: ${error.message}`));
   const seedLimits = run => { const [limits, key] = limitsOf(run.agent, run.account?.id); limits.seed(key, run.usage?.limits); };
   for (const run of service.history()) seedLimits(run);
+  // Review shows one account. The Accounts tab shows every main sign-in here;
+  // the added accounts read theirs together with their status.
   const refreshLimits = () => {
+    if (disposed) return;
+    if (accountsShown()) for (const entry of connections.all()) if (entry.status === 'connected') void accountLimits.refresh(entry.agent);
     const run = activeRun();
-    if (!disposed && view && view.visible !== false && section === 'review' &&
+    if (view && view.visible !== false && section === 'review' &&
         (run?.agent === 'claude' ? claudeStatus(run.account?.id) : agentStatus(run?.agent || agent)) === 'connected') {
       const [limits, key] = limitsShown();
       void limits.refresh(key);
@@ -787,7 +791,9 @@ async function activate(context) {
       selectedCommits: shown().filter(c => selected.has(c.sha)), selected: checked().length, agent, model, effort, mode, lenses: useLenses(), notice, loadingModels,
       commitLimit: config().get('commitLimit', 30), autoOpenReports, autoPublish,
       usageStatistics: statistics.rows(),
-      connections: connections.all().map(entry => ({ ...entry, pending: authActions.has(entry.agent) })),
+      // Without limits: the client has no way to tell them.
+      connections: connections.all().map(entry => ({ ...entry, pending: authActions.has(entry.agent),
+        ...(entry.status === 'connected' && accountLimits.readers[entry.agent] ? { limits: accountLimits.get(entry.agent) } : {}) })),
       mcpSetup: Object.fromEntries(Object.keys(AGENTS).map(target => [target, { pending: mcpActions.has(target),
         ...mcpMessages.get(mcpKey(target)) }])),
       claudeAccounts: claudeAccounts.all().map(entry => ({ ...entry, inUse: accountInUse(entry.id), pending: accountActions.has(entry.id), signingIn: accountTerminals.has(entry.id) })),
@@ -1724,7 +1730,7 @@ async function activate(context) {
           case 'gerritHistory': if (visibleReports(selectedRepository?.id).some(r => r.id === message.id && r.gerritPatch)) { selectedGerritRun = message.id; historyTab = 'gerrit'; update(); } break;
           case 'historyTab': if (['local', 'gerrit'].includes(message.value)) { historyTab = message.value; update(); } break;
           case 'settingsTab':
-            if (SETTINGS_TABS.includes(message.value)) { settingsTab = message.value; await context.workspaceState.update('settingsTab', settingsTab); update(); }
+            if (SETTINGS_TABS.includes(message.value)) { settingsTab = message.value; await context.workspaceState.update('settingsTab', settingsTab); update(); refreshLimits(); }
             break;
           case 'finding': {
             if (!Number.isInteger(message.resultIndex) || !Number.isInteger(message.commentIndex)) throw new Error(t('Invalid finding.'));
@@ -1854,7 +1860,7 @@ async function activate(context) {
     }
     if (view && view.visible !== false && section === 'settings') { void connections.refreshAll(); void refreshAccounts(); void checkLreview(); void checkGit(); refreshMcp(); }
   }, 3000);
-  // Refresh only the visible Review section, at most once a minute per agent.
+  // Only while Review or the Accounts tab is visible, at most once a minute per account.
   limitsTimer = setInterval(refreshLimits, 60000);
   const globalStatisticsTimer = setInterval(() => {
     if (disposed) return;

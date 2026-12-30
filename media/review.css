@@ -177,7 +177,7 @@ button.log-button:hover, button.log-button:focus-visible { color: var(--vscode-b
 /* Last in the pane: open upward, where there is always room. */
 .refresh-connections .help-tip [role="tooltip"] { width: min(260px, calc(100vw - 50px)); top: auto; bottom: calc(100% + 5px); }
 .claude-accounts .connections:not(:empty) { margin: 10px 0; }
-.claude-accounts .limits { margin-top: 10px; padding-top: 2px; }
+.connection-card .limits { margin-top: 10px; padding-top: 2px; }
 .account-name { min-width: 0; overflow-wrap: anywhere; }
 button.account-remove { width: auto; flex-shrink: 0; padding: 0; font-size: .9em; }
 .account-add { display: flex; gap: 8px; }

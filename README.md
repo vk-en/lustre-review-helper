@@ -241,7 +241,8 @@ numbers: elapsed time, tokens, cost and reviews done.
 - **Limits and money.** For Codex and Claude Code the card shows what is left of
   your account limits. When Claude bills your account for usage, as in Team and
   Enterprise, **Monthly spend** shows the money left of your personal limit,
-  what you have spent this month and when it starts anew.
+  what you have spent this month and when it starts anew. **AI Settings →
+  Accounts** shows the same for every connected account at once.
 
 ### Reports & History
 

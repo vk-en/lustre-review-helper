@@ -429,11 +429,8 @@ function accountCard(entry) {
     entry.status === 'disconnected' ? t('The sign-in page opens in your browser. If the browser is signed in to another account, switch it there first.') : '';
   card.append(element('p', hint, `hint${!entry.inUse && (entry.sameAsMain || entry.sameAs) ? ' account-same' : ''}`));
   if (connected) {
-    const { nodes } = limitMeters(entry.limits?.snapshot);
     const limits = element('div', undefined, 'limits');
-    limits.append(...(nodes.length ? nodes : [element('p', entry.limits?.snapshot?.unsupported ? t('Claude does not report limits for this sign-in.') :
-      entry.limits?.error ? t('Could not refresh account limits. Will retry automatically.') :
-      entry.limits?.snapshot === null ? t('Current limits not available for this account.') : t('Checking account limits…'), 'hint')]));
+    limits.append(...accountLimits(entry.limits));
     card.append(limits);
   }
   return card;
@@ -446,7 +443,7 @@ function renderClaudeAccounts() {
   }
   accountAdding();
   // Only what the cards show: not when the limits were asked for.
-  const key = JSON.stringify([Math.floor(Date.now() / 60000), accounts.map(({ limits, ...entry }) => [entry, limits?.snapshot, limits?.error])]);
+  const key = JSON.stringify([Math.floor(Date.now() / 60000), accounts.map(({ limits, ...entry }) => [entry, limitsKey(limits)])]);
   if (key === accountsKey) return;
   accountsKey = key;
   const list = $('claudeAccountList'), focused = list.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
@@ -481,6 +478,16 @@ on('addClaudeAccount', 'submit', event => {
   submittedAccount = $('claudeAccountName').value.trim().replace(/\s+/g, ' ');
   if (submittedAccount) send('claudeAccount', { action: 'add', name: submittedAccount });
 });
+// The limits of the main sign-ins, under each card and drawn as seldom.
+const connectionLimitsKeys = new Map();
+function renderConnectionLimits(entry) {
+  const block = $(entry.agent + 'Limits');
+  block.hidden = entry.status !== 'connected';
+  const key = JSON.stringify([Math.floor(Date.now() / 60000), !!entry.limits, limitsKey(entry.limits)]);
+  if (block.hidden || key === connectionLimitsKeys.get(entry.agent)) return;
+  connectionLimitsKeys.set(entry.agent, key);
+  block.replaceChildren(...(entry.limits ? accountLimits(entry.limits) : [element('p', t('{agent} does not report account limits.', { agent: 'Auggie CLI' }), 'hint')]));
+}
 function renderConnections() {
   renderClaudeAccounts();
   renderAccountChoice();
@@ -516,6 +523,7 @@ function renderConnections() {
     if (mcp?.message) mcpStatus.append(document.createTextNode(mcp.message));
     $(entry.agent + 'ConnectionHint').textContent = entry.status === 'missing' ? t('CLI not installed. Open ? for the setup guide, or configure its executable path in VS Code settings.') :
       entry.status === 'unknown' ? t('Could not check this account. Check your connection or update the CLI, then refresh.') : '';
+    renderConnectionLimits(entry);
   }
   const signature = connected.map(entry => entry.agent).join(',');
   if ($('agent').dataset.connections !== signature) {
@@ -759,6 +767,22 @@ function limitMeters(snapshot) {
   }
   return { windows, spend, nodes };
 }
+// The age is that of the oldest number shown.
+function limitsAge(snapshot, spend) {
+  const observed = Math.min(...[snapshot?.observedAt, spend?.observedAt].filter(Boolean).map(Date.parse));
+  return t('updated {time} ago', { time: duration(Math.max(0, (Date.now() - observed) / 1000)) });
+}
+// What an account card shows of them. None is an answer; not read yet is not.
+const limitsKey = limits => [limits?.snapshot, limits?.snapshot === null, limits?.error];
+// The same on an account card, or why there are none. Only numbers that could
+// not be read again say how old they are.
+function accountLimits(limits) {
+  const snapshot = limits?.snapshot, { spend, nodes } = limitMeters(snapshot);
+  if (nodes.length) return limits.error ? [...nodes, element('p', `${t('Refresh unavailable · last known limits')} · ${limitsAge(snapshot, spend)}`, 'hint')] : nodes;
+  return [element('p', snapshot?.unsupported ? t('Claude does not report limits for this sign-in.') :
+    limits?.error ? t('Could not refresh account limits. Will retry automatically.') :
+    snapshot === null ? t('Current limits not available for this account.') : t('Checking account limits…'), 'hint')];
+}
 function renderLimits() {
   const panel = $('limits');
   panel.replaceChildren();
@@ -769,10 +793,7 @@ function renderLimits() {
   const snapshot = account.snapshot;
   const { windows, spend, nodes } = limitMeters(snapshot);
   panel.append(...nodes);
-  // The age is that of the oldest number shown.
-  const observed = Math.min(...[snapshot?.observedAt, spend?.observedAt].filter(Boolean).map(Date.parse));
-  const age = Math.max(0, (Date.now() - observed) / 1000);
-  const note = windows.length || spend ? `${account.error ? t('Refresh unavailable · last known limits') : account.source === 'review' ? t('Last review snapshot') : t('Account-wide')} · ${t('updated {time} ago', { time: duration(age) })}${account.loading ? ` · ${t('refreshing…')}` : ''}` :
+  const note = windows.length || spend ? `${account.error ? t('Refresh unavailable · last known limits') : account.source === 'review' ? t('Last review snapshot') : t('Account-wide')} · ${limitsAge(snapshot, spend)}${account.loading ? ` · ${t('refreshing…')}` : ''}` :
     snapshot?.unsupported ? t('Claude does not report limits for this sign-in.') :
     account.loading ? t('Checking account limits…') : account.error ? t('Could not refresh account limits. Will retry automatically.') : t('Current limits not available for this account.');
   panel.append(element('p', note, 'hint'));

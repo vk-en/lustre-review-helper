@@ -436,8 +436,15 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.equal(terminals[0].shellPath, auggie);
   assert.deepEqual(Array.from(terminals[0].shellArgs), ['auth', 'login']);
   terminalClosed(terminals[0]);
+  // The Accounts tab shows the limits of every main sign-in, whichever agent is chosen for reviews.
+  const limitsUsed = () => Object.fromEntries(messages.at(-1).connections.map(entry => [entry.agent, entry.limits && entry.limits.snapshot?.windows[0].usedPercent]));
+  await receive({type:'section',value:'settings'}); await receive({type:'settingsTab',value:'utilities'});
+  const usedBefore = limitsUsed();
+  await receive({type:'settingsTab',value:'accounts'});
+  await until(() => limitsUsed().codex !== undefined && limitsUsed().claude !== undefined);
+  assert.deepEqual([usedBefore.claude, limitsUsed()], [undefined, {codex:59,claude:10,auggie:undefined}], 'read when the tab opens; Auggie cannot tell them');
+  assert.ok(!('limits' in messages.at(-1).connections.find(entry => entry.agent === 'auggie')));
   // A second Claude Code account, signed in beside the main one.
-  await receive({type:'section',value:'settings'}); await receive({type:'settingsTab',value:'accounts'});
   await receive({type:'claudeAccount',action:'add',name:' '});
   assert.match(errors.pop(), /Enter a name/);
   await receive({type:'claudeAccount',action:'add',name:'Work'});

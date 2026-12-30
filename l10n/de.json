@@ -1003,5 +1003,6 @@
  "Merge conflicts": "Merge-Konflikte",
  "Gerrit cannot merge PS {ps} into {branch}, and it builds on no open changes. It needs a rebase.": "Gerrit kann PS {ps} nicht in {branch} mergen, und er baut auf keinen offenen Changes auf. Ein Rebase ist nötig.",
  "Not checked for a merge conflict yet: {n}": "Noch nicht auf Merge-Konflikte geprüft: {n}",
- "Not checked for a merge conflict yet.": "Noch nicht auf einen Merge-Konflikt geprüft."
+ "Not checked for a merge conflict yet.": "Noch nicht auf einen Merge-Konflikt geprüft.",
+ "{agent} does not report account limits.": "{agent} meldet keine Kontolimits."
 }

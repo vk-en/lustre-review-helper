@@ -33,6 +33,41 @@ function settings(state) {
 }
 const claude = status => [{ agent: 'codex', status: 'connected' }, { agent: 'claude', status }];
 
+// The limits under the account cards, with the page's own functions on stand-in elements.
+function limitCards() {
+  const element = (tag, text, className) => ({ tag, text, className, children: [], append(...nodes) { this.children.push(...nodes); }, replaceChildren(...nodes) { this.children = nodes; this.drawn = (this.drawn || 0) + 1; },
+    get childNodes() { return this.children; }, setAttribute() {} });
+  const blocks = Object.fromEntries(['codex', 'claude', 'auggie'].map(agent => {
+    assert.match(html, new RegExp(`<p id="${agent}ConnectionHint" class="hint"></p>\\s*<div id="${agent}Limits" class="limits" hidden></div>\\s*</section>`), `${agent} has room for them on its card`);
+    return [`${agent}Limits`, element('div')];
+  }));
+  const part = (from, to) => { const start = page.indexOf(from), end = page.indexOf(to, start); assert.ok(start > 0 && end > start, from); return page.slice(start, end); };
+  const code = [part('// The limits of an account as meters', 'function renderLimits('), part('// The limits of the main sign-ins', 'function renderConnections(')].join('\n');
+  const render = Function('$', 'element', 't', 'known', 'duration', 'formatNumber', 'LOCALE', `${code}\nreturn renderConnectionLimits;`)(id => blocks[id], element,
+    (text, values = {}) => text.replace(/\{(\w+)\}/g, (_, name) => values[name]), Number.isFinite, seconds => `${Math.round(seconds / 60)}m`, String, 'en');
+  const words = node => [node.text, ...node.children.map(words)].filter(Boolean).join(' ');
+  return entry => { render(entry); const block = blocks[`${entry.agent}Limits`]; return block.hidden ? undefined : { lines: block.children.map(words), drawn: block.drawn }; };
+}
+
+test('each connected account shows its limits, or why there are none', () => {
+  const card = limitCards(), now = Date.now(), ago = minutes => new Date(now - minutes * 60000).toISOString(), lines = entry => card({ status: 'connected', ...entry })?.lines;
+  const window = { minutes: 10080, usedPercent: 59, resetsAt: null }, spend = { used: 2.5, limit: 350, currency: 'USD', reached: false, resetsAt: null, observedAt: ago(0) };
+  assert.equal(card({ agent: 'codex', status: 'checking' }), undefined);
+  assert.equal(card({ agent: 'codex', status: 'disconnected', limits: { snapshot: { windows: [window] } } }), undefined, 'not of a signed-out account');
+  assert.deepEqual(lines({ agent: 'codex', limits: { loading: true } }), ['Checking account limits…']);
+  assert.deepEqual(lines({ agent: 'codex', limits: { snapshot: null } }), ['Current limits not available for this account.'], 'an answer without limits ends the check at once');
+  assert.deepEqual(lines({ agent: 'codex', limits: { error: true } }), ['Could not refresh account limits. Will retry automatically.']);
+  assert.deepEqual(lines({ agent: 'codex', limits: { snapshot: { windows: [window], observedAt: ago(0) } } }), ['Weekly 41% remaining']);
+  assert.deepEqual(lines({ agent: 'codex', limits: { snapshot: { windows: [window], observedAt: ago(7) }, error: true } }),
+    ['Weekly 41% remaining', 'Refresh unavailable · last known limits · updated 7m ago'], 'old numbers say so');
+  assert.deepEqual(lines({ agent: 'claude', limits: { snapshot: { windows: [], spend, observedAt: ago(0) } } }), ['Monthly spend $347.50 remaining $2.50 of $350 spent']);
+  assert.deepEqual(lines({ agent: 'claude', limits: { snapshot: { windows: [], unsupported: true, observedAt: ago(0) } } }), ['Claude does not report limits for this sign-in.']);
+  assert.deepEqual(lines({ agent: 'auggie' }), ['Auggie CLI does not report account limits.']);
+  // Drawn again only for something new, so that a hint under the pointer stays.
+  const entry = { agent: 'claude', status: 'connected', limits: { snapshot: { windows: [window], observedAt: ago(0) } } }, { drawn } = card(entry);
+  if (Math.floor(Date.now() / 60000) === Math.floor(now / 60000)) assert.equal(card({ ...entry, limits: { ...entry.limits, loading: true } }).drawn, drawn);
+});
+
 test('the number of lens reviewers can be chosen unless this lreview always runs five', () => {
   const plan = state => { const entry = settings(state)('lensPlan'); return [entry.value, entry.disabled, entry.tip]; };
   assert.deepEqual(plan({ lreview: { status: 'installed', lensPlan: true }, lensPlan: 'one' }), ['one', false, '']);

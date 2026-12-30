@@ -74,6 +74,7 @@ function pageHtml(webview, vscode, extensionUri, l10n, language) {
         <div class="connection-heading"><strong>${CLIENTS[agent]} <span id="${agent}Version" class="cli-version"></span></strong><span class="button-tip help-tip"><button class="agent-help secondary" data-help="${agent}" aria-label="${t('{agent} official setup guide', { agent: CLIENTS[agent] })}" aria-describedby="${agent}Help">?</button><span id="${agent}Help" role="tooltip">${AGENTS[agent].url}</span></span></div>
         <div class="connection-actions"><span id="${agent}Connection" class="connection-status">Checking…</span><button id="${agent}Auth" class="secondary auth-button" data-agent="${agent}" disabled>Sign in</button></div>
         <p id="${agent}ConnectionHint" class="hint"></p>
+        <div id="${agent}Limits" class="limits" hidden></div>
       </section>`).join('')}
       </div>
       <div class="refresh-connections"><button id="refreshConnections" class="link">Refresh connections</button><span class="button-tip help-tip"><button class="agent-help secondary" aria-label="About refreshing connections" aria-describedby="refreshConnectionsHelp">?</button><span id="refreshConnectionsHelp" role="tooltip">Check installed CLI versions, agent sign-in status and lreview availability again. Also check Gerrit authentication and saved self-review MCP settings. Does not sign you in or out, update tools, publish comments, or start a review.</span></span></div>

@@ -964,5 +964,6 @@
  "Merge conflicts": "合并冲突",
  "Gerrit cannot merge PS {ps} into {branch}, and it builds on no open changes. It needs a rebase.": "Gerrit 无法将 PS {ps} 合并到 {branch}，且它不基于任何未合并的变更。需要变基。",
  "Not checked for a merge conflict yet: {n}": "尚未检查合并冲突：{n}",
- "Not checked for a merge conflict yet.": "尚未检查是否有合并冲突。"
+ "Not checked for a merge conflict yet.": "尚未检查是否有合并冲突。",
+ "{agent} does not report account limits.": "{agent} 不会报告账户限额。"
 }

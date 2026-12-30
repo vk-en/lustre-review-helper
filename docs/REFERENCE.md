@@ -852,7 +852,9 @@ never as zero. A partial counter is marked `≥`.
 
 **Account limits** are shown before the first review and independently of
 review statistics. While Review is visible, the selected agent's limits are
-requested at most once per minute, without sending an inference prompt:
+requested at most once per minute, without sending an inference prompt. While
+the **Accounts** tab is visible, so are those of every connected account, each
+shown on its card:
 Codex uses [`account/rateLimits/read`](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt);
 Claude Code uses its installed client's experimental `get_usage` control
 request, with hooks and MCP disabled. Older Claude clients may not support it;
@@ -868,8 +870,8 @@ The window length comes from the client: primary does not always mean 5 hours,
 and some accounts expose only a weekly limit. Parallel reviews share account
 limits; percentages are never summed. The snapshot's age and refresh failures
 are visible. Expired windows disappear until fresh data arrives. A missing
-limit is not treated as unused quota. Augment shows no account quota meter
-because this integration has no supported quota query for it.
+limit is not treated as unused quota. Augment shows no account quota meter:
+Auggie CLI 1.x has no command that tells the balance, and its card says so.
 
 **Monthly spend** appears for Claude when usage is billed in money, for
 example on Team and Enterprise. It comes from `rate_limits.extra_usage` in the
