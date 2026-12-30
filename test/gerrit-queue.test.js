@@ -66,6 +66,19 @@ test('changes split by whether I already reviewed them, with CI, votes and ready
   assert.throws(() => classify({ ...snapshot(), projects: ['other/project'] }, PROJECT), /another project/);
 });
 
+test('a change the account also carries is listed once, when it is a reviewer there too', () => {
+  const data = snapshot(), both = ['carry', 'review'];
+  data.carry = {
+    waiting: [record(68905, { roles: both }), record(66046, { roles: both, activity: { me: '2026-10-17 09:00:00.000000000' } }), record(501, { roles: ['carry'] }), record(502)],
+    in_ci: [record(68371, { roles: ['review', 'carry'] }), record(68905, { roles: both }), record(101, { roles: both }),
+      record(503, { roles: both, wip: true }), record(504, { roles: both, owner_id: ME }), record(505, { roles: both, status: 'MERGED' }), record(506, { roles: both, project: 'other/project' })],
+    parked: null,
+  };
+  const result = classify(data, PROJECT);
+  assert.deepEqual(result.waiting.map(item => item.number), [101, 102, 103, 104, 105, 106, 107, 68905, 68371]);
+  assert.deepEqual(result.progress.map(item => item.number), [201, 202, 203, 204, 66046]);
+});
+
 test('landing readiness follows the dashboard gate, including backports and outstanding blockers', () => {
   const port = { threshold: 1, pass: true, humans: [vote(5, 1)] };
   const records = [

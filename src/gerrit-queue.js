@@ -177,14 +177,16 @@ function classify(snapshot, project) {
   if (Array.isArray(snapshot.projects) && snapshot.projects.length && !snapshot.projects.includes(project)) {
     throw new Error(t('gerrit-dashboard returned reviews of another project instead of {project}. Refresh again.', { project }));
   }
+  // The dashboard lists a change once. One the account also carries for its
+  // owner is only under carry, with every role it has there.
+  const records = groups => Object.values(groups && typeof groups === 'object' ? groups : {}).flatMap(list => Array.isArray(list) ? list : []);
+  const carried = records(snapshot.carry).filter(record => Array.isArray(record?.roles) && record.roles.includes('review'));
   const seen = new Set(), waiting = [], progress = [];
-  for (const records of Object.values(snapshot.reviews)) {
-    for (const record of Array.isArray(records) ? records : []) {
-      const item = change(record, me, project);
-      if (!item || seen.has(item.number)) continue;
-      seen.add(item.number);
-      (item.reviewed ? progress : waiting).push(item);
-    }
+  for (const record of [...records(snapshot.reviews), ...carried]) {
+    const item = change(record, me, project);
+    if (!item || seen.has(item.number)) continue;
+    seen.add(item.number);
+    (item.reviewed ? progress : waiting).push(item);
   }
   return { account: text(snapshot.self.name, 200) || text(snapshot.self.username, 200), waiting, progress };
 }
