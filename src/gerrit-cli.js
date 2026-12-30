@@ -67,6 +67,9 @@ async function gerritEnvironment(cwd, { env = process.env, home } = {}) {
   return { ...env, ...(server ? {} : { GERRIT_URL: ORIGIN }), ...(exists ? { GERRIT_CLI_ENV_FILE: file } : {}), ...(mode === undefined ? {} : { GERRIT_CLI_MODE: mode }), NO_COLOR: '1' };
 }
 
+// In drafts mode gerrit-cli saves what it would publish as private drafts.
+const draftsOnly = env => !['', 'full'].includes((env.GERRIT_CLI_MODE || '').trim().toLowerCase());
+
 // gerrit-cli keeps the last change it showed in the folder it runs in, and a
 // later `gerrit reply` in a terminal there answers on that change. Our calls
 // run in a private folder instead, one for the life of this window.
@@ -99,4 +102,4 @@ async function runGerrit(binary, args, repo, { env: extra, ...options } = {}) {
   });
 }
 
-module.exports = { ORIGIN, configFile, configured, gerritEnvironment, runGerrit, removeWorkFolder };
+module.exports = { ORIGIN, configFile, configured, gerritEnvironment, draftsOnly, runGerrit, removeWorkFolder };

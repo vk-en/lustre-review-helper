@@ -1137,6 +1137,7 @@ function chip(label, className, iconName, title) {
 }
 function ciText(item) {
   const names = item.failedTests?.length ? `: ${item.failedTests.join(', ')}` : '';
+  if (item.buildAsked) return t('BUILD sent, waiting for Jenkins');
   if (item.build === 'failed') return t('Build failed');
   if (item.build === 'running') return t('Build running');
   if (item.build === 'none' && item.ci !== 'passed') return t('Build not started');
@@ -1152,9 +1153,10 @@ function ciStep(kind, value, extra = '') {
     value === 'running' ? t('Tests running') : value === 'none' ? t('Tests not started') : t('Tests');
   return chip(`${text}${extra}`, value === 'passed' ? 'ok' : value === 'failed' ? 'bad' : 'run', ciIcon(value));
 }
+const buildStep = item => item.buildAsked ? chip(t('BUILD sent {age}', { age: age(item.buildAsked) }), 'run', 'clock') : ciStep('build', item.build);
 function ciGlyph(item) {
-  const glyph = element('span', undefined, `qci ${item.ci}`);
-  glyph.append(qicon(ciIcon(item.ci)));
+  const ci = item.buildAsked ? 'running' : item.ci, glyph = element('span', undefined, `qci ${ci}`);
+  glyph.append(qicon(ciIcon(ci)));
   glyph.setAttribute('aria-label', ciText(item));
   return glyph;
 }
@@ -1250,7 +1252,7 @@ function tipContent(item) {
   if (item.kind === 'newps' && item.myPs) status.append(element('span', t('your {vote} was on PS {ps}', { vote: reviewWord(item), ps: item.myPs }), 'qtext'));
   if (item.kind === 'waiting') status.append(element('span', t('not reviewed yet'), 'qtext'));
   const ci = element('div', undefined, 'tip-row');
-  ci.append(ciStep('build', item.build));
+  ci.append(buildStep(item));
   if (item.build === 'passed') ci.append(ciStep('tests', item.tests, item.tests === 'failed' && item.failedTests?.length ? ` · ${item.failedTests.join(', ')}` : ''));
   if (item.ci === 'failed' && item.build !== 'failed' && item.tests !== 'failed') ci.append(chip('Verified −1', 'bad', 'x'));
   const votes = element('div', undefined, 'tip-row');
@@ -1341,7 +1343,7 @@ function cardRow(item) {
   const when = item.kind === 'waiting' ? item.psCreated : item.updated;
   if (when) { const time = element('span', undefined, 'qowner'); time.append(qicon('clock'), element('span', age(when))); meta.append(time); }
   const foot = element('div', undefined, 'card-foot');
-  foot.append(ciStep('build', item.build));
+  foot.append(buildStep(item));
   if (item.build === 'passed') foot.append(ciStep('tests', item.tests, item.tests === 'failed' && item.failedTests?.length ? ` · ${item.failedTests[0]}` : ''));
   foot.append(voteSlots(item, 'plus'), ...voteChips(item, true));
   if (item.kind === 'newps' && item.prior?.value) foot.append(chip(t('your {vote} on PS {ps}', { vote: voteWord(item.prior.value), ps: item.myPs }), 'muted'));
@@ -1494,7 +1496,7 @@ function queueProblem(queue) {
 
 // The menus above the list. One is open at a time; Escape, a click elsewhere
 // and another tab close it.
-const QUEUE_MENUS = ['queueView', 'queueAuthors', 'queueFilter'];
+const QUEUE_MENUS = ['queueActions', 'queueView', 'queueAuthors', 'queueFilter'];
 function closeMenus(focus) {
   for (const id of QUEUE_MENUS) {
     if ($(`${id}Menu`).hidden) continue;
@@ -1611,6 +1613,23 @@ on('queueShowAll', 'click', () => {
   if (chosenAuthors(queueTab()).length) setAuthors([]);
 });
 on('queueRefresh', 'click', () => send('refreshQueue'));
+// Actions work on the ticked changes one can see in the open list.
+const ticked = tab => visibleQueue(tab).filter(item => item.selected);
+const toBuild = tab => ticked(tab).filter(item => item.canBuild);
+function renderActionsMenu(tab) {
+  const count = ticked(tab).length, builds = toBuild(tab).length;
+  const reason = state.queue?.sendingBuild ? t('Sending BUILD…') : gerritProblem() ? t('Gerrit is not connected.') : !count ? t('Select changes in the list first.') :
+    !builds ? t('No selected change needs a build: built, building or already asked for.') : '';
+  $('sendBuild').setAttribute('aria-disabled', String(!!reason));
+  $('sendBuildFor').textContent = reason || t('For {n} of {total} selected', { n: builds, total: count });
+}
+queueMenu('queueActions', renderActionsMenu, 'button');
+on('sendBuild', 'click', () => {
+  const tab = queueTab();
+  if (!tab || $('sendBuild').getAttribute('aria-disabled') === 'true') return;
+  closeMenus(true);
+  send('sendBuild', { project: state.queue.project, tab, changes: toBuild(tab).map(({ number, ps }) => ({ number, ps })) });
+});
 // The eye button beside the filter chooses how the lists look.
 const LAYOUT_NAMES = { list: t('List'), cards: t('Cards'), groups: t('Groups') };
 const currentLayout = () => Object.hasOwn(LAYOUT_NAMES, state.patchesLayout) ? state.patchesLayout : 'list';
@@ -1640,7 +1659,7 @@ for (const item of viewItems) item.addEventListener('click', () => {
 
 function queueClock() {
   const queue = state.queue || {};
-  $('queueUpdated').textContent = queue.refreshing ? queue.loaded ? t('Refreshing…') : t('Loading from Gerrit…') : !queue.refreshedAt ? t('Not loaded yet') : (() => {
+  $('queueUpdated').textContent = queue.sendingBuild ? t('Sending BUILD…') : queue.refreshing ? queue.loaded ? t('Refreshing…') : t('Loading from Gerrit…') : !queue.refreshedAt ? t('Not loaded yet') : (() => {
     const minutes = Math.round((Date.now() - Date.parse(queue.refreshedAt)) / 60000);
     return minutes < 1 ? t('Updated just now') : minutes < 60 ? t('Updated {n} min ago', { n: minutes }) : minutes < 1440 ? t('Updated {n} h ago', { n: Math.round(minutes / 60) }) :
       t('Updated {date}', { date: shortDate(queue.refreshedAt) });
@@ -1671,6 +1690,7 @@ function renderQueue(tab) {
   $('queueAuthors').title = authors.length ? t('Authors: {names}', { names: authors.join(', ') }) : t('Choose whose changes the list shows.');
   $('queueAuthors').setAttribute('aria-label', authors.length ? t('Authors: {names}', { names: authors.join(', ') }) : t('Filter by author'));
   if (!$('queueAuthorsMenu').hidden) renderAuthorsMenu(tab);
+  if (!$('queueActionsMenu').hidden) renderActionsMenu(tab);
   renderViewMenu();
   // One message at a time: what blocks the list first, then a failed refresh,
   // then a change that could not be added for review.

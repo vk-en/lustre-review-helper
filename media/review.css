@@ -401,6 +401,18 @@ button.queue-tool[data-on="true"] { background: color-mix(in srgb, var(--vscode-
 .queue-updated { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85em; color: var(--vscode-descriptionForeground); }
 .queue-filter, .queue-view { flex-shrink: 0; }
 .queue-view-menu { width: min(290px, calc(100vw - 40px)); }
+.queue-actions-menu { width: min(270px, calc(100vw - 40px)); }
+.queue-actions-menu button { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 6px; border-radius: 4px; text-align: left; background: transparent; color: inherit; }
+.queue-actions-menu button svg { flex-shrink: 0; width: 16px; height: 16px; margin-top: 1px; color: var(--vscode-textLink-foreground); }
+.queue-actions-menu button:not([aria-disabled="true"]):is(:hover, :focus-visible) { background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground)); color: var(--vscode-menu-selectionForeground, inherit); outline: none; }
+.queue-actions-menu button:not([aria-disabled="true"]):is(:hover, :focus-visible) :is(svg, small) { color: inherit; }
+/* Only the command is grey: the line below it says why. */
+.queue-actions-menu button[aria-disabled="true"] { background: transparent; cursor: default; }
+.queue-actions-menu button[aria-disabled="true"] :is(svg, .view-option > span) { opacity: .45; }
+.queue-actions-menu button[aria-disabled="true"] svg { color: inherit; }
+/* The menu focuses its command when it opens: that alone shows no hint. */
+.queue-actions-menu [role="tooltip"] { top: calc(100% + 10px); bottom: auto; left: 0; right: 0; width: auto; max-width: none; }
+.queue-actions-menu .button-tip:focus-within:not(:hover) button:not(:focus-visible) + [role="tooltip"] { display: none; }
 .queue-view-menu button { display: flex; align-items: flex-start; gap: 8px; padding: 6px; border-radius: 4px; text-align: left; background: transparent; color: inherit; }
 .queue-view-menu button:hover, .queue-view-menu button:focus-visible { background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground)); color: var(--vscode-menu-selectionForeground, inherit); outline: none; }
 .queue-view-menu button[aria-checked="true"] .diff-check { visibility: visible; }

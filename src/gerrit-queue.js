@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { fileLock } = require('./file-lock');
 const { runGerrit } = require('./gerrit-cli');
+const { buildRequest, lastWordIsBuild, lastWords } = require('./gerrit-build');
 const { t } = require('./l10n');
 
 // The changes where the Gerrit account is a reviewer, for the Waiting Review
@@ -68,11 +69,14 @@ async function latestSnapshot(dataDir) {
   catch { throw new Error(t('gerrit-dashboard saved unreadable review data. Update gerrit-dashboard, then refresh.')); }
 }
 
-async function readTimeline(binary, number, cwd, { signal, timeout = 30000 } = {}) {
-  const stdout = await runGerrit(binary, ['comments', `${ORIGIN}/${number}`, '--all', '--no-context', '--timeline'], cwd,
+// What was said on a change: every comment, or the change messages with a vote or a text.
+async function readComments(kind, binary, number, cwd, { signal, timeout = 30000 } = {}) {
+  const stdout = await runGerrit(binary, ['comments', `${ORIGIN}/${number}`, '--all', '--no-context', kind], cwd,
     { signal, timeout, maxBuffer: 8 * 1024 * 1024 }).catch(error => { throw error.configuration ? error : new Error('Could not read Gerrit comments.'); });
   try { return JSON.parse(stdout); } catch { throw new Error('Gerrit CLI returned invalid comments.'); }
 }
+const readTimeline = (...args) => readComments('--timeline', ...args);
+const readMessages = (...args) => readComments('--messages', ...args);
 
 // The newest comment by the owner after my last message, from a timeline.
 // Patchset-level replies count: Gerrit keeps reply text as such a comment.
@@ -120,10 +124,10 @@ function change(record, me, project) {
   const negative = review.neg === true || votes.some(vote => vote.value < 0);
   const voteThreshold = integer(review.threshold, 0) ?? (record.backport === true ? 1 : READY_VOTES);
   const passed = typeof review.pass === 'boolean' ? review.pass : votes.filter(vote => vote.value > 0).length >= voteThreshold;
-  const ci = ciState(record);
+  const ci = ciState(record), buildAt = gerritTime(record.build?.when);
   return { number, ps, subject: text(record.subject) || `Change ${number}`, owner: text(record.owner, 200), branch: text(record.branch, 200),
     updated: gerritTime(record.updated), psCreated: gerritTime(record.ps_created), reviewed, myVote, ...(myPs ? { myPs } : {}),
-    ...(prior ? { prior } : {}), ...(mine ? { lastMine: mine } : {}), ...ci, votes,
+    ...(prior ? { prior } : {}), ...(mine ? { lastMine: mine } : {}), ...ci, ...(buildAt ? { buildAt } : {}), votes,
     unresolved: integer(record.unresolved, 0) || 0, plusOther: others.some(vote => vote.value > 0), negOther: others.some(vote => vote.value < 0),
     voteThreshold, ready: ci.ci === 'passed' && passed && !negative && !record.blockers?.length };
 }
@@ -181,14 +185,16 @@ function classify(snapshot, project) {
   // owner is only under carry, with every role it has there.
   const records = groups => Object.values(groups && typeof groups === 'object' ? groups : {}).flatMap(list => Array.isArray(list) ? list : []);
   const carried = records(snapshot.carry).filter(record => Array.isArray(record?.roles) && record.roles.includes('review'));
-  const seen = new Set(), waiting = [], progress = [];
+  const seen = new Map(), waiting = [], progress = [];
   for (const record of [...records(snapshot.reviews), ...carried]) {
     const item = change(record, me, project);
     if (!item || seen.has(item.number)) continue;
-    seen.add(item.number);
+    seen.set(item.number, record);
     (item.reviewed ? progress : waiting).push(item);
   }
-  return { account: text(snapshot.self.name, 200) || text(snapshot.self.username, 200), waiting, progress };
+  return { account: text(snapshot.self.name, 200) || text(snapshot.self.username, 200), waiting, progress,
+    // A listed change, had my last message on it been the one of this time, or none.
+    asOf: (number, at) => { const found = seen.get(number); return change({ ...found, activity: { ...found.activity, me: at } }, me, project); } };
 }
 
 // Saved entries are re-checked on load: the file is shared by every window.
@@ -205,7 +211,7 @@ function restore(item) {
     return at && count ? [{ author: text(entry.author, 200) || 'Gerrit user', signature: text(entry.signature, 200), count, at }] : [];
   });
   return { number, ps, subject: text(item.subject) || `Change ${number}`, owner: text(item.owner, 200), branch: text(item.branch, 200),
-    ...Object.fromEntries(['updated', 'psCreated', 'lastMine', 'replyAt'].map(key => [key, iso(item[key])]).filter(([, value]) => value)),
+    ...Object.fromEntries(['updated', 'psCreated', 'lastMine', 'lastMessage', 'replyAt', 'buildAt', 'buildAsked'].map(key => [key, iso(item[key])]).filter(([, value]) => value)),
     myVote: Number.isSafeInteger(item.myVote) ? Math.max(-2, Math.min(2, item.myVote)) : 0, ...(integer(item.myPs) ? { myPs: item.myPs } : {}),
     ...(prior ? { prior } : {}), ci: item.ci, build: STEPS.includes(item.build) ? item.build : 'none', tests: STEPS.includes(item.tests) ? item.tests : 'none',
     failedTests: (Array.isArray(item.failedTests) ? item.failedTests : []).map(name => text(name, 120)).filter(Boolean).slice(0, 5),
@@ -224,9 +230,11 @@ function restoreProject(entry) {
 
 async function mapLimit(items, limit, fn) {
   let next = 0;
+  const results = [];
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) await fn(items[next++]);
+    while (next < items.length) { const at = next++; results[at] = await fn(items[at]); }
   }));
+  return results;
 }
 
 // The lists after a review of this patchset was published: only its card
@@ -234,14 +242,20 @@ async function mapLimit(items, limit, fn) {
 function publishedReview(saved, number, patchset, at) {
   const item = saved && [...saved.waiting, ...saved.progress].find(entry => entry.number === number);
   if (!item || item.ps !== patchset) return undefined;
-  const updated = finish({ ...item, reviewed: true, myPs: patchset, lastMine: at, replyAt: undefined, replyUnknown: false });
+  const updated = finish({ ...item, reviewed: true, myPs: patchset, lastMine: at, lastMessage: undefined, replyAt: undefined, replyUnknown: false });
   return { ...saved, waiting: saved.waiting.filter(entry => entry.number !== number),
     progress: [...saved.progress.filter(entry => entry.number !== number), updated].sort(order.progress) };
 }
 
+// The lists after BUILD was sent on this patchset. The change stays where it is.
+function requestedBuild(saved, number, patchset, at) {
+  const ask = items => items.map(item => item.number === number && item.ps === patchset ? { ...item, buildAsked: at } : item);
+  return saved && { ...saved, waiting: ask(saved.waiting), progress: ask(saved.progress) };
+}
+
 class GerritQueue {
-  constructor({ file, dataDir, findDashboard, findGerrit, changed = () => {}, refresh = refreshDashboard, timeline = readTimeline, now = Date.now }) {
-    Object.assign(this, { file, dataDir, findDashboard, findGerrit, changed, refreshCommand: refresh, timeline, now });
+  constructor({ file, dataDir, findDashboard, findGerrit, changed = () => {}, refresh = refreshDashboard, timeline = readTimeline, messages = readMessages, now = Date.now }) {
+    Object.assign(this, { file, dataDir, findDashboard, findGerrit, changed, refreshCommand: refresh, timeline, messages, now });
     this.projects = {};
     this.pending = new Map();
     this.errors = new Map();
@@ -305,6 +319,19 @@ class GerritQueue {
     return this.get(project);
   }
 
+  // The lists as Gerrit has them now, for an action on their changes.
+  async current(project, cwd) {
+    const from = this.now();
+    for (;;) {
+      // A refresh already under way can be an automatic one that finds nothing due.
+      const joined = this.pending.has(project);
+      await this.refresh(project, cwd);
+      const data = this.get(project);
+      if (!data.error && data.loaded && Date.parse(data.refreshedAt) > from - 20000) return data;
+      if (!joined) throw new Error(data.error || t('Could not read your reviews from Gerrit. Check the Gerrit connection in AI Settings, then refresh.'));
+    }
+  }
+
   async run(project, cwd, auto = false) {
     const dashboard = await this.findDashboard().catch(() => {
       throw Object.assign(new Error(t('Install gerrit-dashboard to list the changes where you are a reviewer. See AI Settings → Utilities.')), { code: 'dashboard' });
@@ -325,34 +352,50 @@ class GerritQueue {
       await this.refreshCommand(dashboard, { dataDir, project, cwd });
       const result = classify(await latestSnapshot(dataDir), project);
       // Comments, read again only for changes updated since the last refresh:
-      // owner replies for In progress, and other people's AI reviews of the
-      // current patchset for both lists.
+      // owner replies for In progress, and other people's AI reviews and an
+      // unanswered BUILD of the current patchset for both lists.
       const known = new Map([...(previous?.waiting || []), ...(previous?.progress || [])].map(item => [item.number, item]));
       const gerrit = await this.findGerrit().catch(() => undefined);
-      await mapLimit([...result.waiting, ...result.progress], 5, async item => {
+      // My own BUILD is no review: the change counts as of what I said before it.
+      const before = (item, at) => ({ ...result.asOf(item.number, at), lastMessage: item.lastMine });
+      const items = await mapLimit([...result.waiting, ...result.progress], 5, async item => {
         const old = known.get(item.number);
-        if (old && old.aiChecked && !old.replyUnknown && old.ps === item.ps && old.updated === item.updated && old.lastMine === item.lastMine) {
-          if (item.reviewed && old.replyAt) item.replyAt = old.replyAt;
-          if (old.aiOthers) item.aiOthers = old.aiOthers;
-          item.aiChecked = true;
-          return;
+        if (old && old.aiChecked && !old.replyUnknown && old.ps === item.ps && old.updated === item.updated && (old.lastMessage || old.lastMine) === item.lastMine) {
+          const next = old.lastMessage ? before(item, old.lastMine) : item;
+          if (next.reviewed && old.replyAt) next.replyAt = old.replyAt;
+          if (old.aiOthers) next.aiOthers = old.aiOthers;
+          if (old.buildAsked) next.buildAsked = old.buildAsked;
+          next.aiChecked = true;
+          return next;
         }
-        if (!gerrit) { item.replyUnknown = true; return; }
+        if (!gerrit) { item.replyUnknown = true; return item; }
+        let next = item;
         try {
           const data = await this.timeline(gerrit, item.number, cwd);
-          const reply = item.reviewed ? ownerReply(data, item.owner, item.lastMine) : undefined;
-          if (reply) item.replyAt = reply;
-          const others = aiReviews(data, item.ps).filter(review => review.author !== result.account)
+          if (lastWordIsBuild(data, result.account, item.lastMine)) {
+            const earlier = old?.lastMine < item.lastMine && !lastWordIsBuild(data, result.account, old.lastMine) ? old.lastMine : undefined;
+            const said = [lastWords(data, await this.messages(gerrit, item.number, cwd), result.account), earlier].filter(Boolean).sort().at(-1);
+            if (said !== item.lastMine) next = before(item, said);
+          }
+          const reply = next.reviewed ? ownerReply(data, next.owner, next.lastMine) : undefined;
+          if (reply) next.replyAt = reply;
+          const others = aiReviews(data, next.ps).filter(review => review.author !== result.account)
             .map(({ author, signature, count, at }) => ({ author, signature, count, at }));
-          if (others.length) item.aiOthers = others;
-          item.aiChecked = true;
-        } catch { item.replyUnknown = true; }
+          if (others.length) next.aiOthers = others;
+          const asked = ['failed', 'none'].includes(next.build) && buildRequest(data, next.ps, next.buildAt);
+          if (asked) next.buildAsked = asked;
+          next.aiChecked = true;
+        } catch { next.replyUnknown = true; }
+        return next;
       });
       const entry = { refreshedAt: new Date(this.now()).toISOString(), readAt, account: result.account,
-        waiting: result.waiting.map(finish).sort(order.waiting), progress: result.progress.map(finish).sort(order.progress) };
-      // Reviews published while Gerrit was read are not in what it said.
-      await this.save(project, saved => (saved?.progress || []).filter(item => item.lastMine > readAt)
-        .reduce((next, item) => publishedReview(next, item.number, item.ps, item.lastMine) || next, entry));
+        waiting: items.filter(item => !item.reviewed).map(finish).sort(order.waiting), progress: items.filter(item => item.reviewed).map(finish).sort(order.progress) };
+      // Reviews and BUILD sent while Gerrit was read are not in what it said.
+      await this.save(project, saved => {
+        const published = (saved?.progress || []).filter(item => item.lastMine > readAt).reduce((next, item) => publishedReview(next, item.number, item.ps, item.lastMine) || next, entry);
+        return [...(saved?.waiting || []), ...(saved?.progress || [])].filter(item => item.buildAsked > readAt)
+          .reduce((next, item) => requestedBuild(next, item.number, item.ps, item.buildAsked), published);
+      });
     } finally { await release(); }
   }
 
@@ -381,6 +424,12 @@ class GerritQueue {
   // without waiting for the next refresh.
   async markReviewed(project, number, patchset) {
     await this.save(project, saved => publishedReview(saved, number, patchset, new Date(this.now()).toISOString()));
+    this.changed();
+  }
+
+  // BUILD just sent from this window: Jenkins has not answered it yet.
+  async markBuild(project, number, patchset) {
+    await this.save(project, saved => requestedBuild(saved, number, patchset, new Date(this.now()).toISOString()));
     this.changed();
   }
 }

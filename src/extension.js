@@ -25,13 +25,14 @@ const { GlobalStatistics } = require('./global-statistics');
 const { PublicationRegistry, UNCONFIRMED } = require('./publication-registry');
 const { GERRIT_URL, findGerrit, configFile: gerritConfigFile, probe: probeGerrit, GerritConnection, botName } = require('./gerrit');
 const { GerritPatches } = require('./gerrit-patches');
-const { removeWorkFolder } = require('./gerrit-cli');
+const { draftsOnly, removeWorkFolder } = require('./gerrit-cli');
 const { repositoryProject } = require('./gerrit-project');
 const { GerritQueue, filters: queueFilterState, chosenAuthors, FILTERS: QUEUE_FILTERS, DEFAULT_FILTERS: QUEUE_DEFAULTS, readTimeline, aiReviews, latestState, AUTO_REFRESH } = require('./gerrit-queue');
+const { needsBuild, waitsForBuild, sendBuilds } = require('./gerrit-build');
 const { GerritLinks, readChange, changeDetails, readPatchsetFiles, searchChanges } = require('./gerrit-links');
 const { cleanupPlan } = require('./history-cleanup');
 const { reviewSignature } = require('./signature');
-const { GerritPublication, draftsOnly } = require('./publication');
+const { GerritPublication } = require('./publication');
 const { migrateStorage } = require('./migrate');
 const l10n = require('./l10n');
 const { t, tn } = l10n;
@@ -321,10 +322,33 @@ async function activate(context) {
   const queueView = () => {
     const project = projectInfo?.project, data = queue.get(project), patches = gerritPatches.get();
     const chosen = new Map(patches.items.map(item => [item.number, item.patchset])), adding = new Set(patches.adding);
-    const decorate = item => ({ ...item, selected: chosen.get(item.number) === item.ps, adding: adding.has(item.number), ...queueMarks(project, item) });
-    return { project, projectError: projectInfo?.error, installed: dashboardStatus.status, refreshing: data.refreshing, error: data.error, errorCode: data.errorCode,
+    const decorate = item => ({ ...item, selected: chosen.get(item.number) === item.ps, adding: adding.has(item.number),
+      buildAsked: waitsForBuild(item) ? item.buildAsked : undefined, canBuild: needsBuild(item), ...queueMarks(project, item) });
+    return { project, projectError: projectInfo?.error, installed: dashboardStatus.status, refreshing: data.refreshing, sendingBuild: !!project && sendingBuild === project, error: data.error, errorCode: data.errorCode,
       loaded: data.loaded, refreshedAt: data.refreshedAt, account: data.account, waiting: data.waiting.map(decorate), progress: data.progress.map(decorate) };
   };
+  // BUILD for the changes ticked in a list, from its Actions menu: those the
+  // list says need one, as long as Gerrit still says so.
+  let sendingBuild;
+  async function sendBuild({ project, tab, changes }) {
+    const asked = new Set((Array.isArray(changes) ? changes : []).map(change => `${change?.number}/${change?.ps}`));
+    const ticked = new Set(gerritPatches.get().items.map(patch => `${patch.number}/${patch.patchset}`));
+    const chosen = project && project === projectInfo?.project && ['waiting', 'progress'].includes(tab) ?
+      queue.get(project)[tab].filter(item => [asked, ticked].every(set => set.has(`${item.number}/${item.ps}`)) && needsBuild(item)) : [];
+    if (sendingBuild || !chosen.length) { update(); return; }
+    sendingBuild = project; update();
+    try {
+      const results = await sendBuilds({ queue, project, cwd: selectedRepository.path, changes: chosen.map(({ number, ps }) => ({ number, ps })),
+        lock: path.join(context.globalStorageUri.fsPath, 'gerrit-build'), find: findGerritCli, check: gerritReady, log: line => output.appendLine(line) });
+      const list = (result, words = ({ number }) => `#${number}`) => results.filter(entry => entry.result === result).map(words).join(', ');
+      const sent = list('sent'), left = list('left', ({ number, reason }) => `#${number} (${reason})`), failed = list('failed'), unknown = list('unknown');
+      const text = [sent && t('BUILD sent to {list}.', { list: sent }), left && t('Left alone: {list}.', { list: left }),
+        failed && t('Not sent to {list}. Check the Gerrit connection and try again.', { list: failed }),
+        unknown && t('Gerrit did not answer for {list}, so BUILD may be there already. Check the change in Gerrit before sending it again.', { list: unknown })].filter(Boolean).join(' ');
+      output.appendLine(text);
+      if (!disposed) void vscode.window[failed || unknown ? 'showWarningMessage' : 'showInformationMessage'](text);
+    } finally { sendingBuild = undefined; update(); }
+  }
   // Other people's AI reviews of the patchset a Gerrit report reviewed, shown
   // under Publish. Read when the report is shown, at most once a minute.
   const otherAi = new Map();
@@ -1617,6 +1641,7 @@ async function activate(context) {
             await gerritPatches.addChange(item.number, item.ps);
             break;
           }
+          case 'sendBuild': await sendBuild(message); break;
           case 'openCommitChange': {
             const commit = message.repository === selectedRepository?.id ? shown().find(entry => entry.sha === message.sha) : undefined;
             const link = commit && linkOf(commit);

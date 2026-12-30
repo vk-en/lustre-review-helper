@@ -206,6 +206,9 @@ review, an **owner reply**, still waiting for the author, or your own +1.
 - Choose **List**, **Cards** or **Groups**.
 - Two filters work together: by state, such as running CI, and **by author**,
   with colored dots that tell how each author's changes are doing.
+- **Actions** work on the ticked changes. **Send Build** posts the comment
+  `BUILD`, which makes Jenkins build again, only where the build failed or never
+  started.
 - The lists refresh by themselves every five minutes, shared by all windows
   of the project.
 

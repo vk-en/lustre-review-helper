@@ -4,13 +4,12 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { artifact, readFindings } = require('./service');
 const { gerritTarget, resultKey } = require('./review-targets');
-const { ORIGIN, gerritEnvironment } = require('./gerrit-cli');
+const { ORIGIN, gerritEnvironment, draftsOnly } = require('./gerrit-cli');
 const { UNCONFIRMED } = require('./publication-registry');
 const { t } = require('./l10n');
 
 const active = run => ['running', 'cancelling'].includes(run.status);
 const uncertain = () => Object.assign(new Error(t('Publication status is uncertain. Check the patch in Gerrit before retrying.')), { uncertain: true });
-const draftsOnly = env => !['', 'full'].includes((env.GERRIT_CLI_MODE || '').trim().toLowerCase());
 
 async function postTarget(service, id, key) {
   const run = service.get(id);
@@ -190,4 +189,4 @@ class GerritPublication {
   }
 }
 
-module.exports = { GerritPublication, postTarget, draftsOnly };
+module.exports = { GerritPublication, postTarget };

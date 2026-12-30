@@ -212,7 +212,8 @@ host. The existing lreview backend depends on POSIX process groups and
   One **Refresh** reads both lists with `gerrit-dashboard refresh --projects
   <project>` in the extension's own data directory, then reads
   `gerrit comments --all --no-context --timeline` only for changes updated
-  since the last refresh, to find owner replies and other people's AI reviews. A refresh takes about
+  since the last refresh, to find owner replies, other people's AI reviews and
+  a `BUILD` that Jenkins has not answered. A refresh takes about
   ten seconds; the first look at a project loads it. After that the lists
   refresh by themselves every five minutes, in one window of the project
   only: whichever window's timer comes first refreshes, the others skip while
@@ -259,7 +260,24 @@ host. The existing lreview backend depends on POSIX process groups and
   signature and the number of comments. The external-link icon opens the change in Gerrit. Hover a change
   for its details in color: patchsets, owner reply, build and tests with
   failed test names, every vote, AI review state, branch and unresolved
-  comments. The eye icon beside the filters chooses the view for both lists,
+  comments. The prompt icon beside the eye holds the actions for the ticked
+  changes of the open list; changes that the filters hide are left out. Without
+  ticked changes an action is grey, and the line below it says why. **Send
+  Build** posts the comment `BUILD` with `gerrit message`, under your Gerrit
+  account and without a vote: Jenkins then builds the patchset again. It goes
+  only to changes whose build failed, was aborted or never started. The lists
+  are read from Gerrit again right before, so a change that is built or building
+  by now, or has a newer patchset, is left alone, and a message names it with the
+  reason. A build that waits in the Jenkins queue looks like one that never
+  started, since Jenkins says nothing until it begins. Until Jenkins answers, a
+  change shows **BUILD sent** with its age and gets no second one, whoever sent
+  the first, for up to six hours. When the answer from Gerrit is lost, the
+  comments of the change are read to see whether `BUILD` arrived. Better send it
+  to no more than 5–6 changes at a time, since every build loads the shared
+  servers. Your own `BUILD` does not count as a review: the change stays in its
+  list, and a new patchset or an owner reply stays marked. Agents cannot send it.
+  With `GERRIT_CLI_MODE` other than `full` it is refused, since a draft starts no
+  build. The eye icon beside the filters chooses the view for both lists,
   each menu item with a small picture of it:
   **List** (two lines per change), **Cards** (all details at a glance) or
   **Groups** (one line per change, In progress grouped by kind and Waiting
