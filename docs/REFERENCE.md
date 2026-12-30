@@ -217,7 +217,15 @@ host. The existing lreview backend depends on POSIX process groups and
   running build or tests, ready for landing and a −1 from another reviewer.
   By default unfinished CI is hidden in both, and your +1 in In progress.
   **Reset** restores these defaults; **Show all** under the list clears the
-  filter. Ready for landing means CI passed, the change meets its Code-Review
+  filter and the choice of authors. The person icon beside it chooses the
+  authors: with none ticked the list shows everyone's changes, otherwise only
+  those of the ticked ones. Both filters work together: a change is listed when
+  it passes both. The number beside a name is how many of the author's changes
+  the other filter leaves; authors with none are last and grey. A chosen author
+  stays in the menu when their last change is gone. The icon is
+  highlighted and shows how many authors are chosen, and the line under the list
+  says so too. Each list and project keeps its own choice, also across
+  restarts. Ready for landing means CI passed, the change meets its Code-Review
   threshold and the dashboard lists no blockers. The default threshold is two
   reviewers for a native patch and one for a backport. The tab
   counters show the changes listed in Waiting Review and the changes updated
@@ -238,7 +246,7 @@ host. The existing lreview backend depends on POSIX process groups and
   signature and the number of comments. The external-link icon opens the change in Gerrit. Hover a change
   for its details in color: patchsets, owner reply, build and tests with
   failed test names, every vote, AI review state, branch and unresolved
-  comments. The eye icon beside the filter chooses the view for both lists,
+  comments. The eye icon beside the filters chooses the view for both lists,
   each menu item with a small picture of it:
   **List** (two lines per change), **Cards** (all details at a glance) or
   **Groups** (one line per change, In progress grouped by kind and Waiting

@@ -446,6 +446,12 @@
  "Last refresh: {date}": "上次刷新：{date}",
  "Filter the list: {n} hidden": "筛选列表：已隐藏 {n} 个",
  "Filter the list": "筛选列表",
+ "Filter by author": "按作者筛选",
+ "Choose whose changes the list shows.": "选择列表显示谁的变更。",
+ "Authors": "作者",
+ "All authors": "所有作者",
+ "Authors: {names}": "作者：{names}",
+ "Only {name}": "仅 {name}",
  "Choose a Git repository in Local commits.": "请在“本地提交”中选择 Git 仓库。",
  "Install gerrit-dashboard to list the changes where you are a reviewer.": "请安装 gerrit-dashboard 以列出你作为审查者的变更。",
  "Reading your reviews from Gerrit. This takes a few seconds…": "正在从 Gerrit 读取你的审查，需要几秒钟…",
@@ -668,6 +674,9 @@
  },
  "All {n} changes are hidden by the filter": {
   "other": "全部 {n} 个变更都被筛选隐藏"
+ },
+ "Only {n} authors": {
+  "other": "仅 {n} 位作者"
  },
  "{n} hidden by filter": {
   "other": "已被筛选隐藏 {n} 个"

@@ -197,8 +197,8 @@ review, an **owner reply**, still waiting for the author, or your own +1.
   names), Code-Review votes as slots, and whether anyone already posted an AI
   review of it.
 - **Tick a change** to add its current patchset to the next review.
-- Choose **List**, **Cards** or **Groups**, and filter out what you do not
-  need, such as running CI.
+- Choose **List**, **Cards** or **Groups**, filter out what you do not need,
+  such as running CI, and show only the **authors** you choose.
 - The lists refresh by themselves every five minutes, shared by all windows
   of the project.
 

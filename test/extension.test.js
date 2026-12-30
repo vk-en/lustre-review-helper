@@ -393,6 +393,16 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.deepEqual(messages.at(-1).queueFilters.waiting,['ciFailed','ciRunning'],'unknown filters are ignored');
   await receive({type:'queueFilters',tab:'waiting',hidden:['ready']});
   assert.deepEqual(messages.at(-1).queueFilters.waiting,['ready']);
+  // The authors to show: by list and project, beside the filter by state.
+  assert.deepEqual(JSON.parse(JSON.stringify(messages.at(-1).queueAuthors)),{waiting:[],progress:[]});
+  await receive({type:'queueAuthors',project:'fs/lustre-release',tab:'waiting',authors:['Gerrit Author']});
+  await receive({type:'queueAuthors',project:'other/project',tab:'waiting',authors:['Someone']});
+  await receive({type:'queueAuthors',project:'fs/lustre-release',tab:'elsewhere',authors:['Someone']});
+  await receive({type:'queueAuthors',project:'fs/lustre-release',tab:'waiting',authors:'Someone'});
+  assert.deepEqual(JSON.parse(JSON.stringify(messages.at(-1).queueAuthors)),{waiting:['Gerrit Author'],progress:[]},'a late click on another project changes nothing');
+  assert.deepEqual(messages.at(-1).queueFilters.waiting,['ready'],'the other filter stays');
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.get('queueAuthors'))),{'fs/lustre-release':{waiting:['Gerrit Author'],progress:[]}});
+  await receive({type:'queueAuthors',project:'fs/lustre-release',tab:'waiting',authors:[]});
   await receive({type:'queueSelect',number:99999,checked:true});
   assert.equal(messages.at(-1).gerritPatches.items.length,0,'only listed changes can be ticked');
   await receive({type:'queueSelect',number:64086,checked:true});

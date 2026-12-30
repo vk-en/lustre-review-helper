@@ -389,7 +389,9 @@ body.vscode-light, body.vscode-high-contrast-light { --q-note: #0a82a8; }
 .patches-panel .gerrit-patches-card { padding: 0; border: 0; border-radius: 0; }
 /* The open section fills its space, so the filter menu is never cut off below a short list. */
 #gerritPatchesPane { flex: 1; }
-.queue-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+/* The menus open from the right edge of the toolbar, whichever button has them:
+   from its own button a menu would leave a narrow panel. */
+.queue-toolbar { position: relative; display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 button.queue-tool { position: relative; flex: 0 0 26px; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; color: var(--vscode-textLink-foreground); background: transparent; border: 1px solid var(--vscode-panel-border, #45484e); border-radius: 6px; transition: background-color .12s, border-color .12s; }
 button.queue-tool svg { width: 14px; height: 14px; }
 button.queue-tool:not(:disabled):hover { background: color-mix(in srgb, var(--vscode-focusBorder, #3c8fd8) 14%, transparent); border-color: var(--vscode-focusBorder, #3c8fd8); }
@@ -397,7 +399,7 @@ button.queue-tool[data-on="true"] { background: color-mix(in srgb, var(--vscode-
 #queueRefresh.spinning svg { animation: queue-spin .9s linear infinite; }
 @keyframes queue-spin { to { transform: rotate(360deg); } }
 .queue-updated { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85em; color: var(--vscode-descriptionForeground); }
-.queue-filter, .queue-view { position: relative; flex-shrink: 0; }
+.queue-filter, .queue-view { flex-shrink: 0; }
 .queue-view-menu { width: min(290px, calc(100vw - 40px)); }
 .queue-view-menu button { display: flex; align-items: flex-start; gap: 8px; padding: 6px; border-radius: 4px; text-align: left; background: transparent; color: inherit; }
 .queue-view-menu button:hover, .queue-view-menu button:focus-visible { background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground)); color: var(--vscode-menu-selectionForeground, inherit); outline: none; }
@@ -422,6 +424,11 @@ button.queue-tool[data-on="true"] { background: color-mix(in srgb, var(--vscode-
 label.queue-filter-option { display: flex; align-items: center; gap: 8px; margin: 0; padding: 5px 6px; border-radius: 4px; font-weight: 400; cursor: pointer; }
 label.queue-filter-option:hover { background: var(--vscode-list-hoverBackground); }
 .queue-filter-option input { width: 14px; height: 14px; padding: 0; margin: 0; flex-shrink: 0; accent-color: var(--vscode-button-background); }
+/* Many authors scroll; everyone's changes are the first choice, apart from the names. */
+.queue-authors { max-height: min(300px, 60vh); overflow-y: auto; }
+.queue-authors label:first-child { margin-bottom: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--vscode-panel-border); border-radius: 4px 4px 0 0; }
+.queue-author { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-author-none { color: var(--vscode-descriptionForeground); }
 .queue-filter-n { margin-left: auto; padding-left: 6px; font-size: .85em; font-variant-numeric: tabular-nums; color: var(--vscode-descriptionForeground); }
 .queue-filter-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding: 7px 6px 2px; border-top: 1px solid var(--vscode-panel-border); font-size: .85em; color: var(--vscode-descriptionForeground); }
 .queue-filter-footer button.link, .queue-hidden-note button.link, #queueMessage button.link { display: inline; width: auto; padding: 0; }

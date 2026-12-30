@@ -447,6 +447,12 @@
  "Last refresh: {date}": "Letzte Aktualisierung: {date}",
  "Filter the list: {n} hidden": "Liste filtern: {n} ausgeblendet",
  "Filter the list": "Liste filtern",
+ "Filter by author": "Nach Autor filtern",
+ "Choose whose changes the list shows.": "Wählen Sie, wessen Änderungen die Liste zeigt.",
+ "Authors": "Autoren",
+ "All authors": "Alle Autoren",
+ "Authors: {names}": "Autoren: {names}",
+ "Only {name}": "Nur {name}",
  "Choose a Git repository in Local commits.": "Wählen Sie unter „Lokale Commits“ ein Git-Repository.",
  "Install gerrit-dashboard to list the changes where you are a reviewer.": "Installieren Sie gerrit-dashboard, um die Änderungen aufzulisten, bei denen Sie Reviewer sind.",
  "Reading your reviews from Gerrit. This takes a few seconds…": "Ihre Reviews werden aus Gerrit gelesen. Das dauert einige Sekunden…",
@@ -697,6 +703,10 @@
  "All {n} changes are hidden by the filter": {
   "one": "Die {n} Änderung ist durch den Filter ausgeblendet",
   "other": "Alle {n} Änderungen sind durch den Filter ausgeblendet"
+ },
+ "Only {n} authors": {
+  "one": "Nur {n} Autor",
+  "other": "Nur {n} Autoren"
  },
  "{n} hidden by filter": {
   "one": "{n} durch Filter ausgeblendet",

@@ -375,5 +375,12 @@ function filters(saved) {
   return result;
 }
 
-module.exports = { GerritQueue, classify, finish, ownerReply, aiReviews, gerritTime, refreshDashboard, readTimeline, latestSnapshot, filters,
+// Whose changes each list of a project shows, by name; none chosen: everyone's.
+function chosenAuthors(saved, project) {
+  const own = saved && Object.hasOwn(saved, project) ? saved[project] : undefined;
+  return Object.fromEntries(Object.keys(FILTERS).map(tab => [tab,
+    [...new Set((Array.isArray(own?.[tab]) ? own[tab] : []).map(name => text(name, 200)).filter(Boolean))].slice(0, 100)]));
+}
+
+module.exports = { GerritQueue, classify, finish, ownerReply, aiReviews, gerritTime, refreshDashboard, readTimeline, latestSnapshot, filters, chosenAuthors,
   FILTERS, DEFAULT_FILTERS, READY_VOTES, AUTO_REFRESH };

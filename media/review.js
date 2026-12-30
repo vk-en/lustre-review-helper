@@ -1057,11 +1057,22 @@ const QUEUE_GROUPS = {
 // Collapsed groups are a per-view convenience, kept across reloads of the view.
 const ui = { collapsed: {}, ...(vscode.getState() || {}) };
 const saveUi = () => vscode.setState(ui);
-let displayedQueue, displayedFilterOptions;
+let displayedQueue, displayedFilterOptions, displayedAuthors;
 const queueTab = () => ['waiting', 'progress'].includes(state.patchesTab) ? state.patchesTab : undefined;
 const hiddenKeys = tab => state.queueFilters?.[tab] || [];
 const queueList = tab => state.queue?.[tab] || [];
-const visibleQueue = tab => queueList(tab).filter(item => !hiddenKeys(tab).some(key => item[key]));
+const chosenAuthors = tab => state.queueAuthors?.[tab] || [];
+// A list shows the changes that pass both: the filter by state and the one by author.
+const byState = (tab, items = queueList(tab)) => items.filter(item => !hiddenKeys(tab).some(key => item[key]));
+const byAuthor = (tab, items = queueList(tab)) => { const chosen = chosenAuthors(tab); return chosen.length ? items.filter(item => chosen.includes(item.owner)) : items; };
+const visibleQueue = tab => byAuthor(tab, byState(tab));
+// The authors of a list and how many of their changes the filter by state
+// leaves, most first. A chosen author stays without any, to be taken back.
+function authorCounts(tab) {
+  const counts = new Map([...chosenAuthors(tab), ...queueList(tab).map(item => item.owner).filter(Boolean)].map(name => [name, 0]));
+  for (const { owner } of byState(tab)) if (counts.has(owner)) counts.set(owner, counts.get(owner) + 1);
+  return [...counts].sort(([a, m], [b, n]) => n - m || a.localeCompare(b, LOCALE));
+}
 const freshItem = item => item.kind === 'newps' || item.kind === 'replied';
 
 const QICONS = {
@@ -1475,8 +1486,37 @@ function queueProblem(queue) {
   }
 }
 
+// The menus above the list. One is open at a time; Escape, a click elsewhere
+// and another tab close it.
+const QUEUE_MENUS = ['queueView', 'queueAuthors', 'queueFilter'];
+function closeMenus(focus) {
+  for (const id of QUEUE_MENUS) {
+    if ($(`${id}Menu`).hidden) continue;
+    $(`${id}Menu`).hidden = true;
+    $(id).setAttribute('aria-expanded', 'false');
+    if (focus) $(id).focus();
+  }
+}
+function queueMenu(id, render, first) {
+  const menu = $(`${id}Menu`);
+  on(id, 'click', event => {
+    event.stopPropagation();
+    const open = menu.hidden;
+    closeMenus();
+    if (!open) return;
+    menu.hidden = false;
+    $(id).setAttribute('aria-expanded', 'true');
+    render(queueTab());
+    menu.querySelector(first)?.focus({ preventScroll: true });
+  });
+  menu.addEventListener('click', event => event.stopPropagation());
+  menu.addEventListener('keydown', event => { if (event.key === 'Escape') { event.stopPropagation(); closeMenus(true); } });
+}
+document.addEventListener('click', () => closeMenus());
+
 function renderFilterMenu(tab) {
-  const hidden = new Set(hiddenKeys(tab)), items = queueList(tab);
+  // Of the chosen authors only, as the list.
+  const hidden = new Set(hiddenKeys(tab)), items = byAuthor(tab);
   const signature = JSON.stringify([tab, items.map(item => QUEUE_FILTERS[tab].map(([key]) => !!item[key]))]);
   if (signature !== displayedFilterOptions) {
     $('queueFilterOptions').replaceChildren(...QUEUE_FILTERS[tab].map(([key, label]) => {
@@ -1498,25 +1538,7 @@ function renderFilterMenu(tab) {
   $('queueFilterHidden').textContent = count ? tn(count, '{n} hidden', '{n} hidden') : t('Nothing hidden');
   $('queueFilterReset').disabled = hidden.size === defaults.length && defaults.every(key => hidden.has(key));
 }
-function closeFilter(focus) {
-  if ($('queueFilterMenu').hidden) return;
-  $('queueFilterMenu').hidden = true;
-  $('queueFilter').setAttribute('aria-expanded', 'false');
-  if (focus) $('queueFilter').focus();
-}
-on('queueFilter', 'click', event => {
-  event.stopPropagation();
-  const open = $('queueFilterMenu').hidden;
-  if (!open) { closeFilter(); return; }
-  closeView();
-  $('queueFilterMenu').hidden = false;
-  $('queueFilter').setAttribute('aria-expanded', 'true');
-  renderFilterMenu(queueTab());
-  $('queueFilterOptions').querySelector('input')?.focus({ preventScroll: true });
-});
-$('queueFilterMenu').addEventListener('click', event => event.stopPropagation());
-$('queueFilterMenu').addEventListener('keydown', event => { if (event.key === 'Escape') { event.stopPropagation(); closeFilter(true); } });
-document.addEventListener('click', () => closeFilter());
+queueMenu('queueFilter', renderFilterMenu, 'input');
 const setFilter = hidden => {
   const tab = queueTab(); if (!tab) return;
   state.queueFilters = { ...state.queueFilters, [tab]: hidden };
@@ -1524,7 +1546,47 @@ const setFilter = hidden => {
   renderPatches();
 };
 on('queueFilterReset', 'click', () => setFilter([...(state.queueDefaults?.[queueTab()] || [])]));
-on('queueShowAll', 'click', () => setFilter([]));
+function renderAuthorsMenu(tab) {
+  const authors = authorCounts(tab), chosen = chosenAuthors(tab), options = $('queueAuthorsOptions');
+  const signature = JSON.stringify([tab, authors]);
+  if (signature !== displayedAuthors) {
+    const focused = options.contains(document.activeElement) ? document.activeElement.dataset.author : undefined;
+    const option = (author, label, count) => {
+      const row = element('label', undefined, `queue-filter-option${count === 0 ? ' queue-author-none' : ''}`), name = element('span', label, 'queue-author');
+      const box = element('input'); box.type = 'checkbox'; box.dataset.author = author;
+      if (author) name.title = author;
+      box.addEventListener('change', () => {
+        const now = chosenAuthors(tab);
+        setAuthors(!author ? [] : box.checked ? [...now, author] : now.filter(other => other !== author));
+      });
+      row.append(box, name);
+      if (count !== undefined) row.append(element('span', String(count), 'queue-filter-n'));
+      return row;
+    };
+    options.replaceChildren(option('', t('All authors')), ...authors.map(([author, count]) => option(author, author, count)));
+    displayedAuthors = signature;
+    if (focused !== undefined) {
+      const boxes = [...options.querySelectorAll('input')];
+      (boxes.find(box => box.dataset.author === focused) || boxes[0]).focus({ preventScroll: true });
+    }
+  }
+  for (const box of options.querySelectorAll('input')) box.checked = box.dataset.author ? chosen.includes(box.dataset.author) : !chosen.length;
+  const count = byState(tab).length - visibleQueue(tab).length;
+  $('queueAuthorsHidden').textContent = count ? tn(count, '{n} hidden', '{n} hidden') : t('Nothing hidden');
+  $('queueAuthorsReset').disabled = !chosen.length;
+}
+queueMenu('queueAuthors', renderAuthorsMenu, 'input');
+const setAuthors = authors => {
+  const tab = queueTab(); if (!tab) return;
+  state.queueAuthors = { ...state.queueAuthors, [tab]: authors };
+  send('queueAuthors', { project: state.queue?.project, tab, authors });
+  renderPatches();
+};
+on('queueAuthorsReset', 'click', () => setAuthors([]));
+on('queueShowAll', 'click', () => {
+  if (hiddenKeys(queueTab()).length) setFilter([]);
+  if (chosenAuthors(queueTab()).length) setAuthors([]);
+});
 on('queueRefresh', 'click', () => send('refreshQueue'));
 // The eye button beside the filter chooses how the lists look.
 const LAYOUT_NAMES = { list: t('List'), cards: t('Cards'), groups: t('Groups') };
@@ -1539,36 +1601,19 @@ function renderViewMenu() {
   $('queueView').title = t('View: {name}. Choose how the list looks.', { name: LAYOUT_NAMES[currentLayout()] });
   $('queueView').setAttribute('aria-label', t('View: {name}', { name: LAYOUT_NAMES[currentLayout()] }));
 }
-function closeView(focus) {
-  if ($('queueViewMenu').hidden) return;
-  $('queueViewMenu').hidden = true;
-  $('queueView').setAttribute('aria-expanded', 'false');
-  if (focus) $('queueView').focus();
-}
-on('queueView', 'click', event => {
-  event.stopPropagation();
-  if (!$('queueViewMenu').hidden) { closeView(); return; }
-  closeFilter();
-  renderViewMenu();
-  $('queueViewMenu').hidden = false;
-  $('queueView').setAttribute('aria-expanded', 'true');
-  $('queueViewMenu').querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
-});
-$('queueViewMenu').addEventListener('click', event => event.stopPropagation());
+queueMenu('queueView', renderViewMenu, '[aria-checked="true"]');
 $('queueViewMenu').addEventListener('keydown', event => {
   const index = viewItems.indexOf(document.activeElement);
   const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: viewItems.length - 1 }[event.key];
   if (next !== undefined) { event.preventDefault(); viewItems[(next + viewItems.length) % viewItems.length].focus(); }
-  if (event.key === 'Escape') { event.stopPropagation(); closeView(true); }
-  if (event.key === 'Tab') closeView();
+  if (event.key === 'Tab') closeMenus();
 });
 for (const item of viewItems) item.addEventListener('click', () => {
   state.patchesLayout = item.dataset.layout;
-  closeView(true);
+  closeMenus(true);
   send('patchesLayout', { value: item.dataset.layout });
   renderPatches();
 });
-document.addEventListener('click', () => closeView());
 
 function queueClock() {
   const queue = state.queue || {};
@@ -1590,11 +1635,19 @@ function renderQueue(tab) {
   $('queueRefresh').disabled = !!blocked || !!queue.refreshing;
   $('queueRefresh').classList.toggle('spinning', !!queue.refreshing);
   const all = queueList(tab), shown = visibleQueue(tab), hidden = all.length - shown.length;
+  // Each button tells what its own filter does: this one how many it hides of the chosen authors.
+  const filtered = byAuthor(tab).length - shown.length, authors = chosenAuthors(tab);
   $('queueFilter').dataset.on = String(hiddenKeys(tab).length > 0);
-  $('queueFilterCount').hidden = !hidden;
-  $('queueFilterCount').textContent = String(hidden);
-  $('queueFilter').setAttribute('aria-label', hidden ? t('Filter the list: {n} hidden', { n: hidden }) : t('Filter the list'));
+  $('queueFilterCount').hidden = !filtered;
+  $('queueFilterCount').textContent = String(filtered);
+  $('queueFilter').setAttribute('aria-label', filtered ? t('Filter the list: {n} hidden', { n: filtered }) : t('Filter the list'));
   if (!$('queueFilterMenu').hidden) renderFilterMenu(tab);
+  $('queueAuthors').dataset.on = String(authors.length > 0);
+  $('queueAuthorsCount').hidden = !authors.length;
+  $('queueAuthorsCount').textContent = String(authors.length);
+  $('queueAuthors').title = authors.length ? t('Authors: {names}', { names: authors.join(', ') }) : t('Choose whose changes the list shows.');
+  $('queueAuthors').setAttribute('aria-label', authors.length ? t('Authors: {names}', { names: authors.join(', ') }) : t('Filter by author'));
+  if (!$('queueAuthorsMenu').hidden) renderAuthorsMenu(tab);
   renderViewMenu();
   // One message at a time: what blocks the list first, then a failed refresh,
   // then a change that could not be added for review.
@@ -1628,7 +1681,8 @@ function renderQueue(tab) {
     keepTip();
   }
   $('queueHiddenNote').hidden = !hidden || !queue.loaded || !!blocked;
-  $('queueHiddenText').textContent = tn(hidden, '{n} hidden by filter', '{n} hidden by filter');
+  const only = authors.length === 1 ? t('Only {name}', { name: authors[0] }) : authors.length ? tn(authors.length, 'Only {n} author', 'Only {n} authors') : '';
+  $('queueHiddenText').textContent = [only, tn(hidden, '{n} hidden by filter', '{n} hidden by filter')].filter(Boolean).join(' · ');
 }
 
 function renderPatches() {
@@ -1651,14 +1705,14 @@ function renderPatches() {
   $('patchesTab-progress').setAttribute('aria-label', `${t('In progress')}${queue.loaded ? `: ${t('{n} updated', { n: fresh })}` : ''}`);
   for (const page of document.querySelectorAll('.patches-page')) page.hidden = (page.dataset.page === 'url') !== (tab === 'url');
   $('patchesPanel').setAttribute('aria-labelledby', `patchesTab-${tab}`);
-  if (tab === 'url') { closeFilter(); closeView(); if (tipRow?.closest('#queueList')) hideTip(); } else renderQueue(tab);
+  if (tab === 'url') { closeMenus(); if (tipRow?.closest('#queueList')) hideTip(); } else renderQueue(tab);
   fitStrip(patchesStrip);
 }
 patchesTabs.forEach((tab, index) => {
   tab.addEventListener('click', () => {
     if (state.patchesTab === tab.dataset.tab) return;
     state.patchesTab = tab.dataset.tab;
-    closeFilter(); closeView();
+    closeMenus();
     renderPatches();
     send('patchesTab', { value: tab.dataset.tab });
   });

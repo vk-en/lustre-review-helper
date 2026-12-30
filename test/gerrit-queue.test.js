@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { temporary } = require('./helpers');
-const { GerritQueue, classify, finish, ownerReply, aiReviews, gerritTime, filters, DEFAULT_FILTERS, AUTO_REFRESH } = require('../src/gerrit-queue');
+const { GerritQueue, classify, finish, ownerReply, aiReviews, gerritTime, filters, chosenAuthors, DEFAULT_FILTERS, AUTO_REFRESH } = require('../src/gerrit-queue');
 
 const ME = 930, OWNER = 1228, PROJECT = 'fs/lustre-release';
 const vote = (account_id, value, name = `Reviewer ${account_id}`) => ({ account_id, value, name });
@@ -115,6 +115,35 @@ test('AI reviews are signed comments or the AI bot’s, grouped per patchset, au
   const long = `${'Bot '.repeat(20).trim()} - Claude Opus 5.6 (1M context) - Default - lenses - v.0.7.1`;
   assert.deepEqual(aiReviews({ timeline: [{ patch_set: 3, author: 'Andreas', updated: at('18:30'), message: `**[${long}]**\n\nFine.` }] }, 3).map(review => review.signature), [long]);
   assert.deepEqual(aiReviews({ timeline: 'nope' }, 3), []);
+});
+
+test('the chosen authors are kept by project and list, as plain names', () => {
+  const none = { waiting: [], progress: [] };
+  for (const saved of [undefined, null, {}, { 'other/project': { waiting: ['Ann'] } }, { 'a/b': 'Ann' }, { 'a/b': { waiting: 'Ann' } }]) assert.deepEqual(chosenAuthors(saved, 'a/b'), none);
+  assert.deepEqual(chosenAuthors({}, 'constructor'), none);
+  assert.deepEqual(chosenAuthors({ 'a/b': { waiting: ['Ann', 7, '', 'Ann', ' Bob\n'], elsewhere: ['Eve'] } }, 'a/b'), { waiting: ['Ann', 'Bob'], progress: [] });
+});
+
+test('a list shows the changes that pass both the filter by state and the one by author', () => {
+  const page = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'media', 'review.js'), 'utf8');
+  const start = page.indexOf('const hiddenKeys ='), end = page.indexOf('const freshItem =');
+  assert.ok(start > 0 && end > start);
+  const lists = state => Function('state', 'LOCALE', `${page.slice(start, end)}\nreturn { byAuthor, visibleQueue, authorCounts };`)(state, 'en');
+  const change = (number, owner, flags = {}) => ({ number, owner, ...flags });
+  const queue = { progress: [change(9, 'Ann')], waiting: [change(1, 'Ann'), change(2, 'Ann', { ciFailed: true }), change(3, 'Bob', { ciRunning: true }), change(4, 'Cid'), change(5, 'Cid'), change(6, '')] };
+  const shown = (hidden, authors) => lists({ queue, queueFilters: { waiting: hidden }, queueAuthors: { waiting: authors } }).visibleQueue('waiting').map(item => item.number);
+  assert.deepEqual(shown([], []), [1, 2, 3, 4, 5, 6], 'nobody chosen: everyone');
+  assert.deepEqual(shown([], ['Ann']), [1, 2]);
+  assert.deepEqual(shown([], ['Ann', 'Bob']), [1, 2, 3]);
+  assert.deepEqual(shown(['ciFailed', 'ciRunning'], []), [1, 4, 5, 6]);
+  assert.deepEqual(shown(['ciFailed', 'ciRunning'], ['Ann', 'Bob']), [1], 'both filters at once');
+  assert.deepEqual(shown(['ciFailed', 'ciRunning'], ['Bob']), []);
+
+  const { visibleQueue, byAuthor, authorCounts } = lists({ queue, queueFilters: { waiting: ['ciFailed', 'ciRunning'] }, queueAuthors: { waiting: ['Ann', 'Gone'] } });
+  assert.deepEqual(visibleQueue('progress').map(item => item.number), [9], 'each list has its own choice');
+  assert.deepEqual(byAuthor('waiting').map(item => item.number), [1, 2], 'what the filter by state counts');
+  // Counted after the filter by state, whoever is chosen; a chosen author without changes can still be taken back.
+  assert.deepEqual(authorCounts('waiting'), [['Cid', 2], ['Ann', 1], ['Bob', 0], ['Gone', 0]]);
 });
 
 test('filters keep known keys only and default to hiding unfinished CI and my +1', () => {

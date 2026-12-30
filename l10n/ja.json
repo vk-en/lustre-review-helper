@@ -446,6 +446,12 @@
  "Last refresh: {date}": "最終更新: {date}",
  "Filter the list: {n} hidden": "一覧を絞り込み: {n} 件非表示",
  "Filter the list": "一覧を絞り込み",
+ "Filter by author": "作成者で絞り込み",
+ "Choose whose changes the list shows.": "一覧に誰の変更を表示するかを選びます。",
+ "Authors": "作成者",
+ "All authors": "すべての作成者",
+ "Authors: {names}": "作成者: {names}",
+ "Only {name}": "{name} のみ",
  "Choose a Git repository in Local commits.": "「ローカルコミット」で Git リポジトリを選んでください。",
  "Install gerrit-dashboard to list the changes where you are a reviewer.": "あなたがレビュアーになっている変更を一覧表示するには gerrit-dashboard をインストールしてください。",
  "Reading your reviews from Gerrit. This takes a few seconds…": "Gerrit からあなたのレビューを読み込み中です。数秒かかります…",
@@ -668,6 +674,9 @@
  },
  "All {n} changes are hidden by the filter": {
   "other": "{n} 件の変更がすべて絞り込みで非表示"
+ },
+ "Only {n} authors": {
+  "other": "{n} 人の作成者のみ"
  },
  "{n} hidden by filter": {
   "other": "絞り込みで {n} 件非表示"

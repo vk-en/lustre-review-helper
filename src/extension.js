@@ -26,7 +26,7 @@ const { PublicationRegistry } = require('./publication-registry');
 const { GERRIT_URL, findGerrit, configFile: gerritConfigFile, probe: probeGerrit, GerritConnection, botName } = require('./gerrit');
 const { GerritPatches } = require('./gerrit-patches');
 const { repositoryProject } = require('./gerrit-project');
-const { GerritQueue, filters: queueFilterState, FILTERS: QUEUE_FILTERS, DEFAULT_FILTERS: QUEUE_DEFAULTS, readTimeline, aiReviews, AUTO_REFRESH } = require('./gerrit-queue');
+const { GerritQueue, filters: queueFilterState, chosenAuthors, FILTERS: QUEUE_FILTERS, DEFAULT_FILTERS: QUEUE_DEFAULTS, readTimeline, aiReviews, AUTO_REFRESH } = require('./gerrit-queue');
 const { GerritLinks, readChange, changeDetails, readPatchsetFiles, searchChanges } = require('./gerrit-links');
 const { cleanupPlan } = require('./history-cleanup');
 const { reviewSignature } = require('./signature');
@@ -283,6 +283,8 @@ async function activate(context) {
   };
   let patchesTab = PATCHES_TABS.includes(context.workspaceState.get('patchesTab')) ? context.workspaceState.get('patchesTab') : 'url';
   let queueFilters = queueFilterState(context.workspaceState.get('queueFilters'));
+  // By project: another one has other authors.
+  let queueAuthors = context.workspaceState.get('queueAuthors') || {};
   const patchesLayout = () => LAYOUTS.includes(config().get('gerritPatchesLayout')) ? config().get('gerritPatchesLayout') : 'list';
   const queueItems = () => { const data = queue.get(projectInfo?.project); return [...data.waiting, ...data.progress]; };
   // This extension's AI review of a change's current patchset: published, or
@@ -727,7 +729,7 @@ async function activate(context) {
         lreviewVersion: lreviewStatus.version }, config().get('gerritSignatureDetails', false)),
       conflictReport: config().get('conflictReport', false) === true, lensPlan: lensPlan(),
       language: languageInfo(), gerritPatches: gerritPatches.get(), patchesTab, patchesLayout: patchesLayout(), queue: queueView(),
-      queueFilters, queueDefaults: QUEUE_DEFAULTS, gerritDashboard: dashboardStatus,
+      queueFilters, queueDefaults: QUEUE_DEFAULTS, queueAuthors: chosenAuthors(queueAuthors, projectInfo?.project), gerritDashboard: dashboardStatus,
       reviewLogId: logReview?.id,
       accountLimits: { ...limitsShown()[0].get(limitsShown()[1]), agent: active?.agent || agent },
       busy: starting || !!active, activeId: active?.id,
@@ -1504,6 +1506,15 @@ async function activate(context) {
               await context.workspaceState.update('queueFilters', queueFilters); update();
             }
             break;
+          case 'queueAuthors': {
+            // The project can have changed since the click.
+            const project = projectInfo?.project;
+            if (!project || message.project !== project || !Object.hasOwn(QUEUE_FILTERS, message.tab) || !Array.isArray(message.authors)) break;
+            const next = { ...queueAuthors, [project]: { ...chosenAuthors(queueAuthors, project), [message.tab]: message.authors } };
+            queueAuthors = { ...next, [project]: chosenAuthors(next, project) };
+            await context.workspaceState.update('queueAuthors', queueAuthors); update();
+            break;
+          }
           case 'queueSelect': {
             const item = queueItems().find(entry => entry.number === message.number);
             if (!item || typeof message.checked !== 'boolean') break;

@@ -449,6 +449,12 @@
  "Last refresh: {date}": "Последнее обновление: {date}",
  "Filter the list: {n} hidden": "Фильтр списка: скрыто {n}",
  "Filter the list": "Фильтр списка",
+ "Filter by author": "Фильтр по автору",
+ "Choose whose changes the list shows.": "Выберите, чьи изменения показывать в списке.",
+ "Authors": "Авторы",
+ "All authors": "Все авторы",
+ "Authors: {names}": "Авторы: {names}",
+ "Only {name}": "Только {name}",
  "Choose a Git repository in Local commits.": "Выберите Git-репозиторий в «Локальных коммитах».",
  "Install gerrit-dashboard to list the changes where you are a reviewer.": "Установите gerrit-dashboard, чтобы видеть изменения, где вы рецензент.",
  "Reading your reviews from Gerrit. This takes a few seconds…": "Чтение ваших обзоров из Gerrit. Это займёт несколько секунд…",
@@ -755,6 +761,12 @@
   "few": "Все изменения скрыты фильтром: {n}",
   "many": "Все изменения скрыты фильтром: {n}",
   "other": "Все изменения скрыты фильтром: {n}"
+ },
+ "Only {n} authors": {
+  "one": "Только {n} автор",
+  "few": "Только {n} автора",
+  "many": "Только {n} авторов",
+  "other": "Только {n} автора"
  },
  "{n} hidden by filter": {
   "one": "скрыто фильтром: {n}",
