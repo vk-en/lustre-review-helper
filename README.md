@@ -30,7 +30,7 @@
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/review.gif" width="374" alt="Picking commits, hovering one to see its state on Gerrit, starting a review of three commits and a Gerrit patch, watching it run and opening the result">
+<img src="docs/images/review.gif" width="374" alt="Picking commits, hovering one to see its state on Gerrit, starting a review of three commits and a Gerrit patch, watching it and its lens reviewers run, and opening a result">
 </td>
 <td width="50%" valign="top">
 
@@ -48,7 +48,7 @@ are never touched.
 While it runs you see each review's state, the tokens and cost so far, and an
 eye that sweeps a laser down files of machine code. When it is done, the
 findings are sorted by severity, each review has its own report, and nothing
-has been sent anywhere.
+goes to Gerrit unless you want it to.
 
 </td>
 </tr>
@@ -61,13 +61,13 @@ has been sent anywhere.
 <td width="33%" valign="top">
 
 **🔍 The Lustre protocol**<br>
-The `review-core` deep dive of [review-prompts](https://github.com/verygreen/review-prompts), or a cheap single-pass **Light** review.
+The `review-core` deep dive of [review-prompts](https://github.com/verygreen/review-prompts), with **specialist lenses** that each go after one class of bug, or a cheap single-pass **Light** review.
 
 </td>
 <td width="33%" valign="top">
 
 **🤖 Your agent, your model**<br>
-Codex, Claude Code or Augment (Auggie CLI). Models and reasoning levels come straight from the installed client.
+Codex, Claude Code or Augment (Auggie CLI). Models and reasoning levels come straight from the installed client. Several Claude Code accounts side by side (Beta).
 
 </td>
 <td width="33%" valign="top">
@@ -87,7 +87,7 @@ VS Code's multi-file diff with every finding as a comment thread under its line,
 <td valign="top">
 
 **🔒 Publish on purpose**<br>
-Locked until you unlock it. Shows other AI reviews and newer patchsets first, and allows one AI review per patchset across all your windows.
+Locked until you unlock it, or by itself after a review if you turn that on. Shows other AI reviews and newer patchsets, allows one AI review per patchset, and never votes.
 
 </td>
 <td valign="top">
@@ -101,13 +101,13 @@ Your coding agent can review its own commit, read the findings, fix them and rev
 <td valign="top">
 
 **📥 What waits for you on Gerrit**<br>
-Waiting Review and In progress lists with CI, votes, owner replies and other AI reviews.
+Waiting Review and In progress lists with CI, votes, owner replies and other AI reviews, filtered by state and author. A review also finds the open changes a patch **conflicts** with.
 
 </td>
 <td valign="top">
 
 **📊 Live usage**<br>
-Tokens, cost, elapsed time, account limits and monthly spend while you review, plus all-time totals per model.
+Tokens, cost, elapsed time, account limits and monthly spend while you review, plus all-time totals per model and account.
 
 </td>
 <td valign="top">
@@ -135,12 +135,14 @@ Extensions view of VS Code and click **Install**. Or take the `.vsix` of a
 (Python 3.11+ and Git):
 
 ```bash
-git clone https://github.com/lustre-tools/llm_code_and_review_tools.git
+git clone --no-checkout https://github.com/lustre-tools/llm_code_and_review_tools.git
 cd llm_code_and_review_tools
+git checkout 628c1df4b1cb54a08b139f2ccb12176ba7c1d250
 ./install.sh --venv
 ```
 
 This installs `lreview`, `gerrit-cli`, `gerrit-dashboard` and the review prompts.
+The checkout above pins the toolkit revision tested with this extension.
 
 **3. Sign in to an agent.** You need only the one you plan to use:
 
@@ -150,8 +152,12 @@ This installs `lreview`, `gerrit-cli`, `gerrit-dashboard` and the review prompts
 | **Claude Code** | the Claude Code VS Code extension or CLI | `claude auth login`, or **Sign in** |
 | **Augment** | the [Auggie CLI](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli): `npm install -g @augmentcode/auggie` | `auggie auth login`, or **Sign in** |
 
-Reviews need `lreview` 0.7.1 or newer. Check it with `lreview --version`; to
-update, run `git pull` and `./install.sh --venv` in the clone.
+Reviews need `lreview` 0.7.1 or newer. Check with `lreview --version`.
+Update an existing toolkit clone with the following command.
+
+```bash
+git fetch --tags && git checkout 628c1df4b1cb54a08b139f2ccb12176ba7c1d250 && ./install.sh --venv
+```
 
 **4. Review.** Open your Lustre checkout, trust the workspace, and click the
 **Lustre Review Helper** icon in the Activity Bar. Tick a commit and press
@@ -197,14 +203,15 @@ review, an **owner reply**, still waiting for the author, or your own +1.
   names), Code-Review votes as slots, and whether anyone already posted an AI
   review of it.
 - **Tick a change** to add its current patchset to the next review.
-- Choose **List**, **Cards** or **Groups**, filter out what you do not need,
-  such as running CI, and show only the **authors** you choose.
+- Choose **List**, **Cards** or **Groups**.
+- Two filters work together: by state, such as running CI, and **by author**,
+  with colored dots that tell how each author's changes are doing.
 - The lists refresh by themselves every five minutes, shared by all windows
   of the project.
 
 </td>
 <td width="50%" valign="top">
-<img src="docs/images/gerrit.gif" width="374" alt="Waiting Review list with CI and votes, a hover card, ticking a change, switching to Cards, then In progress grouped by state">
+<img src="docs/images/gerrit.gif" width="374" alt="Waiting Review list with CI and votes, a hover card, filtering by author, switching to Cards, then In progress grouped by state and ticking a change">
 </td>
 </tr>
 </table>
@@ -215,33 +222,28 @@ Start a batch and the selection turns into a progress list: a spinner and a
 clock for each review that runs, *queued* for the ones that wait, then a dot in
 the color of the worst finding, the findings by kind and the time it took.
 Below it, the agent, model and reasoning, a status pill, and one line of live
-numbers: elapsed time, tokens, cost and reviews done. For Codex and Claude Code
-the card also shows how much of your account limits is left.
+numbers: elapsed time, tokens, cost and reviews done.
 
-If Claude bills you for usage, as Team and Enterprise accounts can, the card
-adds **Monthly spend**: the money left of your personal limit, what you have
-spent this month and the time to the reset on the first of the next one. With
-no personal limit it shows only what you have spent.
-
-**Use specialist lenses** is on by default for Full reviews. Clear it to
-reduce token usage. The workspace remembers the choice across agents.
-Light reviews always run without lenses. **Lens reviewers** in AI Settings →
-Agent sets how many reviewers share them: one, five, or as many as the change
-needs.
-
-Expand a commit to see the main reviewer and each lens reviewer, their
-status, time, tokens and available costs. The total includes parallel work
-once and shows elapsed time from the start of the review.
-
-Click any finished review to open its report while the others run.
-Completed reports stay available if you cancel or another review fails.
+- **Read while it runs.** Click a finished review to open its report. Completed
+  reports stay if you cancel or another review fails.
+- **Specialist lenses.** In a Full review five lenses go after one class of bug
+  each, and the main reviewer checks what they find. **Lens reviewers** in
+  AI Settings → Agent sets how many reviewers share them: one, five, or as many
+  as the change needs. Clear **Use specialist
+  lenses** to spend fewer tokens.
+- **Who is doing what.** Expand a commit to see the main reviewer and every lens
+  reviewer with their state, time, tokens and cost.
+- **Limits and money.** For Codex and Claude Code the card shows what is left of
+  your account limits. When Claude bills your account for usage, as in Team and
+  Enterprise, **Monthly spend** shows the money left of your personal limit,
+  what you have spent this month and when it starts anew.
 
 ### Reports & History
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/history.gif" width="374" alt="Opening the review list, a hover card on a group, searching, the Hide outdated filter, then the Gerrit tab with To publish">
+<img src="docs/images/history.gif" width="374" alt="Opening the review list, a hover card on a group, searching, the Hide outdated filter, then the Gerrit tab with To publish and a review with the change it conflicts with">
 </td>
 <td width="50%" valign="top">
 
@@ -261,10 +263,11 @@ Every review, kept per repository, in two tabs: **Local** and **Gerrit**.
 - **Whose problem it is.** The review of a backport also says whether the
   problems come from the original change (**Upstream**), from the **Backport**
   itself, or from both. *No findings* means that the review found nothing at all.
-- **Conflicts** of a Gerrit patch with other open changes, found beside every
-  review without using a model, or on request for a local commit that is on
-  Gerrit as it is. Turn on **Write a conflicts report** in
-  AI Settings → Other and Claude Code also writes how to resolve them.
+- **Conflicts.** The review of a Gerrit patch also lists the open changes it
+  conflicts with, without using a model. A local commit that is on Gerrit as it
+  is has a button for that.
+- **Conflicts report.** Turn on **Write a conflicts report** in AI Settings →
+  Other, and when there are conflicts Claude Code writes how to resolve them.
 
 </td>
 </tr>
@@ -363,8 +366,9 @@ never votes.
 - **Published once, everywhere.** Publishing is recorded for every VS Code
   window of your profile: the button says **Published** with its date in each
   of them.
-- The signature, such as `[Lustre Bot - Opus 5.5 - high - lenses - v.0.7.1]`,
-  goes into the report and the comments.
+- **Signed.** Your bot name goes into the report and the comments. If you
+  choose so in AI Settings → Agent, it also says how the review was made:
+  `[Lustre Bot - Opus 5.5 - high - lenses - v.0.7.1]`.
 
 </td>
 <td width="50%" valign="top">
@@ -378,7 +382,7 @@ never votes.
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/settings.gif" width="374" alt="AI Settings tabs: Accounts with agent sign-in, Agent with model and reasoning, Utilities with installed tools, MCP connections">
+<img src="docs/images/settings.gif" width="374" alt="AI Settings tabs: Accounts with agent sign-in and more Claude Code accounts, Agent with model, reasoning, lens reviewers and bot name, Utilities with installed tools, MCP connections">
 </td>
 <td width="50%" valign="top">
 
@@ -424,7 +428,7 @@ the review reports and the answers to agents stay in English.
 ## How it works
 
 <p align="center">
-  <img src="docs/images/flow.png" width="880" alt="Local commits and Gerrit patches form a review batch; lreview runs each in a worktree pinned to its SHA; your agent writes a report; Reports and History opens the diff with findings, and publishes to Gerrit only when you click Publish; gerrit-cli and gerrit-dashboard read changes, CI and votes; your agent over MCP can start, read and repeat reviews">
+  <img src="docs/images/flow.png" width="880" alt="Local commits and Gerrit patches form a review batch; lreview runs each in a worktree pinned to its SHA; your agent writes a report; Reports and History opens the diff with findings, and publishes to Gerrit when you click Publish or turned on automatic publishing; gerrit-cli and gerrit-dashboard read changes, CI and votes; your agent over MCP can start, read and repeat reviews">
 </p>
 
 - **`lreview`** does the reviewing. The extension calls it with exact SHAs and
@@ -485,8 +489,8 @@ never start another lreview review.
 ## Safe by default
 
 - **Workspace Trust** is required: `lreview` runs agent tools on the code.
-- **Nothing reaches Gerrit** until you unlock and click Publish. Reviewing never
-  votes and never uploads.
+- **Nothing reaches Gerrit** until you unlock and click Publish, unless you turned
+  on publishing after every review. Neither ever votes or uploads a patchset.
 - **Credentials stay where they are**: agent sign-ins in their own CLIs, the
   Gerrit account in gerrit-cli's `.env`. The extension asks for no API key. Of
   a second Claude Code account it saves only the name you give it.

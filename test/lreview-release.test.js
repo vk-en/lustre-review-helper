@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { findRelease, pinRelease } = require('../scripts/lreview-release');
+const { findRelease, pinRelease, pinGuide, GUIDES } = require('../scripts/lreview-release');
 const { LREVIEW_RELEASE, LREVIEW_URL } = require('../src/prerequisites');
 
 test('the link names an immutable toolkit revision', () => {
@@ -59,4 +59,19 @@ test('a dry run stops on a bad toolkit release before it tests or builds', async
   assert.doesNotMatch(result.stderr, /MODULE_NOT_FOUND|The tests failed/);
   assert.equal(git('status', '--porcelain'), '');
   assert.equal(git('tag'), '');
+});
+
+test('the guides install the release the extension links to, and a new one follows everywhere', () => {
+  assert.deepEqual(GUIDES, ['README.md', 'docs/REFERENCE.md']);
+  for (const name of GUIDES) {
+    const guide = fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
+    // Every command that names a release names this one.
+    const named = [...guide.matchAll(/git checkout ([\w.]+)/g)].map(match => match[1]);
+    assert.ok(named.length && named.every(tag => tag === LREVIEW_RELEASE), `${name}: ${named}`);
+    assert.doesNotMatch(guide, /git clone https:[^\n]*llm_code_and_review_tools/, `${name} installs no other version`);
+    const changed = pinGuide(guide, 'v9.8.7');
+    assert.ok(!changed.includes(LREVIEW_RELEASE));
+    assert.equal(changed.replaceAll('v9.8.7', LREVIEW_RELEASE), guide, 'nothing else changes');
+  }
+  assert.throws(() => pinGuide('nothing here', 'v9.8.7'), /does not install lreview/);
 });

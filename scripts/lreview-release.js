@@ -2,11 +2,12 @@
 
 // The release of lreview the extension links to, LREVIEW_RELEASE in
 // src/prerequisites.js, is the newest one when the extension is released. A
-// later one may need a later extension, so the link never follows it.
+// later one may need a later extension, so the link never follows it. The
+// README and the reference install the same one.
 //
 //   node scripts/lreview-release.js [vX.Y.Z] [--check]
 //
-// writes the newest release, or the given one, into that file. --check only
+// writes the newest release, or the given one, into these files. --check only
 // says what would change, and fails if something would. scripts/release.js
 // does this for every version of the extension.
 const fs = require('node:fs');
@@ -41,20 +42,29 @@ function pinRelease(source, tag) {
   return source.replace(PIN, `const LREVIEW_RELEASE = '${tag}';`);
 }
 
+const GUIDES = ['README.md', 'docs/REFERENCE.md'];
+function pinGuide(source, tag, before = LREVIEW_RELEASE) {
+  if (!source.includes(`git checkout ${before}`)) throw new Error(`The guide does not install lreview ${before}.`);
+  return source.replaceAll(before, tag);
+}
+
 async function main(args) {
   const check = args.includes('--check'), { tag, lreview } = await findRelease(args.find(arg => !arg.startsWith('--')));
   if (tag === LREVIEW_RELEASE) { console.log(`Links to lreview ${lreview} in ${tag}.`); return; }
   if (check) throw new Error(`Links to ${LREVIEW_RELEASE}, not ${tag} with lreview ${lreview}. To change it: node scripts/lreview-release.js ${tag}`);
-  const file = path.resolve(__dirname, '..', 'src/prerequisites.js');
-  const text = pinRelease(fs.readFileSync(file, 'utf8'), tag);
+  // All are read before the first is written, so an error changes none.
+  const changed = [['src/prerequisites.js', pinRelease], ...GUIDES.map(name => [name, pinGuide])].map(([name, pin]) => {
+    const file = path.resolve(__dirname, '..', name);
+    return [file, pin(fs.readFileSync(file, 'utf8'), tag)];
+  });
   if (args.includes('--preview')) {
     console.log(`Would link to lreview ${lreview} in ${tag}.`);
     return;
   }
-  fs.writeFileSync(file, text);
+  for (const [file, text] of changed) fs.writeFileSync(file, text);
   console.log(`Links to lreview ${lreview} in ${tag}, before ${LREVIEW_RELEASE}.`);
 }
 
 if (require.main === module) main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });
 
-module.exports = { findRelease, pinRelease };
+module.exports = { findRelease, pinRelease, pinGuide, GUIDES };

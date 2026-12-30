@@ -15,14 +15,16 @@ use for self-review.
    [LLM Code and Review Tools](https://github.com/lustre-tools/llm_code_and_review_tools):
 
    ```bash
-   git clone https://github.com/lustre-tools/llm_code_and_review_tools.git
+   git clone --no-checkout https://github.com/lustre-tools/llm_code_and_review_tools.git
    cd llm_code_and_review_tools
+   git checkout 628c1df4b1cb54a08b139f2ccb12176ba7c1d250
    ./install.sh --venv
    ```
 
-   Python 3.11+ and Git are required. For this extension, local reviews do
-   not require Gerrit credentials. Existing review prompts can still consult
-   public Gerrit discussions when network access is available.
+   Use the toolkit revision above with Python 3.11+ and Git. For this
+   extension, local reviews do not require Gerrit credentials. Existing review
+   prompts can still consult public Gerrit discussions when network access is
+   available.
 
 2. Install/sign in to the Codex or Claude Code VS Code extension, or use an
    already authenticated CLI. Lustre Review Helper first looks for the selected

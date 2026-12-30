@@ -43,9 +43,14 @@ Every later release starts with its notes under `## Unreleased`.
 
    It links the extension to the newest
    [release of lreview](https://github.com/lustre-tools/llm_code_and_review_tools/releases)
-   (`LREVIEW_RELEASE` in `src/prerequisites.js`), and stops when that one holds
-   an lreview older than the extension needs. The dry run names it: review
-   something with it first. To link to another one, add `--lreview=vX.Y.Z`.
+   (`LREVIEW_RELEASE` in `src/prerequisites.js`, and the install commands of the
+   README and the reference), and stops when that one holds an lreview older than
+   the extension needs. The dry run names it: review something with it first. To
+   link to another one, add `--lreview=vX.Y.Z`.
+
+   During development the extension may point to a specific toolkit commit.
+   Releasing requires a published toolkit version meeting the minimum. The dry
+   run checks that version and previews the replacement without editing files.
 
    Then it runs the tests, sets the version in `package.json` (also the title of
    the version button in the panel's title), `package-lock.json` and the

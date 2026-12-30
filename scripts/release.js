@@ -5,11 +5,10 @@
 //   node scripts/release.js patch|minor|major|X.Y.Z [--lreview=vX.Y.Z] [--dry-run]
 //
 // On a clean main it links to the newest release of lreview, or to the one
-// given (scripts/lreview-release.js), runs the tests, sets the version in
-// package.json (also the title of the version button), package-lock.json and
-// the README's badge,
-// turns `## Unreleased` at the top of CHANGELOG.md into the
-// version's heading, builds dist/<name>-<version>.vsix, then commits
+// given, in the extension and its guides (scripts/lreview-release.js), runs
+// the tests, sets the version in package.json (also the title of the version
+// button), package-lock.json and the README's badge, turns `## Unreleased` at
+// the top of CHANGELOG.md into the version's heading, builds dist/<name>-<version>.vsix, then commits
 // (Signed-off-by, signed as git config says) and tags vX.Y.Z. It never pushes:
 // pushing the tag starts the Release workflow. --dry-run checks and builds
 // without changing anything. The current version, while it has no tag, is
@@ -21,6 +20,7 @@
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { GUIDES } = require('./lreview-release');
 
 const root = path.resolve(__dirname, '..');
 const file = name => path.join(root, name);
@@ -86,8 +86,8 @@ if (!first || ![version, ...(current ? [] : ['Unreleased'])].includes(first.titl
 
 console.log(`${dryRun ? 'Checking' : 'Releasing'} ${pkg.name} ${current ? version : `${pkg.version} → ${version}`}`);
 // Before the tests, so that they run with the link that is released.
-const LINK = 'src/prerequisites.js';
-const undoLink = () => git('checkout', '--', LINK);
+const LINK = ['src/prerequisites.js', ...GUIDES];
+const undoLink = () => git('checkout', '--', ...LINK);
 const linkMode = current ? ['--check'] : dryRun ? ['--preview'] : [];
 if (!node('scripts/lreview-release.js', ...lreview, ...linkMode)) {
   fail(current ? 'Commit the link to that release of lreview first, or keep the present one with --lreview=vX.Y.Z.' : 'Could not find the release of lreview to link to; nothing was changed.');
@@ -111,7 +111,7 @@ console.log(`${current ? 'Tagged' : 'Committed and tagged'} v${version}. To publ
 
 // A newer version: written everywhere it shows, built, and committed.
 function release() {
-  const changed = ['package.json', 'package-lock.json', 'CHANGELOG.md', 'README.md', LINK];
+  const changed = [...new Set(['package.json', 'package-lock.json', 'CHANGELOG.md', 'README.md', ...LINK])];
   fs.writeFileSync(file('package.json'), fs.readFileSync(file('package.json'), 'utf8').replace(/("version":\s*")[^"]+(")/, `$1${version}$2`)
     .replace(`"title": "v${pkg.version}"`, `"title": "v${version}"`));
   fs.writeFileSync(file('README.md'), fs.readFileSync(file('README.md'), 'utf8').replaceAll(`Version ${pkg.version}`, `Version ${version}`)
