@@ -17,8 +17,6 @@ const PROJECT = /^[\w.-]+(?:\/[\w.-]+)*$/;
 const validProject = name => typeof name === 'string' && name.length <= 200 && PROJECT.test(name) && !name.split('/').some(part => part === '.' || part === '..');
 // Default for a native patch when an older snapshot omits its review threshold.
 const READY_VOTES = 2;
-// Positive votes, from anyone, for the group of the changes ready for landing.
-const GROUP_VOTES = 2;
 const PROJECT_LIMIT = 20;
 // Refreshed by itself this often, by whichever window of the project gets there first.
 const AUTO_REFRESH = 5 * 60 * 1000;
@@ -189,7 +187,7 @@ function aiReviews(data, patchset) {
 // Kind and filter flags, once owner replies are known.
 const moved = item => item.reviewed && item.myPs < item.ps;
 function progressKind(item) {
-  if (item.ready && item.votes.filter(vote => vote.value > 0).length >= GROUP_VOTES) return 'ready';
+  if (item.ready) return 'ready';
   if (item.myVote > 0) return moved(item) ? 'kept' : 'mine';
   // A rebase answers no comment. A new commit message can.
   const rebased = moved(item) && item.update === 'rebase';

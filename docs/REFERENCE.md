@@ -220,11 +220,10 @@ host. The existing lreview backend depends on POSIX process groups and
     message and Gerrit copied your +1 to it, which it does only while the code
     is the same. The row says **rebase only** or **commit message only**.
   - **My +1** (green): your +1 on the patchset you saw.
-  - **Ready for landing** (purple): CI passed, at least two reviewers gave a
-    positive vote, you or others, nobody a negative one, and the dashboard lists no
-    blockers. This comes before all other groups, so a newer patchset or an
-    owner reply shows in the row. A backport may land with one vote; with one it
-    stays in its own group and is marked ready there.
+  - **Ready for landing** (purple): CI passed, two reviewers gave a positive
+    vote, you or others, nobody a negative one, and the dashboard lists no
+    blockers. A backport needs one vote. This comes before all other groups, so
+    a newer patchset or an owner reply shows in the row.
 
   What a patchset changed is what Gerrit says about its upload (`Patch Set 4 was
   rebased`, `Commit message was updated`), read with `gerrit comments
@@ -263,7 +262,9 @@ host. The existing lreview backend depends on POSIX process groups and
   says so too. Each list and project keeps its own choice, also across
   restarts. Ready for landing means CI passed, the change meets its Code-Review
   threshold and the dashboard lists no blockers. The default threshold is two
-  reviewers for a native patch and one for a backport. The tab
+  reviewers for a native patch and one for a backport. A backport is a change
+  whose commit message names its original in a `Lustre-change:` line; a change
+  carried between branches without that line needs two. The tab
   counters show the changes listed in Waiting Review and the changes updated
   since your review in In progress. Code-Review votes on the current patchset
   show as slots reflecting the review threshold, grey while empty,

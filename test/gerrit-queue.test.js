@@ -102,14 +102,18 @@ test('changes in progress are grouped by what is left to do', () => {
   assert.deepEqual(kind(mine(1), 'message'), ['kept', 2, false, false]);
   assert.deepEqual(kind(mine(1)), ['kept', 2, false, false]);
   assert.deepEqual(kind({ ...mine(1), activity: after }), ['mine', 3, true, true], 'voted or commented on the current patchset');
-  // Ready for landing: CI passed and two positive votes, whoever gave them.
+  // Ready for landing: CI passed and two positive votes, whoever gave them, or one for a backport.
   const two = [vote(5, 1), vote(6, 1)];
   assert.equal(kind({ ...mine(0, ...two), unresolved: 1 }, 'code')[0], 'ready', 'also without mine');
   assert.equal(kind(mine(1, vote(5, 1)), 'rebase')[0], 'ready');
   assert.equal(kind({ ...mine(1, vote(5, 1)), gate: 'PENDING', test: { state: 'RUNNING' } }, 'rebase')[0], 'kept', 'tests still running');
   assert.equal(kind({ ...mine(1, vote(5, 1)), gate: 'FAIL', test: { state: 'FAIL' }, activity: after })[0], 'mine');
   assert.equal(kind({ review: review({ neg: true, humans: [...two, vote(7, -1)] }), activity: after })[0], 'author', 'a −1 stops it');
-  assert.equal(kind({ backport: true, review: review({ my_vote: 1, threshold: 1, pass: true, humans: [vote(ME, 1)] }), activity: after })[0], 'mine', 'one vote is enough to land a backport, not for this group');
+  const one = { my_vote: 1, humans: [vote(ME, 1)] }, port = { backport: true, review: review({ ...one, threshold: 1, pass: true }), activity: after };
+  assert.equal(kind(port)[0], 'ready');
+  assert.equal(kind({ ...port, review: review(one) })[0], 'ready', 'from a dashboard that does not name the threshold');
+  assert.equal(kind({ ...port, gate: 'FAIL', test: { state: 'FAIL' } })[0], 'mine', 'a backport needs its tests too');
+  assert.equal(kind({ review: review({ ...one, threshold: 2, pass: false }), activity: after })[0], 'mine', 'one vote is not enough for any other change');
   // The panel has a heading and a colour for each.
   const media = name => require('node:fs').readFileSync(path.join(__dirname, '..', 'media', name), 'utf8'), page = media('review.js'), css = media('review.css');
   const groups = Function('t', `${page.slice(page.indexOf('const QUEUE_GROUPS ='), page.indexOf('// Collapsed groups are'))}\nreturn QUEUE_GROUPS;`)(text => text);
