@@ -904,5 +904,8 @@
  "Gerrit CLI is not connected, so the finished reviews were not published. Publish them from Reports & History.": "Gerrit CLI が接続されていないため、完了したレビューは公開されませんでした。「レポートと履歴」から公開してください。",
  "Not published automatically. {list}": "自動公開できませんでした。{list}",
  "Published to Gerrit: {list}.": "Gerrit に公開しました: {list}。",
- "Saved as private drafts in Gerrit: {list}.": "Gerrit に非公開の下書きとして保存しました: {list}。"
+ "Saved as private drafts in Gerrit: {list}.": "Gerrit に非公開の下書きとして保存しました: {list}。",
+ "The Gerrit CLI configuration {file} cannot be read. Check the file and GERRIT_CLI_ENV_FILE.": "Gerrit CLI の設定 {file} を読み取れません。ファイルと GERRIT_CLI_ENV_FILE を確認してください。",
+ "GERRIT_URL in the Gerrit CLI configuration is not a server address. Set it to {origin}.": "Gerrit CLI の設定の GERRIT_URL がサーバーのアドレスではありません。{origin} に設定してください。",
+ "Gerrit CLI is set up for {server}, and Lustre Review works only with {origin}. Change GERRIT_URL in the Gerrit CLI configuration.": "Gerrit CLI は {server} 用に設定されていますが、Lustre Review は {origin} でのみ動作します。Gerrit CLI の設定の GERRIT_URL を変更してください。"
 }

@@ -1,6 +1,6 @@
 'use strict';
 
-const { execFile } = require('node:child_process');
+const { runGerrit } = require('./gerrit-cli');
 const { verifyPatchProjects } = require('./gerrit-project');
 const { t } = require('./l10n');
 
@@ -37,28 +37,19 @@ function patchInfo(data, target) {
 
 async function readPatch(binary, input, cwd, { signal, timeout = 30000 } = {}) {
   const target = changeUrl(input);
-  return new Promise((resolve, reject) => {
-    execFile(binary, ['info', `${ORIGIN}/${target.number}`], {
-      cwd, signal, timeout, killSignal: 'SIGKILL', maxBuffer: 2 * 1024 * 1024,
-      // info uses the configured server even when given a URL. Pin it to the
-      // validated host; credentials remain owned and loaded by gerrit-cli.
-      env: { ...process.env, GERRIT_URL: ORIGIN, NO_COLOR: '1' },
-    }, (error, stdout) => {
-      if (error) {
-        const message = error.name === 'AbortError' ? t('Reading the Gerrit patch was cancelled.') : error.killed ?
-          t('Reading the Gerrit patch timed out. Check your connection or VPN and retry.') :
-          ({ 2: t('Gerrit authentication failed. Check the Gerrit CLI account in AI Settings.'),
-            3: t('Patch not found or not accessible to your Gerrit account.'),
-            4: t('Gerrit CLI could not read this change. Check the URL and CLI version.'),
-            5: t('Cannot reach Gerrit. Check your connection or VPN and retry.') })[error.code] ||
-          t('Could not read the patch. Check the URL, Gerrit access and CLI installation in AI Settings.');
-        reject(new Error(message)); return;
-      }
-      // Never forward raw process errors or output: they can contain credentials.
-      try { resolve(patchInfo(JSON.parse(stdout), target)); }
-      catch (e) { reject(new Error(e instanceof SyntaxError ? t('Gerrit CLI returned invalid JSON. Update gerrit-cli and retry.') : e.message)); }
-    });
-  });
+  let stdout;
+  try { stdout = await runGerrit(binary, ['info', `${ORIGIN}/${target.number}`], cwd, { signal, timeout }); }
+  catch (error) {
+    throw new Error(error.configuration ? error.message : error.name === 'AbortError' ? t('Reading the Gerrit patch was cancelled.') : error.killed ?
+      t('Reading the Gerrit patch timed out. Check your connection or VPN and retry.') :
+      ({ 2: t('Gerrit authentication failed. Check the Gerrit CLI account in AI Settings.'),
+        3: t('Patch not found or not accessible to your Gerrit account.'),
+        4: t('Gerrit CLI could not read this change. Check the URL and CLI version.'),
+        5: t('Cannot reach Gerrit. Check your connection or VPN and retry.') })[error.code] ||
+      t('Could not read the patch. Check the URL, Gerrit access and CLI installation in AI Settings.'));
+  }
+  try { return patchInfo(JSON.parse(stdout), target); }
+  catch (e) { throw new Error(e instanceof SyntaxError ? t('Gerrit CLI returned invalid JSON. Update gerrit-cli and retry.') : e.message); }
 }
 
 class GerritPatches {

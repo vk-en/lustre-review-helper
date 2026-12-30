@@ -6,6 +6,10 @@ const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
 const { createRequire } = require('node:module');
 
+// The Gerrit configuration of this machine never decides a test.
+process.env.GERRIT_URL = 'https://review.whamcloud.com';
+delete process.env.GERRIT_CLI_ENV_FILE;
+
 async function temporary(t) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lreview-test-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));

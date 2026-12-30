@@ -4,9 +4,9 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { artifact, readFindings } = require('./service');
 const { gerritTarget, resultKey } = require('./review-targets');
+const { ORIGIN, gerritEnvironment } = require('./gerrit-cli');
 const { t } = require('./l10n');
 
-const ORIGIN = 'https://review.whamcloud.com';
 const active = run => ['running', 'cancelling'].includes(run.status);
 const draftsOnly = env => !['', 'full'].includes((env.GERRIT_CLI_MODE || '').trim().toLowerCase());
 
@@ -87,8 +87,7 @@ class GerritPublication {
     const identity = this.identity(id, key);
     if (this.pending.has(identity)) return;
     this.pending.add(identity);
-    const env = { ...process.env, GERRIT_URL: ORIGIN, NO_COLOR: '1' };
-    const draftMode = draftsOnly(env);
+    const draftMode = draftsOnly(process.env);
     this.states.set(identity, { status: 'publishing', draftsOnly: draftMode, message: draftMode ? t('Saving drafts…') : t('Publishing to Gerrit…') }); this.changed();
     let started = false;
     let outcome;
@@ -105,7 +104,7 @@ class GerritPublication {
         const error = new Error(t('Publication status is uncertain. Check the patch in Gerrit before retrying.'));
         error.uncertain = true; throw error;
       }
-      const binary = await this.find();
+      const env = await gerritEnvironment(target.run.repo), binary = await this.find();
       // Capture the same signature used in the human-readable report, including
       // for reports produced before signatures were introduced.
       await this.service.reportFiles(id, key);

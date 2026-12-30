@@ -115,6 +115,9 @@ host. The existing lreview backend depends on POSIX process groups and
   once at startup and on Refresh connections, without blocking the panel.
   Connected confirms authentication only, not permission to publish to a project.
   Older CLIs without `check` show an update hint.
+  The check and every other call use the same configuration of Gerrit CLI. When
+  its `GERRIT_URL` names a server other than `https://review.whamcloud.com`,
+  nothing is sent to Gerrit and the card says so.
   **Bot name**, at the end of the Agent tab and there before any agent is
   connected too, saves a signature
   for reports and Gerrit publishing: `[Bot name]`, or `[AI review]` if empty.

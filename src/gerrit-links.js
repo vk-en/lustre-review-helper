@@ -1,9 +1,9 @@
 'use strict';
 
-const { execFile } = require('node:child_process');
 const fs = require('node:fs/promises');
 const crypto = require('node:crypto');
 const { fileLock } = require('./file-lock');
+const { runGerrit } = require('./gerrit-cli');
 
 // The Gerrit change of each local commit, found by its Change-Id, for the
 // link icon in Local commits. Results are shared by all windows: a merged
@@ -23,15 +23,20 @@ const STATUSES = ['NEW', 'MERGED', 'ABANDONED'];
 // did not say when a change was closed.
 const FORMAT = 4;
 
-function readChange(binary, id, cwd, { timeout = 30000 } = {}) {
-  return new Promise((resolve, reject) => {
-    execFile(binary, ['info', id], { cwd, timeout, killSignal: 'SIGKILL', maxBuffer: 2 * 1024 * 1024,
-      env: { ...process.env, GERRIT_URL: ORIGIN, NO_COLOR: '1' } }, (error, stdout) => {
-      // Never forward raw output: it can contain credentials.
-      if (error) { reject(new Error('Could not read the Gerrit change.')); return; }
-      try { resolve(JSON.parse(stdout)); } catch { reject(new Error('Gerrit CLI returned invalid change details.')); }
-    });
-  });
+// The JSON a command prints. Its own diagnostics never get out: they can contain credentials.
+async function readJson(binary, args, cwd, options, { failed, invalid }) {
+  const stdout = await runGerrit(binary, args, cwd, options).catch(error => { throw error.configuration ? error : new Error(failed); });
+  try { return JSON.parse(stdout); } catch { throw new Error(invalid); }
+}
+
+const readChange = (binary, id, cwd, { timeout = 30000 } = {}) => readJson(binary, ['info', id], cwd, { timeout },
+  { failed: 'Could not read the Gerrit change.', invalid: 'Gerrit CLI returned invalid change details.' });
+
+async function search(binary, limit, query, cwd, options) {
+  const invalid = 'Gerrit CLI returned an invalid search result.';
+  const data = await readJson(binary, ['search', '--limit', String(limit), query], cwd, options, { failed: 'Could not search Gerrit.', invalid });
+  if (!Array.isArray(data?.changes)) throw new Error(invalid);
+  return data.changes;
 }
 
 // Gerrit writes times in UTC without saying so: 2026-01-02 03:04:05.000000000.
@@ -40,20 +45,11 @@ const gerritTime = value => typeof value === 'string' && Date.parse(`${value.sli
 // The changes with a Change-Id in one project, one per branch. `gerrit info`
 // is no help here: it takes project~branch~Change-Id, but looks only at the
 // Change-Id and refuses one that a backport shares with its original.
-function findChanges(binary, project, changeId, cwd, { timeout = 30000 } = {}) {
-  return new Promise((resolve, reject) => {
-    execFile(binary, ['search', '--limit', String(CHANGES), `change:${changeId} project:${project}`], { cwd, timeout, killSignal: 'SIGKILL', maxBuffer: 2 * 1024 * 1024,
-      env: { ...process.env, GERRIT_URL: ORIGIN, NO_COLOR: '1' } }, (error, stdout) => {
-      // Never forward raw output: it can contain credentials.
-      if (error) { reject(new Error('Could not search Gerrit.')); return; }
-      let data;
-      try { data = JSON.parse(stdout); } catch { /* Refused below. */ }
-      if (!Array.isArray(data?.changes)) { reject(new Error('Gerrit CLI returned an invalid search result.')); return; }
-      resolve(data.changes.filter(change => change?.project === project).map(change => {
-        const closedAt = change.status === 'NEW' ? undefined : gerritTime(change.submitted || change.updated);
-        return { number: Number(change.number), status: change.status, ...(closedAt ? { closedAt } : {}) };
-      }));
-    });
+async function findChanges(binary, project, changeId, cwd, { timeout = 30000 } = {}) {
+  const changes = await search(binary, CHANGES, `change:${changeId} project:${project}`, cwd, { timeout });
+  return changes.filter(change => change?.project === project).map(change => {
+    const closedAt = change.status === 'NEW' ? undefined : gerritTime(change.submitted || change.updated);
+    return { number: Number(change.number), status: change.status, ...(closedAt ? { closedAt } : {}) };
   });
 }
 
@@ -279,43 +275,27 @@ function changeDetails(data, number) {
 }
 
 // The files a newer patchset changed, from `gerrit diff <change> A B`.
-function readPatchsetFiles(binary, number, from, to, cwd, { timeout = 30000 } = {}) {
-  return new Promise((resolve, reject) => {
-    execFile(binary, ['diff', `${ORIGIN}/${number}`, String(from), String(to)], { cwd, timeout, killSignal: 'SIGKILL', maxBuffer: 32 * 1024 * 1024,
-      env: { ...process.env, GERRIT_URL: ORIGIN, NO_COLOR: '1' } }, (error, stdout) => {
-      if (error) { reject(new Error('Could not compare the patchsets.')); return; }
-      try {
-        const data = JSON.parse(stdout);
-        if (!Array.isArray(data?.files)) throw new Error();
-        resolve([...new Set(data.files.flatMap(file => [file?.path, file?.old_path].filter(item => typeof item === 'string' && item && item.length <= 4096)))]);
-      } catch { reject(new Error('Gerrit CLI returned an invalid patchset comparison.')); }
-    });
-  });
+async function readPatchsetFiles(binary, number, from, to, cwd, { timeout = 30000 } = {}) {
+  const invalid = 'Gerrit CLI returned an invalid patchset comparison.';
+  const data = await readJson(binary, ['diff', `${ORIGIN}/${number}`, String(from), String(to)], cwd, { timeout, maxBuffer: 32 * 1024 * 1024 },
+    { failed: 'Could not compare the patchsets.', invalid });
+  if (!Array.isArray(data?.files)) throw new Error(invalid);
+  return [...new Set(data.files.flatMap(file => [file?.path, file?.old_path].filter(item => typeof item === 'string' && item && item.length <= 4096)))];
 }
 
 // The status of many changes in one `gerrit search`: NEW, MERGED or
 // ABANDONED, and MISSING for a change the search did not return, such as a
 // private one this account cannot see. Changes do not vanish from Gerrit, so
 // MISSING only means unknown.
-function searchChanges(binary, numbers, cwd, { timeout = 60000 } = {}) {
+async function searchChanges(binary, numbers, cwd, { timeout = 60000 } = {}) {
   const wanted = [...new Set(numbers)].filter(number => Number.isSafeInteger(number) && number > 0);
-  if (!wanted.length) return Promise.resolve(new Map());
-  return new Promise((resolve, reject) => {
-    execFile(binary, ['search', '--limit', String(wanted.length), wanted.map(number => `change:${number}`).join(' OR ')],
-      { cwd, timeout, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GERRIT_URL: ORIGIN, NO_COLOR: '1' } }, (error, stdout) => {
-        // Never forward raw output: it can contain credentials.
-        if (error) { reject(new Error('Could not search Gerrit.')); return; }
-        let data;
-        try { data = JSON.parse(stdout); } catch { reject(new Error('Gerrit CLI returned an invalid search result.')); return; }
-        if (!Array.isArray(data?.changes)) { reject(new Error('Gerrit CLI returned an invalid search result.')); return; }
-        const statuses = new Map(wanted.map(number => [number, 'MISSING']));
-        for (const change of data.changes) {
-          const number = Number(change?.number);
-          if (statuses.has(number)) statuses.set(number, STATUSES.includes(change.status) ? change.status : 'NEW');
-        }
-        resolve(statuses);
-      });
-  });
+  const statuses = new Map(wanted.map(number => [number, 'MISSING']));
+  if (!wanted.length) return statuses;
+  for (const change of await search(binary, wanted.length, wanted.map(number => `change:${number}`).join(' OR '), cwd, { timeout, maxBuffer: 8 * 1024 * 1024 })) {
+    const number = Number(change?.number);
+    if (statuses.has(number)) statuses.set(number, STATUSES.includes(change.status) ? change.status : 'NEW');
+  }
+  return statuses;
 }
 
 module.exports = { GerritLinks, readChange, findChanges, ownChange, entryFrom, changeDetails, readPatchsetFiles, searchChanges, FRESH };

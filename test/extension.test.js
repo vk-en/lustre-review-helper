@@ -12,15 +12,11 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   const repo = await repository(t);
   repo.git('remote','add','origin','https://review.whamcloud.com/fs/lustre-release');
   await repo.commit('code\n', 'LU-1: first');
-  const gerritConfig = path.join(repo.directory, 'gerrit-config', '.env');
-  const oldConfig = process.env.GERRIT_CLI_ENV_FILE, oldHome = process.env.HOME;
-  process.env.GERRIT_CLI_ENV_FILE = gerritConfig;
   // The MCP setup writes launchers under the home folder; keep them in the test's.
+  const oldHome = process.env.HOME;
   process.env.HOME = path.join(repo.directory, 'home');
-  t.after(() => {
-    if (oldConfig === undefined) delete process.env.GERRIT_CLI_ENV_FILE; else process.env.GERRIT_CLI_ENV_FILE = oldConfig;
-    if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome;
-  });
+  t.after(() => { if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome; });
+  const gerritConfig = path.join(process.env.HOME, '.config', 'gerrit-cli', '.env');
   await script(repo.directory, 'gerrit', `
     if(process.argv[2]==='--version'){console.log('gerrit 0.2.24');process.exit(0);}
     if(process.argv[2]==='conflicts') {

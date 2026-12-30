@@ -904,5 +904,8 @@
  "Gerrit CLI is not connected, so the finished reviews were not published. Publish them from Reports & History.": "Gerrit CLI 未连接，因此已完成的审查未发布。请在“报告与历史”中发布。",
  "Not published automatically. {list}": "未自动发布。{list}",
  "Published to Gerrit: {list}.": "已发布到 Gerrit：{list}。",
- "Saved as private drafts in Gerrit: {list}.": "已在 Gerrit 中保存为私有草稿：{list}。"
+ "Saved as private drafts in Gerrit: {list}.": "已在 Gerrit 中保存为私有草稿：{list}。",
+ "The Gerrit CLI configuration {file} cannot be read. Check the file and GERRIT_CLI_ENV_FILE.": "无法读取 Gerrit CLI 配置 {file}。请检查该文件和 GERRIT_CLI_ENV_FILE。",
+ "GERRIT_URL in the Gerrit CLI configuration is not a server address. Set it to {origin}.": "Gerrit CLI 配置中的 GERRIT_URL 不是服务器地址。请将其设为 {origin}。",
+ "Gerrit CLI is set up for {server}, and Lustre Review works only with {origin}. Change GERRIT_URL in the Gerrit CLI configuration.": "Gerrit CLI 配置的是 {server}，而 Lustre Review 只支持 {origin}。请修改 Gerrit CLI 配置中的 GERRIT_URL。"
 }

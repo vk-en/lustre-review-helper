@@ -943,5 +943,8 @@
  "Gerrit CLI is not connected, so the finished reviews were not published. Publish them from Reports & History.": "Die Gerrit CLI ist nicht verbunden, daher wurden die fertigen Reviews nicht veröffentlicht. Veröffentlichen Sie sie unter „Berichte & Verlauf“.",
  "Not published automatically. {list}": "Nicht automatisch veröffentlicht. {list}",
  "Published to Gerrit: {list}.": "In Gerrit veröffentlicht: {list}.",
- "Saved as private drafts in Gerrit: {list}.": "Als private Entwürfe in Gerrit gespeichert: {list}."
+ "Saved as private drafts in Gerrit: {list}.": "Als private Entwürfe in Gerrit gespeichert: {list}.",
+ "The Gerrit CLI configuration {file} cannot be read. Check the file and GERRIT_CLI_ENV_FILE.": "Die Konfiguration der Gerrit CLI {file} kann nicht gelesen werden. Prüfen Sie die Datei und GERRIT_CLI_ENV_FILE.",
+ "GERRIT_URL in the Gerrit CLI configuration is not a server address. Set it to {origin}.": "GERRIT_URL in der Konfiguration der Gerrit CLI ist keine Serveradresse. Setzen Sie den Wert auf {origin}.",
+ "Gerrit CLI is set up for {server}, and Lustre Review works only with {origin}. Change GERRIT_URL in the Gerrit CLI configuration.": "Die Gerrit CLI ist für {server} eingerichtet, Lustre Review arbeitet aber nur mit {origin}. Ändern Sie GERRIT_URL in der Konfiguration der Gerrit CLI."
 }

@@ -197,3 +197,19 @@ test('publication refuses findings that lreview post would omit', async t => {
   await fs.writeFile(report, JSON.stringify({ message: 'Assessment' }));
   await assert.rejects(postTarget(f.service, f.id, f.key), /missing findings/);
 });
+
+test('nothing is published while gerrit-cli is set up for another server, and it can be once that is fixed', async t => {
+  const f = await setup(t), own = process.env.GERRIT_URL, posts = [];
+  t.after(() => { process.env.GERRIT_URL = own; });
+  const publication = new GerritPublication({ service: f.service, find: async () => '/bin/lreview', execute: async (binary, args, cwd, env) => {
+    posts.push(env.GERRIT_URL); f.summary[f.manifestKey].posted = true; await f.save(); return 'posted';
+  } });
+  process.env.GERRIT_URL = 'https://gerrit.example.invalid';
+  await assert.rejects(publication.publish(f.id, f.key), /gerrit\.example\.invalid/);
+  assert.equal(publication.get(f.id, f.key).status, 'error');
+  assert.equal(f.service.get(f.id).publications, undefined);
+  process.env.GERRIT_URL = own;
+  await publication.publish(f.id, f.key);
+  assert.deepEqual(posts, [own]);
+  assert.equal(publication.get(f.id, f.key).status, 'posted');
+});

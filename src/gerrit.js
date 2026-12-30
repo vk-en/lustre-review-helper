@@ -1,11 +1,10 @@
 'use strict';
 
-const { execFile } = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const os = require('node:os');
 const { executable } = require('./codex');
 const { cliVersion } = require('./prerequisites');
+const { configFile, runGerrit } = require('./gerrit-cli');
 const { t } = require('./l10n');
 
 const GERRIT_URL = 'https://github.com/lustre-tools/llm_code_and_review_tools/tree/main/gerrit_cli';
@@ -21,34 +20,23 @@ async function findGerrit(explicit, lreview) {
   catch { if (explicit) throw new Error('Configured gerrit executable is unavailable.'); return executable('gerrit-cli'); }
 }
 
-// Match llm_tool_common.config.resolve_env_file. Used for older/missing CLIs,
-// and for opening configuration before installation; never read file contents.
-async function configFile(cwd, env = process.env, home = os.homedir()) {
-  if (env.GERRIT_CLI_ENV_FILE) return path.resolve(cwd, env.GERRIT_CLI_ENV_FILE);
-  const standard = path.join(home, '.config', 'gerrit-cli', '.env');
-  for (const file of [standard, '/etc/gerrit-cli/.env', '/shared/support_files/.env', path.join(cwd, '.env')]) {
-    try { await fs.access(file); return file; } catch { /* First existing file wins. */ }
+async function probe(binary, cwd, { offline = false, signal, timeout = 15000 } = {}) {
+  let error, stdout, value;
+  try { stdout = await runGerrit(binary, ['check', ...(offline ? ['--offline'] : [])], cwd, { signal, timeout, maxBuffer: 65536 }); }
+  catch (failure) { error = failure; stdout = failure.output; }
+  // No call goes to Gerrit then, so the check says the same.
+  if (error?.configuration) return { status: 'unconfigured', message: error.message };
+  try { value = JSON.parse(stdout); } catch { /* Never expose raw diagnostics. */ }
+  if (value?.error?.details) value = value.error.details;
+  else if (value?.details) value = value.details;
+  const allowed = ['connected', 'unchecked', 'unconfigured', 'disconnected', 'unavailable', 'error'];
+  if (allowed.includes(value?.status) && typeof value.message === 'string' &&
+      (value.status !== 'connected' || (!error && value.authenticated === true))) {
+    return { status: value.status, message: value.message,
+      ...(typeof value.config_file === 'string' && path.isAbsolute(value.config_file) ? { configFile: value.config_file } : {}) };
   }
-  return standard;
-}
-
-function probe(binary, cwd, { offline = false, signal, timeout = 15000 } = {}) {
-  return new Promise(resolve => {
-    execFile(binary, ['check', ...(offline ? ['--offline'] : [])], { cwd, signal, timeout,
-      killSignal: 'SIGKILL', maxBuffer: 65536, env: { ...process.env, NO_COLOR: '1' } }, (error, stdout) => {
-      let value;
-      try { value = JSON.parse(stdout); } catch { /* Never expose raw diagnostics. */ }
-      if (value?.error?.details) value = value.error.details;
-      else if (value?.details) value = value.details;
-      const allowed = ['connected', 'unchecked', 'unconfigured', 'disconnected', 'unavailable', 'error'];
-      if (allowed.includes(value?.status) && typeof value.message === 'string' &&
-          (value.status !== 'connected' || (!error && value.authenticated === true))) {
-        resolve({ status: value.status, message: value.message,
-          ...(typeof value.config_file === 'string' && path.isAbsolute(value.config_file) ? { configFile: value.config_file } : {}) });
-      } else resolve({ status: 'unknown', message: error?.killed ? t('Connection check timed out. Try again.') :
-        t('Connection check unavailable. Update gerrit-cli to a version with the check command, then retry.') });
-    });
-  });
+  return { status: 'unknown', message: error?.killed ? t('Connection check timed out. Try again.') :
+    t('Connection check unavailable. Update gerrit-cli to a version with the check command, then retry.') };
 }
 
 class GerritConnection {

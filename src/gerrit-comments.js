@@ -1,6 +1,6 @@
 'use strict';
 
-const { execFile } = require('node:child_process');
+const { runGerrit } = require('./gerrit-cli');
 const { t } = require('./l10n');
 
 // Unresolved Gerrit discussions shown in the review diff only. They are read
@@ -13,20 +13,14 @@ const unsigned = message => text(message).replace(/^\s*(?:\*\*)?\\?\[[^\]\n]*\\?
 const fileOf = path => ['/COMMIT_MSG', 'COMMIT_MSG'].includes(path) ? '/COMMIT_MSG' : path;
 const validId = id => typeof id === 'string' && /^[A-Za-z0-9][\w.-]{0,199}$/.test(id);
 
-function readComments(binary, number, cwd, { timeout = 30000, threadId } = {}) {
-  if (threadId !== undefined && !validId(threadId)) return Promise.reject(new Error(t('Invalid Gerrit thread ID.')));
-  return new Promise((resolve, reject) => {
-    const args = ['comments', `${ORIGIN}/${number}`, '--no-context'];
-    if (threadId) args.push('--thread', threadId);
-    execFile(binary, args, {
-      cwd, timeout, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024,
-      env: { ...process.env, GERRIT_URL: ORIGIN, NO_COLOR: '1' },
-    }, (error, stdout) => {
-      // Never forward raw process output: it can contain credentials.
-      if (error) { reject(new Error(error.killed ? 'Reading Gerrit comments timed out.' : 'Could not read Gerrit comments. Check gerrit-cli in AI Settings.')); return; }
-      try { resolve(JSON.parse(stdout)); } catch { reject(new Error('Gerrit CLI returned invalid comments. Update gerrit-cli and retry.')); }
-    });
+async function readComments(binary, number, cwd, { timeout = 30000, threadId } = {}) {
+  if (threadId !== undefined && !validId(threadId)) throw new Error(t('Invalid Gerrit thread ID.'));
+  const args = ['comments', `${ORIGIN}/${number}`, '--no-context'];
+  if (threadId) args.push('--thread', threadId);
+  const stdout = await runGerrit(binary, args, cwd, { timeout, maxBuffer: 8 * 1024 * 1024 }).catch(error => {
+    throw error.configuration ? error : new Error(error.killed ? 'Reading Gerrit comments timed out.' : 'Could not read Gerrit comments. Check gerrit-cli in AI Settings.');
   });
+  try { return JSON.parse(stdout); } catch { throw new Error('Gerrit CLI returned invalid comments. Update gerrit-cli and retry.'); }
 }
 
 function threadComments(thread) {

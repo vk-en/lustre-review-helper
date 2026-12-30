@@ -1,10 +1,10 @@
 'use strict';
 
-const { execFile } = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { fileLock } = require('./file-lock');
+const { runGerrit } = require('./gerrit-cli');
 const { t } = require('./l10n');
 
 // The changes where the Gerrit account is a reviewer, for the Waiting Review
@@ -40,21 +40,17 @@ function gerritTime(value) {
   return Number.isFinite(time) ? new Date(time).toISOString() : undefined;
 }
 
-function refreshDashboard(binary, { dataDir, project, cwd, signal, timeout = 300000 }) {
-  return new Promise((resolve, reject) => {
-    execFile(binary, ['refresh', '--projects', project], { cwd, signal, timeout, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024,
-      // Credentials stay with gerrit-cli's configuration; pin the server.
-      env: { ...process.env, GD_DATA_DIR: dataDir, GERRIT_URL: ORIGIN, NO_COLOR: '1' } }, error => {
-      // Never forward raw output: it can contain credentials.
-      if (!error) { resolve(); return; }
-      // The code tells the view which fix to offer next to the message.
-      const [message, code] = error.name === 'AbortError' ? [t('Refreshing Gerrit reviews was cancelled.'), 'cancelled'] :
-        error.killed ? [t('Refreshing Gerrit reviews timed out. Check your connection or VPN, then refresh.'), 'timeout'] :
-        error.code === 2 ? [t('gerrit-dashboard cannot tell which Gerrit account is yours. Set GERRIT_USER in the Gerrit CLI configuration, then refresh.'), 'account'] :
-        [t('Could not read your reviews from Gerrit. Check the Gerrit connection in AI Settings, then refresh.'), 'gerrit'];
-      reject(Object.assign(new Error(message), { code }));
-    });
-  });
+async function refreshDashboard(binary, { dataDir, project, cwd, signal, timeout = 300000 }) {
+  try { await runGerrit(binary, ['refresh', '--projects', project], cwd, { signal, timeout, maxBuffer: 4 * 1024 * 1024, env: { GD_DATA_DIR: dataDir } }); }
+  catch (error) {
+    // The code tells the view which fix to offer next to the message.
+    const [message, code] = error.configuration ? [error.message, 'gerrit'] :
+      error.name === 'AbortError' ? [t('Refreshing Gerrit reviews was cancelled.'), 'cancelled'] :
+      error.killed ? [t('Refreshing Gerrit reviews timed out. Check your connection or VPN, then refresh.'), 'timeout'] :
+      error.code === 2 ? [t('gerrit-dashboard cannot tell which Gerrit account is yours. Set GERRIT_USER in the Gerrit CLI configuration, then refresh.'), 'account'] :
+      [t('Could not read your reviews from Gerrit. Check the Gerrit connection in AI Settings, then refresh.'), 'gerrit'];
+    throw Object.assign(new Error(message), { code });
+  }
 }
 
 // gerrit-dashboard writes users/<account>/snapshot.json under its data directory.
@@ -72,16 +68,10 @@ async function latestSnapshot(dataDir) {
   catch { throw new Error(t('gerrit-dashboard saved unreadable review data. Update gerrit-dashboard, then refresh.')); }
 }
 
-function readTimeline(binary, number, cwd, { signal, timeout = 30000 } = {}) {
-  return new Promise((resolve, reject) => {
-    execFile(binary, ['comments', `${ORIGIN}/${number}`, '--all', '--no-context', '--timeline'], {
-      cwd, signal, timeout, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024,
-      env: { ...process.env, GERRIT_URL: ORIGIN, NO_COLOR: '1' },
-    }, (error, stdout) => {
-      if (error) { reject(new Error('Could not read Gerrit comments.')); return; }
-      try { resolve(JSON.parse(stdout)); } catch { reject(new Error('Gerrit CLI returned invalid comments.')); }
-    });
-  });
+async function readTimeline(binary, number, cwd, { signal, timeout = 30000 } = {}) {
+  const stdout = await runGerrit(binary, ['comments', `${ORIGIN}/${number}`, '--all', '--no-context', '--timeline'], cwd,
+    { signal, timeout, maxBuffer: 8 * 1024 * 1024 }).catch(error => { throw error.configuration ? error : new Error('Could not read Gerrit comments.'); });
+  try { return JSON.parse(stdout); } catch { throw new Error('Gerrit CLI returned invalid comments.'); }
 }
 
 // The newest comment by the owner after my last message, from a timeline.

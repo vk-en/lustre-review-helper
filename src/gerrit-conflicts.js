@@ -1,10 +1,8 @@
 'use strict';
 
-const { execFile } = require('node:child_process');
-const { promisify } = require('node:util');
+const { runGerrit } = require('./gerrit-cli');
 const { t } = require('./l10n');
 
-const execute = promisify(execFile);
 const origin = 'https://review.whamcloud.com';
 const positive = value => Number.isSafeInteger(value) && value > 0;
 const strings = values => Array.isArray(values) ? values.filter(value => typeof value === 'string') : [];
@@ -52,10 +50,9 @@ async function readConflicts(binary, patch, repo, { other, signal, timeout = 300
   if (other !== undefined) args.push('--hunks-for', String(other));
   let stdout;
   try {
-    ({ stdout } = await execute(binary, args, { cwd: repo, signal, timeout, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, GERRIT_URL: origin, GIT_TERMINAL_PROMPT: '0', NO_COLOR: '1' } }));
+    stdout = await runGerrit(binary, args, repo, { signal, timeout, maxBuffer: 16 * 1024 * 1024, env: { GIT_TERMINAL_PROMPT: '0' } });
   } catch (error) {
-    if (signal?.aborted) throw error;
+    if (signal?.aborted || error.configuration) throw error;
     throw new Error(error.killed ? t('Conflict check timed out.') :
       t('Conflict check failed. Check gerrit-cli, Git 2.40 or newer, and access to the project remote.'));
   }

@@ -1,0 +1,85 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { temporary, script } = require('./helpers');
+const { ORIGIN, configuredServer, gerritEnvironment } = require('../src/gerrit-cli');
+const { probe } = require('../src/gerrit');
+const { refreshDashboard, readTimeline } = require('../src/gerrit-queue');
+const { readComments } = require('../src/gerrit-comments');
+const { readPatch } = require('../src/gerrit-patches');
+const { readChange, findChanges, readPatchsetFiles, searchChanges } = require('../src/gerrit-links');
+const { readConflicts } = require('../src/gerrit-conflicts');
+
+// Every way the extension asks Gerrit; publication has its own test.
+const CALLS = {
+  check: (binary, cwd) => probe(binary, cwd),
+  queue: (binary, cwd) => refreshDashboard(binary, { dataDir: cwd, project: 'fs/lustre-release', cwd }),
+  timeline: (binary, cwd) => readTimeline(binary, 64086, cwd),
+  comments: (binary, cwd) => readComments(binary, 64086, cwd),
+  patch: (binary, cwd) => readPatch(binary, `${ORIGIN}/64086`, cwd),
+  change: (binary, cwd) => readChange(binary, `${ORIGIN}/64086`, cwd),
+  changes: (binary, cwd) => findChanges(binary, 'fs/lustre-release', `I${'1'.repeat(40)}`, cwd),
+  files: (binary, cwd) => readPatchsetFiles(binary, 64086, 1, 2, cwd),
+  statuses: (binary, cwd) => searchChanges(binary, [64086], cwd),
+  conflicts: (binary, cwd) => readConflicts(binary, { number: 64086, project: 'fs/lustre-release' }, cwd),
+};
+
+function environment(t, values) {
+  const before = Object.fromEntries(Object.keys(values).map(key => [key, process.env[key]]));
+  const set = entries => { for (const [key, value] of Object.entries(entries)) if (value === undefined) delete process.env[key]; else process.env[key] = value; };
+  set(values); t.after(() => set(before));
+}
+
+// Notes the server and the configuration each call would use.
+const stub = directory => script(directory, 'gerrit', `
+  const fs = require('fs'), path = require('path');
+  fs.appendFileSync(path.join(__dirname, 'calls'), JSON.stringify({ args: process.argv.slice(2), server: process.env.GERRIT_URL, file: process.env.GERRIT_CLI_ENV_FILE }) + '\\n');
+  if (process.argv[2] === 'check') console.log(JSON.stringify({ status: 'connected', message: 'Verified.', authenticated: true }));
+  else console.log('{}');`);
+const calls = directory => fs.readFile(path.join(directory, 'calls'), 'utf8').then(text => text.trim().split('\n').map(JSON.parse), () => []);
+
+for (const source of ['environment', 'file']) test(`the server from the ${source} decides for the check and every other call alike`, async t => {
+  const directory = await temporary(t), binary = await stub(directory), file = path.join(directory, 'gerrit.env');
+  const configure = async server => {
+    await fs.writeFile(file, `# default\nGERRIT_USER=me\nGERRIT_PASS=secret-pass\n${source === 'file' ? `GERRIT_URL="${server}"\n` : ''}[other]\nGERRIT_URL=https://other.example.invalid\n`);
+    environment(t, { GERRIT_CLI_ENV_FILE: file, GERRIT_URL: source === 'environment' ? server : undefined });
+  };
+  for (const server of ['https://gerrit.example.invalid/', 'http://review.whamcloud.com', 'https://review.whamcloud.com.example.invalid', 'https://me:secret-pass@review.whamcloud.com', 'nonsense']) {
+    await configure(server);
+    for (const [name, call] of Object.entries(CALLS)) {
+      const message = await call(binary, directory).then(value => value?.message, error => error.message);
+      assert.match(message, /GERRIT_URL/, `${name}: ${server}`);
+      assert.doesNotMatch(message, /secret-pass/);
+    }
+    assert.equal((await probe(binary, directory)).status, 'unconfigured');
+  }
+  assert.deepEqual(await calls(directory), [], 'no program was started, so nothing was sent');
+
+  await configure(`${ORIGIN}/`);
+  for (const call of Object.values(CALLS)) await call(binary, directory).catch(() => {});
+  const made = await calls(directory);
+  assert.equal(made.length, Object.keys(CALLS).length);
+  // A value of the file stays there: gerrit-cli reads it with the account.
+  for (const call of made) assert.deepEqual([call.server, call.file], [source === 'file' ? undefined : `${ORIGIN}/`, file]);
+  assert.equal((await probe(binary, directory)).status, 'connected');
+});
+
+test('the configuration is found as gerrit-cli finds it, and never left out silently', async t => {
+  const directory = await temporary(t), home = path.join(directory, 'home'), standard = path.join(home, '.config', 'gerrit-cli', '.env');
+  assert.equal(configuredServer('GERRIT_URL = \'https://a.invalid\'\r\nGERRIT_URL=https://b.invalid'), 'https://a.invalid', 'the first value counts');
+  assert.equal(configuredServer('[work]\nGERRIT_URL=https://a.invalid\n[ default ]\nGERRIT_URL=https://b.invalid'), 'https://b.invalid');
+  assert.equal(configuredServer('#GERRIT_URL=https://a.invalid\nMY_GERRIT_URL=https://b.invalid\n[work]\nGERRIT_URL=https://c.invalid'), undefined);
+
+  // Without a server gerrit-cli takes the account for review.whamcloud.com.
+  assert.equal((await gerritEnvironment(directory, { env: {}, home })).GERRIT_URL, ORIGIN);
+  assert.equal((await gerritEnvironment(directory, { env: { GERRIT_URL: '' }, home })).GERRIT_URL, ORIGIN);
+  await assert.rejects(gerritEnvironment(directory, { env: { GERRIT_CLI_ENV_FILE: 'gone.env' }, home }), error => error.configuration && error.message.includes('gone.env'));
+  await fs.mkdir(path.dirname(standard), { recursive: true });
+  await fs.writeFile(standard, `GERRIT_URL=${ORIGIN}\n`);
+  await fs.writeFile(path.join(directory, 'own.env'), 'GERRIT_URL=https://own.example.invalid\n');
+  const found = await gerritEnvironment(directory, { env: { PATH: '/bin' }, home });
+  assert.deepEqual(found, { PATH: '/bin', GERRIT_CLI_ENV_FILE: standard, NO_COLOR: '1' });
+  await assert.rejects(gerritEnvironment(directory, { env: { GERRIT_CLI_ENV_FILE: 'own.env' }, home }), /own\.example\.invalid/, 'a relative name counts from the repository');
+});
