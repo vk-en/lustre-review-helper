@@ -1,7 +1,6 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { agentError, redact } = require('../src/agent-error');
 const { callTool } = require('../src/bridge');
 const { ReviewService } = require('../src/service');
 const { temporary, script } = require('./helpers');
@@ -38,20 +37,4 @@ test('an error an agent answers with stays in the local details as well', async 
       return true;
     });
   }
-});
-
-test('keys, sign-in data and addresses are taken out of what goes to the local log', () => {
-  for (const [text, expected] of [
-    ['OPENAI_API_KEY=sk-made-up-1234567', 'OPENAI_API_KEY=***'],
-    ['Authorization: Bearer made.up.value', 'Authorization: ***'],
-    ['sent bearer made.up.value', 'sent bearer ***'],
-    ['{"access_token":"made up","status":401}', '{"access_token":***,"status":401}'],
-    ['https://someone:made-up@host.example/x for someone@host.example', 'https://***@host.example/x for ***'],
-    ['rejected ghp_madeupmadeup', 'rejected ***'],
-    [`opaque ${'Ab9_'.repeat(12)}`, 'opaque ***'],
-    ['\x1b[31mred\x1b[0m error', 'red error'],
-    [`commit ${'a1'.repeat(20)} is missing`, `commit ${'a1'.repeat(20)} is missing`],
-    ['/a/folder/with-quite-a-long-name-in-the-middle/file.js:12', '/a/folder/with-quite-a-long-name-in-the-middle/file.js:12'],
-  ]) assert.equal(redact(text), expected);
-  assert.equal('details' in agentError('Codex', ''), false);
 });

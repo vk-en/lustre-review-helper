@@ -53,7 +53,7 @@ test('local bridge requires its secret and validates arguments', async t => {
 });
 
 test('agents get compact reviews, the selected review and a lookup of earlier reviews', async () => {
-  const run = { id: 'r', status: 'completed', results: [{ sha: 'a'.repeat(40), status: 'findings', message: 'm', comments: [{ file: 'f.c', line: 1, message: 'x' }] }], log: 'x'.repeat(30000) + 'END' };
+  const run = { id: 'r', status: 'completed', results: [{ sha: 'a'.repeat(40), status: 'findings', message: 'm', comments: [{ file: 'f.c', line: 1, message: 'x' }] }], log: 'line of a log\n'.repeat(2200) + 'END' };
   const service = { get: () => structuredClone(run) };
   const compact = await callTool(service, 'get_review', { id: 'r' });
   assert.equal('log' in compact, false, 'the log is left out by default');
@@ -75,6 +75,29 @@ test('agents get compact reviews, the selected review and a lookup of earlier re
   assert.ok(['find_reviews', 'get_selected_review'].every(name => names.includes(name)));
   assert.ok(TOOLS.find(tool => tool.name === 'start_review').inputSchema.properties.since);
   assert.equal(TOOLS.find(tool => tool.name === 'find_reviews').annotations.readOnlyHint, true);
+});
+
+test('no MCP answer passes on a secret an agent printed, whichever tool gives it', async () => {
+  const secret = 'sk-made-up-secret-1', sha = 'a'.repeat(40), printed = `Incorrect API key provided: ${secret}`;
+  const run = { id: 'r', repository: 'repo', status: 'failed', error: printed, log: `${'line of a log\n'.repeat(1500)}${printed}\n`,
+    results: [{ sha, status: 'failed', error: printed, diagnostic: printed, message: '', comments: [] },
+      { sha: 'b'.repeat(40), status: 'findings', message: 'The key is token=abc', comments: [{ file: 'f.c', line: 1, message: '(defect) password = "x" is logged here' }] }] };
+  const { log, results, ...listed } = run;
+  const service = { repository: () => ({ id: 'repo' }), get: () => structuredClone(run), cancel: async () => structuredClone(run), start: async () => structuredClone(run), history: () => [listed],
+    models: async () => { throw new Error(printed); } };
+  const extras = { findReviews: async () => ({ commits: [{ commit: sha, reviews: [{ review: 'r', error: printed }] }] }), selectedReview: async () => ({ review: 'r', error: printed }) };
+  const answers = await Promise.all([['get_review', { id: 'r' }], ['get_review', { id: 'r', include_log: true }], ['cancel_review', { id: 'r' }], ['start_review', {}],
+    ['list_reviews', {}], ['find_reviews', {}], ['get_selected_review', {}]].map(([name, args]) => callTool(service, name, args, extras)));
+  for (const answer of answers) {
+    assert.ok(!JSON.stringify(answer).includes(secret));
+    assert.ok(JSON.stringify(answer).includes('Incorrect API key provided: ***'), 'and the reason is still there');
+  }
+  assert.deepEqual(answers[0].results[1], run.results[1], 'findings are given as they were written');
+  assert.ok(answers[1].log.endsWith('Incorrect API key provided: ***\n'));
+  // A cut in the middle of a key must not leave its end behind.
+  const cut = { ...run, log: `api_key=${'Ab9'.repeat(20)}\n${'x '.repeat(9985)}` };
+  assert.ok(!(await callTool({ get: () => cut }, 'get_review', { id: 'r', include_log: true })).log.includes('Ab9'));
+  await assert.rejects(callTool(service, 'list_models', {}), { message: 'Incorrect API key provided: ***' });
 });
 
 test('agents read Gerrit state through the bridge: the queue, commit links and report states', async () => {

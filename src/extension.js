@@ -1040,7 +1040,7 @@ async function activate(context) {
   const connectionFile = path.join(storage, 'connection.json');
   const runtime = path.join(context.globalStorageUri.fsPath, 'mcp-runtime');
   await fs.mkdir(runtime, { recursive: true });
-  for (const file of ['mcp.js', 'bridge.js']) await fs.copyFile(path.join(context.extensionPath, 'src', file), path.join(runtime, file));
+  for (const file of ['redact.js', 'bridge.js', 'mcp.js']) await fs.copyFile(path.join(context.extensionPath, 'src', file), path.join(runtime, file));
   // The review chosen on the open Reports & History tab, for agents.
   const selectedReport = () => {
     if (!selectedRepository) return undefined;

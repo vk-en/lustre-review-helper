@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { redact } = require('./redact');
 
 const repository = { type: 'string', description: 'Repository id returned by list_repositories. Required when several repositories are open.' };
 const reviewId = { type: 'string', description: 'Review id returned by start_review.' };
@@ -55,14 +56,30 @@ const TOOLS = [
 const LOG_TAIL = 20000;
 function reviewView(run, includeLog) {
   const { log, ...view } = run;
-  return includeLog ? { ...view, log: typeof log === 'string' && log.length > LOG_TAIL ? log.slice(-LOG_TAIL) : log || '' } : view;
+  // Without secrets before it is cut: half a key would not be known as one.
+  return includeLog ? { ...view, log: redact(log).slice(-LOG_TAIL) } : view;
+}
+
+// An answer goes into the agent's chat, and from there to its provider. These
+// fields hold what programs printed, which can be anything, a key included.
+// Findings, subjects and paths stay as they are.
+const PRINTED = new Set(['error', 'diagnostic', 'log']);
+function withoutSecrets(value) {
+  if (Array.isArray(value)) return value.map(withoutSecrets);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, PRINTED.has(key) && typeof item === 'string' ? redact(item) : withoutSecrets(item)]));
 }
 
 // extras carries what only the extension host has: the review lookup, the
 // sidebar selection and the Gerrit state the panels show. This file is also
 // copied for the agent-side MCP process, so it must not require other modules
-// of the extension.
-async function callTool(service, name, args = {}, extras = {}) {
+// of the extension, except redact.js, which is copied with it.
+async function callTool(service, name, args, extras) {
+  try { return withoutSecrets(await runTool(service, name, args, extras)); }
+  catch (error) { error.message = redact(error.message); throw error; }
+}
+
+async function runTool(service, name, args = {}, extras = {}) {
   const tool = TOOLS.find(t => t.name === name);
   if (!tool) throw new Error('Unknown tool.');
   if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Tool arguments must be an object.');

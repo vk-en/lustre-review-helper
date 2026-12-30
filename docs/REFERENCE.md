@@ -885,7 +885,7 @@ Available tools:
 | `list_commits` | Recent commits, newest first; each with a Change-Id has `gerrit`: its change, `link` (current, outdated, merged, abandoned or none) and `merge_conflict` |
 | `list_models` | Models and efforts for `agent: "codex"` (default), `"claude"`, or `"auggie"` |
 | `start_review` | Start with the chosen `agent` and `model`; returns a job id immediately. `since` re-reviews one commit against the commit reviewed before |
-| `get_review` | Status, findings (file, line, message), assessment and errors; `progress` per commit while a batch runs; once finished, `reports` with each commit's `gerrit_state`; `include_log: true` adds the last 20,000 characters of the log |
+| `get_review` | Status, findings (file, line, message), assessment and errors; `progress` per commit while a batch runs; once finished, `reports` with each commit's `gerrit_state`; `include_log: true` adds the last 20,000 characters of the log. Keys, sign-in data and e-mail addresses are taken out of errors and logs in the answers of all tools; the panel and the saved run keep them in full |
 | `find_reviews` | Earlier reviews of commits, by SHA, branch or other ref, by `subject` text, or by Gerrit `change` (number or URL); the first match carries `gerrit_state` |
 | `get_selected_review` | The review chosen in Reports & History, with findings, report file and `gerrit_state` |
 | `get_gerrit_queue` | The Waiting Review and In progress lists of Gerrit patches: per change its state since my review, CI, votes, ready for landing, and this extension's or other people's AI reviews; `refresh: true` reads Gerrit again. After 25 seconds the answer comes with `refreshing: true` and the last lists; the next call without `refresh` waits for the result |

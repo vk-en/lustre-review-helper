@@ -1095,7 +1095,10 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   assert.deepEqual(JSON.parse(JSON.stringify(messages.at(-1).gerritRun.sharedPublication)),{postedAt:'2099-01-01T00:00:00.000Z',signature:'[Other window]'},
     'a publication of the same patchset from another window is shown');
   // Agents read the review chosen in the sidebar and look up reviews by commit.
-  const { bridgeRequest } = require('../src/bridge');
+  // Through the copy an agent starts, which has to have everything it needs.
+  const runtime = path.join(repo.directory, 'global', 'mcp-runtime');
+  assert.equal(typeof require(path.join(runtime, 'mcp.js')).serve, 'function');
+  const { bridgeRequest } = require(path.join(runtime, 'bridge.js'));
   const connectionFile = path.join(repo.directory, 'storage', 'connection.json');
   const chosen = await bridgeRequest(connectionFile, 'get_selected_review', {});
   assert.deepEqual([chosen.review, chosen.tab, chosen.match, chosen.published, chosen.gerrit.change, chosen.gerrit.patchset],
