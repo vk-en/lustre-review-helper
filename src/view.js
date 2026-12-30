@@ -264,6 +264,7 @@ function pageHtml(webview, vscode, extensionUri, l10n, language) {
           </div>
           <p id="queueMessage" class="hint" role="status"></p>
           <div id="queueList" class="queue-list"></div>
+          <p id="queueUnchecked" class="hint queue-hidden-note" hidden></p>
           <p id="queueHiddenNote" class="hint queue-hidden-note" hidden><span id="queueHiddenText"></span> · <button id="queueShowAll" class="link" type="button">Show all</button></p>
         </section>
         </div>

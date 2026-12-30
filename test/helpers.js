@@ -12,7 +12,8 @@ delete process.env.GERRIT_CLI_ENV_FILE;
 
 async function temporary(t) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lreview-test-'));
-  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  // Again when something that is just ending still writes there.
+  t.after(() => fs.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   return directory;
 }
 

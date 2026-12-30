@@ -1001,5 +1001,7 @@
  "Comments open": "Comentarios abiertos",
  "your {vote} from PS {ps} still counts": "su {vote} de PS {ps} sigue contando",
  "Merge conflicts": "Conflictos de fusión",
- "Gerrit cannot merge PS {ps} into {branch}, and it builds on no open changes. It needs a rebase.": "Gerrit no puede fusionar el PS {ps} en {branch}, y no se apoya en cambios abiertos. Necesita un rebase."
+ "Gerrit cannot merge PS {ps} into {branch}, and it builds on no open changes. It needs a rebase.": "Gerrit no puede fusionar el PS {ps} en {branch}, y no se apoya en cambios abiertos. Necesita un rebase.",
+ "Not checked for a merge conflict yet: {n}": "Aún sin comprobar si hay conflicto de fusión: {n}",
+ "Not checked for a merge conflict yet.": "Aún no se ha comprobado si hay conflicto de fusión."
 }

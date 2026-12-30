@@ -1276,6 +1276,7 @@ function tipContent(item) {
   const parts = [title, status, ci, votes];
   if (item.kind === 'conflict') parts.push(element('div', t('Gerrit cannot merge PS {ps} into {branch}, and it builds on no open changes. It needs a rebase.',
     { ps: item.ps, branch: item.branch || t('its branch') }), 'tip-line bad'));
+  else if (item.kind !== 'waiting' && !item.conflictAt) parts.push(element('div', t('Not checked for a merge conflict yet.'), 'tip-line muted'));
   if (item.aiReady) parts.push(element('div', item.aiReady.here ? t('AI review of PS {ps} is ready to publish. Click its icon to open it.', { ps: item.ps }) :
     item.aiReady.folder ? t('AI review of PS {ps} is ready in another window: {folder}.', { ps: item.ps, folder: item.aiReady.folder }) :
     t('AI review of PS {ps} is ready in another window.', { ps: item.ps }), 'tip-line ai'));
@@ -1741,6 +1742,10 @@ function renderQueue(tab) {
     displayedQueue = signature;
     keepTip();
   }
+  // Until then such a change can stand in a group it does not belong to.
+  const unchecked = tab === 'progress' ? all.filter(item => !item.conflictAt).length : 0;
+  $('queueUnchecked').hidden = !unchecked || !queue.loaded || !!blocked;
+  $('queueUnchecked').textContent = t('Not checked for a merge conflict yet: {n}', { n: unchecked });
   $('queueHiddenNote').hidden = !hidden || !queue.loaded || !!blocked;
   const only = authors.length === 1 ? t('Only {name}', { name: authors[0] }) : authors.length ? tn(authors.length, 'Only {n} author', 'Only {n} authors') : '';
   $('queueHiddenText').textContent = [only, tn(hidden, '{n} hidden by filter', '{n} hidden by filter')].filter(Boolean).join(' · ');

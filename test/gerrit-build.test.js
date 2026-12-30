@@ -59,8 +59,9 @@ async function world(t) {
       await state.during?.();
     },
     timeline: async (binary, number) => { state.reads++; if (state.silent) throw new Error('no answer'); return { timeline: state.changes[number].comments }; },
-    messages: async (binary, number) => { if (state.silent) throw new Error('no answer'); return { messages: state.changes[number].votes }; }, conflicts: async () => false };
-  const queue = () => new GerritQueue(options), a = queue();
+    messages: async (binary, number) => { if (state.silent) throw new Error('no answer'); return { messages: state.changes[number].votes }; } };
+  // Conflicts are read beside the lists and have their own test.
+  const queue = () => Object.assign(new GerritQueue(options), { checkConflicts: () => {} }), a = queue();
   const send = (changes, extra = {}) => sendBuilds({ queue: a, project: PROJECT, cwd: root, changes: changes.map(entry => Array.isArray(entry) ? { number: entry[0], ps: entry[1] } : { number: entry, ps: 3 }), lock: path.join(root, 'build'),
     find: async () => 'gerrit', check: async () => state.connected ? { status: 'connected' } : { status: 'disconnected', message: 'Sign in.' },
     post: async (binary, number) => { state.posted.push(number); comment(number, ME, 'BUILD'); }, ...extra });

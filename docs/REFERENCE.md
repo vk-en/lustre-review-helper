@@ -239,9 +239,10 @@ host. The existing lreview backend depends on POSIX process groups and
   time: Gerrit tries each change without the ones below it, so for those it
   cannot merge `gerrit related` tells whether one of them is still open. That is
   done for every new patchset and again after 30 minutes, since a conflict can
-  come with someone else's change. The refreshed lists are shown first; then a
-  refresh asks for about 15 seconds and leaves the rest to the next one, the
-  changes not asked for the longest coming first.
+  come with someone else's change. One window asks after a refresh, beside the
+  lists, first about the changes with a kept +1 and those ready for landing. A
+  line under the list tells how many are not checked yet; until then such a
+  change stands in the group it would have without a conflict.
   One **Refresh** reads both lists with `gerrit-dashboard refresh --projects
   <project>` in the extension's own data directory, then reads
   `gerrit comments --all --no-context --timeline` only for changes updated

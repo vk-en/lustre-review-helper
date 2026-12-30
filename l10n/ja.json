@@ -962,5 +962,7 @@
  "Comments open": "コメント未解決",
  "your {vote} from PS {ps} still counts": "PS {ps} での {vote} は引き続き有効",
  "Merge conflicts": "マージ競合",
- "Gerrit cannot merge PS {ps} into {branch}, and it builds on no open changes. It needs a rebase.": "Gerrit は PS {ps} を {branch} にマージできず、土台となる未マージの変更もありません。リベースが必要です。"
+ "Gerrit cannot merge PS {ps} into {branch}, and it builds on no open changes. It needs a rebase.": "Gerrit は PS {ps} を {branch} にマージできず、土台となる未マージの変更もありません。リベースが必要です。",
+ "Not checked for a merge conflict yet: {n}": "マージ競合を未確認: {n}",
+ "Not checked for a merge conflict yet.": "マージ競合はまだ確認していません。"
 }

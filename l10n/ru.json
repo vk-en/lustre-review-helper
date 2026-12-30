@@ -1079,5 +1079,7 @@
  "Comments open": "Замечания открыты",
  "your {vote} from PS {ps} still counts": "ваш {vote} с PS {ps} ещё действует",
  "Merge conflicts": "Конфликты слияния",
- "Gerrit cannot merge PS {ps} into {branch}, and it builds on no open changes. It needs a rebase.": "Gerrit не может влить PS {ps} в {branch}, и открытых патчей под ним нет. Нужен rebase."
+ "Gerrit cannot merge PS {ps} into {branch}, and it builds on no open changes. It needs a rebase.": "Gerrit не может влить PS {ps} в {branch}, и открытых патчей под ним нет. Нужен rebase.",
+ "Not checked for a merge conflict yet: {n}": "Ещё не проверены на конфликт слияния: {n}",
+ "Not checked for a merge conflict yet.": "Ещё не проверен на конфликт слияния."
 }

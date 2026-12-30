@@ -119,8 +119,6 @@ test('changes in progress are grouped by what is left to do', () => {
   assert.deepEqual(kind({ unresolved: 1 }, 'code', conflict), ['conflict', 2, false, false]);
   assert.deepEqual(kind({ ...mine(1), activity: after }, undefined, conflict), ['conflict', 3, true, false], 'not hidden with my +1');
   assert.equal(kind(port, undefined, conflict)[0], 'conflict');
-  const [landing] = classify({ ...snapshot(), reviews: { done: [record(1, port)] } }, PROJECT).progress;
-  assert.deepEqual([landing.ready, finish(landing).ready, finish({ ...landing, ...conflict }).ready], [true, true, false], 'it cannot land');
   // The panel has a heading and a colour for each.
   const media = name => require('node:fs').readFileSync(path.join(__dirname, '..', 'media', name), 'utf8'), page = media('review.js'), css = media('review.css');
   const groups = Function('t', `${page.slice(page.indexOf('const QUEUE_GROUPS ='), page.indexOf('// Collapsed groups are'))}\nreturn QUEUE_GROUPS;`)(text => text);
@@ -177,6 +175,7 @@ test('what a newer patchset changed is read once, only where it matters, and aga
   // My review of the newer patchset settles it.
   await queue.markReviewed(PROJECT, 3, 3);
   assert.deepEqual(queue.get(PROJECT).progress.filter(item => item.number === 3).map(item => [item.kind, item.update]), [['mine', undefined]]);
+  await queue.dispose();
 });
 
 test('a change the account also carries is listed once, when it is a reviewer there too', () => {
@@ -262,70 +261,67 @@ test('the chosen authors are kept by project and list, as plain names', () => {
   assert.deepEqual(chosenAuthors({ 'a/b': { waiting: ['Ann', 7, '', 'Ann', ' Bob\n'], elsewhere: ['Eve'] } }, 'a/b'), { waiting: ['Ann', 'Bob'], progress: [] });
 });
 
-test('a conflict with the branch is asked for each patchset and again after a while, and never holds up a refresh', async t => {
-  const root = await temporary(t), file = path.join(root, 'global', 'gerrit-reviews.json'), asked = [], conflicts = new Set([2]);
-  let clock = Date.parse('2026-10-18T12:00:00.000Z'), silent = false, slow = 0;
-  const after = { me: '2026-10-17 09:00:00.000000000' }, two = { review: review({ humans: [vote(5, 1), vote(6, 1)] }) };
-  const data = { ...snapshot(), reviews: { requested: [record(1)], done: [record(2, { activity: after, ...two }), record(3, { activity: after })] } };
+test('conflicts are read beside the lists, first where a conflict proves the group wrong, for each patchset and again after a while', async t => {
+  const root = await temporary(t), file = path.join(root, 'global', 'gerrit-reviews.json'), asked = [], conflicts = new Set([2, 4]), minutes = 60000;
+  let clock = Date.parse('2026-10-18T12:00:00.000Z'), silent = false, gate;
+  const before = { me: '2026-10-09 10:00:00.000000000' }, after = { me: '2026-10-17 09:00:00.000000000' };
+  const two = { review: review({ humans: [vote(5, 1), vote(6, 1)] }) }, plus = { review: review({ my_vote: 1, humans: [vote(ME, 1)] }) };
+  const many = Array.from({ length: 6 }, (_, index) => record(10 + index, { activity: after }));
+  const data = { ...snapshot(), reviews: { requested: [record(1)], done: [...many, record(2, { activity: after, ...two }), record(4, { activity: before, ...plus })] } };
   const options = { file, dataDir: path.join(root, 'dashboard'), findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', now: () => clock, timeline: async () => ({}), messages: async () => ({}), uploads: async () => ({}),
-    conflicts: async (binary, number, ps) => { asked.push(`${number}/${ps}`); clock += slow; if (silent) throw new Error('no answer'); return conflicts.has(number); },
+    conflicts: async (binary, number, ps) => { asked.push(`${number}/${ps}`); await gate; if (silent) throw new Error('no answer'); return conflicts.has(number); },
     refresh: async (binary, { dataDir }) => {
       await fs.mkdir(path.join(dataDir, 'users', 'me'), { recursive: true });
       await fs.writeFile(path.join(dataDir, 'users', 'me', 'snapshot.json'), JSON.stringify(data));
     } };
-  const queue = new GerritQueue(options), minutes = 60000;
-  const refreshed = async (later = minutes) => { clock += later; asked.length = 0; await queue.refresh(PROJECT, root); return queue.get(PROJECT).progress.map(item => [item.number, item.kind]); };
-  assert.deepEqual(await refreshed(), [[2, 'conflict'], [3, 'author']], 'ready for landing otherwise');
-  assert.deepEqual(asked.sort(), ['2/3', '3/3'], 'not for Waiting Review');
-  assert.deepEqual([await refreshed(), asked], [[[2, 'conflict'], [3, 'author']], []], 'known by now');
-  const other = new GerritQueue(options);
-  await other.load();
-  assert.deepEqual(other.get(PROJECT).progress, queue.get(PROJECT).progress, 'in every window');
+  const queue = new GerritQueue(options), listed = (from = queue) => Object.fromEntries(from.get(PROJECT).progress.map(item => [item.number, item.kind]));
+  const refresh = async (later = minutes) => { clock += later; asked.length = 0; await queue.refresh(PROJECT, root); };
+  const checked = async later => { await refresh(later); await queue.checkConflicts(PROJECT, root); return listed(); };
 
-  // Another change landed: the conflict came without an update of the change.
-  conflicts.add(3);
-  assert.deepEqual(await refreshed(30 * minutes), [[2, 'conflict'], [3, 'conflict']]);
+  // The refresh is over before the first answer; until then nothing is known.
+  let open; gate = new Promise(resolve => { open = resolve; });
+  await refresh();
+  assert.deepEqual([queue.get(PROJECT).refreshing, listed()[2], listed()[4], listed()[10]], [false, 'ready', 'kept', 'author']);
+  assert.ok(queue.get(PROJECT).progress.every(item => !item.conflictAt), 'the panel counts these as not checked yet');
+  await until(() => asked.length === 5);
+  assert.deepEqual(asked.slice(0, 2).sort(), ['2/3', '4/3'], 'a kept +1 and ready for landing come first');
+  // Another window leaves it to this one. A review published meanwhile stays, and is asked about too.
+  const other = new GerritQueue(options);
+  await other.load(); await other.checkConflicts(PROJECT, root);
+  assert.equal(asked.length, 5);
+  await queue.markReviewed(PROJECT, 1, 3);
+  open(); await queue.checkConflicts(PROJECT, root);
+  assert.deepEqual(asked.sort(), ['1/3', '10/3', '11/3', '12/3', '13/3', '14/3', '15/3', '2/3', '4/3'], 'each once');
+  assert.deepEqual([listed()[1], listed()[2], listed()[4], listed()[10]], ['author', 'conflict', 'conflict', 'author']);
+  assert.ok(queue.get(PROJECT).progress.every(item => item.conflictAt));
+  assert.deepEqual(queue.get(PROJECT).progress.filter(item => item.kind === 'conflict').map(item => item.ready), [false, false], 'it cannot land');
+  await other.reload();
+  assert.deepEqual(listed(other), listed(), 'in every window');
+
+  data.reviews.requested = []; data.reviews.done.splice(0, 5);
+  assert.deepEqual([await checked(), asked], [{ 2: 'conflict', 4: 'conflict', 15: 'author' }, []], 'known by now');
+  // Another change landed: a conflict comes and goes without an update of the change.
+  conflicts.add(15); conflicts.delete(2);
+  assert.deepEqual(await checked(30 * minutes), { 2: 'ready', 4: 'conflict', 15: 'conflict' });
   // Without an answer the last one stands, and the question stays.
   conflicts.clear(); silent = true;
-  assert.deepEqual(await refreshed(30 * minutes), [[2, 'conflict'], [3, 'conflict']]);
+  assert.deepEqual(await checked(30 * minutes), { 2: 'ready', 4: 'conflict', 15: 'conflict' });
+  assert.equal(asked.length, 3, 'each once, also without an answer');
   silent = false;
-  assert.deepEqual(await refreshed(), [[3, 'author'], [2, 'ready']]);
-  // A new patchset is asked for at once, and nothing said about the old one counts.
-  conflicts.add(2); await refreshed(30 * minutes);
-  Object.assign(data.reviews.done[0], { ps: 4, ps_created: '2026-10-18 10:00:00.000000000', updated: '2026-10-18 10:00:00.000000000' });
+  assert.deepEqual(await checked(), { 2: 'ready', 4: 'kept', 15: 'author' });
+  // Nothing said about an older patchset counts for a newer one.
+  conflicts.add(4); await checked(30 * minutes);
+  Object.assign(data.reviews.done.at(-1), { ps: 4, ps_created: '2026-10-18 10:00:00.000000000', updated: '2026-10-18 10:00:00.000000000' });
   silent = true;
-  assert.deepEqual(await refreshed(), [[3, 'author'], [2, 'ready']]);
-  assert.deepEqual(asked, ['2/4']);
-  // The lists are shown before the answers come; a review published meanwhile stays.
-  let shown, answer;
-  const early = new GerritQueue({ ...options, changed: () => { shown ??= early.get(PROJECT).refreshedAt > before && early.get(PROJECT).progress.map(item => [item.number, item.kind]) || undefined; },
-    conflicts: async () => { await new Promise(resolve => { answer = resolve; }); return true; } });
-  await early.load();
-  clock += 31 * minutes; silent = false;
-  data.reviews.done.pop();
-  const before = queue.get(PROJECT).refreshedAt;
-  const pending = early.refresh(PROJECT, root);
-  await until(() => answer);
-  assert.deepEqual([shown, early.get(PROJECT).refreshing], [[[2, 'ready']], true]);
-  clock += 1000;
-  await early.markReviewed(PROJECT, 1, 3);
-  answer(); await pending;
-  assert.deepEqual(early.get(PROJECT).progress.map(item => [item.number, item.kind]), [[2, 'conflict'], [1, 'author']]);
-  // Who waits to send BUILD does not wait for them.
-  clock += 31 * minutes; asked.length = 0;
-  await queue.reload(); await queue.current(PROJECT, root);
+  assert.deepEqual([await checked(), asked], [{ 2: 'ready', 4: 'kept', 15: 'author' }, ['4/4']]);
+  silent = false;
+  assert.deepEqual([await checked(), asked], [{ 2: 'ready', 4: 'conflict', 15: 'author' }, ['4/4']]);
+  // Not after a failed refresh, and not for a window that closes.
+  clock += 30 * minutes; data.self = {}; asked.length = 0;
+  await queue.refresh(PROJECT, root);
+  assert.match(queue.get(PROJECT).error, /unknown format/);
+  await queue.dispose(); await queue.checkConflicts(PROJECT, root);
   assert.deepEqual(asked, []);
-  // A slow Gerrit gets the rest of the questions at the next refresh, the longest unasked first.
-  data.reviews.done.push(...Array.from({ length: 10 }, (_, index) => record(10 + index, { activity: after })));
-  silent = false; slow = 3000;
-  await refreshed();
-  assert.equal(asked.length, 5);
-  const first = [...asked];
-  await refreshed();
-  assert.equal(asked.length, 5);
-  assert.ok(!asked.some(entry => first.includes(entry)));
-  await refreshed();
-  assert.equal(asked.length, 1, 'all eleven asked');
 });
 
 test('a list shows the changes that pass both the filter by state and the one by author', () => {
@@ -459,6 +455,7 @@ test('a refresh is shared by windows, reads owner replies once per update and su
   await queue.refresh(PROJECT, root);
   assert.match(queue.get(PROJECT).error, /unknown format/);
   assert.equal(queue.get(PROJECT).waiting.length > 0, true);
+  await Promise.all([queue, other, missing].map(entry => entry.dispose()));
 });
 
 test('a review published from a window with older lists moves only its own card', async t => {
@@ -491,6 +488,7 @@ test('a review published from a window with older lists moves only its own card'
   during = async () => { clock += 1000; await b.markReviewed(PROJECT, 2, 4); };
   await a.refresh(PROJECT, root);
   assert.deepEqual(view(a)[1], [[2, 4]], 'an earlier publication Gerrit would have shown by now');
+  await Promise.all([a, b].map(entry => entry.dispose()));
 });
 
 test('a caller that cannot wait is told that a refresh is running, and gets its result later', async t => {

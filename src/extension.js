@@ -453,11 +453,13 @@ async function activate(context) {
     }
     void queue.refresh(projectInfo.project, selectedRepository.path);
   }
-  // The first look at a project loads it; later refreshes are by hand.
+  // The first look at a project loads it; later refreshes are by hand. Conflicts
+  // that were not asked for yet, as after an update of the extension, are now.
   const loadQueue = () => {
     if (section !== 'gerritPatches' || patchesTab === 'url' || !projectInfo?.project) return;
     const data = queue.get(projectInfo.project);
     if (!data.loaded && !data.refreshing && !data.error) refreshQueue();
+    else if (data.loaded && !data.refreshing) void queue.checkConflicts(projectInfo.project, selectedRepository.path);
   };
   const reviewDiff = new ReviewDiff(vscode);
   context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(DIFF_SCHEME, reviewDiff), { dispose: () => reviewDiff.dispose() });
@@ -1120,7 +1122,7 @@ async function activate(context) {
     const marks = queueMarks(project, item);
     return { change: item.number, patchset: item.ps, subject: item.subject, owner: item.owner, branch: item.branch, url: changeUrl(project, item.number),
       ...(item.kind !== 'waiting' ? { state: QUEUE_STATE[item.kind], my_patchset: item.myPs, ...(item.update ? { changed_since: QUEUE_UPDATE[item.update] } : {}) } : {}), ...(item.myVote ? { my_vote: item.myVote } : {}),
-      ci: item.ci, ...agentCi(item), ...(waitsForBuild(item) ? { build_requested_at: item.buildAsked } : {}), unresolved_comments: item.unresolved, ready_for_landing: item.ready,
+      ci: item.ci, ...agentCi(item), ...(waitsForBuild(item) ? { build_requested_at: item.buildAsked } : {}), unresolved_comments: item.unresolved, ready_for_landing: item.ready, ...(item.kind !== 'waiting' && !item.conflictAt ? { merge_conflict: 'not checked yet' } : {}),
       ...(item.replyAt ? { owner_replied_at: item.replyAt } : {}), ...(item.updated ? { updated_at: item.updated } : {}),
       ...(marks.published ? { ai_review: 'published', ai_review_published_at: marks.published.postedAt } : {}),
       ...(marks.aiReady ? { ai_review: marks.aiReady.here ? 'ready in this window, not published' : 'ready in another VS Code window, not published' } : {}),
@@ -1878,7 +1880,7 @@ async function activate(context) {
   }, 60000 + Math.floor(Math.random() * 15000));
   // The service stops first: an agent's request to start a review keeps the
   // bridge from closing until it is answered.
-  shutdown = async () => { disposed = true; ++refreshSequence; clearTimeout(timer); clearInterval(limitsTimer); clearInterval(authTimer); clearInterval(globalStatisticsTimer); clearInterval(autoTimer); for (const check of mcpChecks.values()) check.controller.abort(); gerrit.dispose(); gerritPatches.dispose(); connections.dispose(); claudeAccounts.dispose(); accountLimits.dispose(); const stopped = service.dispose(); await bridge.dispose(); await discarding?.catch(() => {}); await stopped; await saveStatistics(); await removeWorkFolder(); };
+  shutdown = async () => { disposed = true; ++refreshSequence; clearTimeout(timer); clearInterval(limitsTimer); clearInterval(authTimer); clearInterval(globalStatisticsTimer); clearInterval(autoTimer); for (const check of mcpChecks.values()) check.controller.abort(); gerrit.dispose(); gerritPatches.dispose(); queue.dispose(); connections.dispose(); claudeAccounts.dispose(); accountLimits.dispose(); const stopped = service.dispose(); await bridge.dispose(); await discarding?.catch(() => {}); await stopped; await saveStatistics(); await removeWorkFolder(); };
   return { listRepositories: () => service.repositories, listModels: agent => service.models(false, agent),
     startReview: input => service.start(input), getReview: id => service.get(id) };
 }
