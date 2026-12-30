@@ -11,6 +11,7 @@
 <p align="center">
   <img alt="Version 0.1.1" src="https://img.shields.io/badge/version-0.1.1-0078d4?style=flat-square">
   <img alt="VS Code 1.96 or newer" src="https://img.shields.io/badge/VS%20Code-1.96%2B-007ACC?style=flat-square&logo=visualstudiocode&logoColor=white">
+  <img alt="Works with llm_code_and_review_tools 0.7.0 to 0.9.0" src="https://img.shields.io/badge/llm__code__and__review__tools-0.7.0%20%E2%80%93%200.9.0-0e8a80?style=flat-square">
   <img alt="Agents: Codex, Claude Code, Augment" src="https://img.shields.io/badge/agents-Codex%20%C2%B7%20Claude%20Code%20%C2%B7%20Augment-8957e5?style=flat-square">
   <img alt="Six languages" src="https://img.shields.io/badge/languages-EN%20%C2%B7%20DE%20%C2%B7%20ES%20%C2%B7%20JA%20%C2%B7%20ZH%20%C2%B7%20RU-2ea043?style=flat-square">
   <img alt="MCP self-review" src="https://img.shields.io/badge/MCP-self--review-f78166?style=flat-square">
@@ -101,13 +102,13 @@ Your coding agent can review its own commit, read the findings, fix them and rev
 <td valign="top">
 
 **📥 What waits for you on Gerrit**<br>
-Waiting Review and In progress lists with CI, votes, owner replies and other AI reviews, filtered by state and author. A review also finds the open changes a patch **conflicts** with.
+Waiting Review and In progress lists, grouped by CI and by **what is left to do**, with votes, owner replies and other AI reviews. Start failed builds again from the panel. A review also finds the open changes a patch **conflicts** with.
 
 </td>
 <td valign="top">
 
 **📊 Live usage**<br>
-Tokens, cost, elapsed time, account limits and monthly spend while you review, plus all-time totals per model and account.
+Tokens, cost, elapsed time, account limits and monthly spend while you review, the limits of all your accounts side by side, and all-time totals per model and account.
 
 </td>
 <td valign="top">
@@ -197,31 +198,41 @@ change on Gerrit and its short hash.
 <td width="50%" valign="top">
 
 Three tabs. **Gerrit URL** adds any change by its URL. **Waiting Review** lists
-the changes where you are a reviewer and have not reviewed yet. **In
-progress** lists the ones you already looked at, by what is left to do: a **new
-patchset** since your review, an **owner reply**, only a rebase while comments
-are open, a **merge conflict** with the branch, still waiting for the author,
-an update that kept your +1, your own +1, or **ready for landing**.
+the changes where you are a reviewer and have not reviewed yet, by the state
+of their CI. **In progress** lists the ones you already looked at, by what is
+left to do.
 
 - Each change shows its patchset, CI (build and tests, with failing test
   names), Code-Review votes as slots, and whether anyone already posted an AI
   review of it.
 - **Tick a change** to add its current patchset to the next review.
-- Choose **Groups** (the default), **List** or **Cards**.
+- Choose how it looks: **Groups** (the default), **List** or **Cards**.
 - Two filters work together: by state, such as running CI, and **by author**,
   with colored dots that tell how each author's changes are doing.
-- **Actions** work on the ticked changes. **Send Build** posts the comment
-  `BUILD`, which makes Jenkins build again, only where the build failed or never
-  started.
+- **Actions → Send Build** starts the builds of the ticked changes again with
+  the comment `BUILD`, only where the build failed or never started. Until
+  Jenkins answers they count as running.
 - The lists refresh by themselves every five minutes, shared by all windows
   of the project.
 
 </td>
 <td width="50%" valign="top">
-<img src="docs/images/gerrit.gif" width="374" alt="Waiting Review list with CI and votes, a hover card, filtering by author, switching to Cards, then In progress grouped by state and ticking a change">
+<img src="docs/images/gerrit.gif" width="374" alt="Waiting Review grouped by CI, a hover card, filtering by author, ticking two changes with a failed build and sending BUILD from Actions, then In progress grouped by what is left to do, a merge conflict, and the Cards view">
 </td>
 </tr>
 </table>
+
+**In progress** has these groups:
+
+| Group | What it means |
+| --- | --- |
+| 🔵 **New patchset** | There is new code since your review |
+| 🟡 **Owner replied** | The owner commented after your last message |
+| 🟠 **Rebased, comments open** | The newer patchset is only a rebase, and comments are still open |
+| 🔴 **Merge conflicts** | Gerrit cannot merge the change, so it needs a rebase first |
+| ⚪ **Waiting for author** | Nothing happened since your review |
+| 🟢 **Updated, my +1 kept** and **My +1** | You agreed, and the code is still the same |
+| 🟣 **Ready for landing** | CI passed and two reviewers agree, or one for a backport |
 
 ### Review
 
@@ -283,7 +294,8 @@ Every review, kept per repository, in two tabs: **Local** and **Gerrit**.
 
 **Tidy by itself.** Only successful reviews of open work are kept: a failed or
 cancelled review, and every review of a change that landed or was abandoned, is
-deleted with its files as soon as that is known.
+deleted with its files as soon as that is known. A backport counts as landed
+only on its own branch.
 
 ### Findings right in the diff
 
@@ -323,8 +335,8 @@ track of who reviewed what, which patchset you reviewed and what changed since.
   reviewer's `[nit]` is not taken for one.
 - Your own review that is ready but not published is marked too. A click opens
   it, or names the VS Code window that holds it.
-- A **new patchset** since your review brings the change back to the top of
-  **In progress**.
+- **New code** since your review brings the change back to the top of
+  **In progress**. A rebase says that it is only one.
 
 </td>
 <td width="33%" valign="top">
@@ -391,20 +403,23 @@ never votes.
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/settings.gif" width="374" alt="AI Settings tabs: Accounts with agent sign-in and more Claude Code accounts, Agent with model, reasoning, lens reviewers and bot name, Utilities with installed tools, MCP connections">
+<img src="docs/images/settings.gif" width="374" alt="AI Settings tabs: Accounts with sign-in and what is left of the limits of each account, Agent with model, reasoning, lens reviewers and bot name, Utilities with the installed tools and their versions, Other with the conflicts report">
 </td>
 <td width="50%" valign="top">
 
 Six folder tabs, each with a tooltip:
 
-| Tab | What is there |
-| --- | --- |
-| **Accounts** | Sign in to Codex, Claude Code and Augment, with each CLI's version; more Claude Code accounts (Beta), say a work and a personal one |
-| **Agent** | Agent, Claude Code account, model, reasoning, review depth (Full or Light), lens reviewers, and the bot name that signs reviews |
-| **Utilities** | git, lreview, gerrit-cli and gerrit-dashboard: installed or not, versions, Gerrit connection |
-| **MCP** | Connect your agents for self-review, with examples |
-| **Other** | Commits to display, conflicts report, reset statistics, clear history |
-| **🌐** | The language of the panel |
+- **Accounts**: sign in to Codex, Claude Code and Augment, and see what is left
+  of the limits of each Codex and Claude Code account. More Claude Code
+  accounts (Beta), say a work and a personal one.
+- **Agent**: agent, Claude Code account, model, reasoning, review depth (Full or
+  Light), lens reviewers, and the bot name that signs reviews.
+- **Utilities**: git, lreview, gerrit-cli and gerrit-dashboard, installed or
+  not, whether the version fits, and the Gerrit connection.
+- **MCP**: connect your agents for self-review, with examples.
+- **Other**: commits to display, conflicts report, reset statistics, clear
+  history.
+- **🌐**: the language of the panel.
 
 A yellow dot marks a tab that needs attention, and a review that cannot start
 opens the tab with the fix.
@@ -498,15 +513,20 @@ never start another lreview review.
 ## Safe by default
 
 - **Workspace Trust** is required: `lreview` runs agent tools on the code.
-- **Nothing reaches Gerrit** until you unlock and click Publish, unless you turned
-  on publishing after every review. Neither ever votes or uploads a patchset.
+- **No review reaches Gerrit** until you unlock and click Publish, unless you
+  turned on publishing after every review. The only other thing the extension
+  posts is the comment `BUILD`, when you click **Send Build**. It never votes or
+  uploads a patchset.
+- **A review is never sent twice.** If Gerrit's answer is lost, the extension
+  asks you instead of trying again.
 - **Credentials stay where they are**: agent sign-ins in their own CLIs, the
   Gerrit account in gerrit-cli's `.env`. The extension asks for no API key. Of
   a second Claude Code account it saves only the name you give it.
 - **Your checkout is never touched**: each review runs in its own worktree, and
   uncommitted edits are left out.
 - **MCP stays local**: a Unix socket and a per-session secret, both readable
-  only by you.
+  only by you. Keys, sign-in data and e-mail addresses are taken out of the
+  errors and logs agents read, and agents can neither publish nor send a build.
 
 <p align="center">
   Every detail, from each status color and setting to every MCP field, is in the <b><a href="docs/REFERENCE.md">full reference</a></b>.
