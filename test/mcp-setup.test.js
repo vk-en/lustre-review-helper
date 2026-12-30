@@ -94,6 +94,35 @@ test('Claude reconnect is idempotent, updates only its local entry, and rolls ba
   assert.equal(calls.length,0);
 });
 
+test('reconnecting a disabled Claude entry enables it, and a failure leaves everything as it was', async t => {
+  const {repository,configDir,options}=await fixture(t), file=path.join(configDir,'.claude.json'), realRepo=await fs.realpath(repository);
+  const server=serverConfig(options.runtime,options.connectionFile,options.command), connection={...options,agent:'claude'};
+  const read=async()=>JSON.parse(await fs.readFile(file,'utf8'));
+  for (const flag of [{disabled:true},{enabled:false}]) {
+    const config={projects:{[realRepo]:{mcpServers:{lreview_vscode:{...server,...flag},unrelated:{command:'unrelated'}}}}};
+    await fs.writeFile(file,JSON.stringify(config));
+    assert.equal((await checkMcp(connection)).status,'disabled');
+    let refuse=true;
+    const run=async (_binary,args) => {
+      const data=await read(), servers=data.projects[realRepo].mcpServers;
+      if (args[1]==='remove') delete servers.lreview_vscode;
+      else if (refuse) { refuse=false; return {code:1}; }
+      else servers.lreview_vscode=JSON.parse(args.at(-1));
+      await fs.writeFile(file,JSON.stringify(data)); return {code:0};
+    };
+    await assert.rejects(connectMcp({...connection,run}),/could not configure/);
+    assert.deepEqual((await read()).projects[realRepo].mcpServers,{unrelated:{command:'unrelated'},lreview_vscode:{...server,...flag}});
+    await connectMcp({...connection,run});
+    assert.equal((await checkMcp(connection)).status,'configured');
+    assert.deepEqual((await read()).projects[realRepo].mcpServers.unrelated,{command:'unrelated'});
+  }
+  // Switched off in Claude Code itself: only the user can switch it on there.
+  await fs.writeFile(file,JSON.stringify({projects:{[realRepo]:{mcpServers:{lreview_vscode:server},disabledMcpServers:['lreview_vscode']}}}));
+  const off=await checkMcp(connection);
+  assert.deepEqual([off.status,off.configured],['disabled',false]);
+  assert.match(off.message,/\/mcp/);
+});
+
 test('MCP setup errors do not expose CLI credentials or report success on failure', async t => {
   const {root,options} = await fixture(t);
   const binary=await script(root,'failed-cli',`console.error('private-token should not escape');process.exit(1);`);

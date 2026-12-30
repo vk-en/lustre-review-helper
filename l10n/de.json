@@ -965,5 +965,7 @@
  "{from} refused this review, so lreview used {agent} instead.": "{from} hat dieses Review abgelehnt, daher hat lreview stattdessen {agent} verwendet.",
  "{agent} is not signed in, or its sign-in has expired. Open AI Settings to sign in.": "{agent} ist nicht angemeldet, oder die Anmeldung ist abgelaufen. Melden Sie sich in den KI-Einstellungen an.",
  "{agent} could not reach its service. Check the network connection and try again.": "{agent} konnte seinen Dienst nicht erreichen. Prüfen Sie die Netzwerkverbindung und versuchen Sie es erneut.",
- "{agent} stopped with an error. Its details are in the Output panel under Lustre Review Helper.": "{agent} wurde mit einem Fehler beendet. Einzelheiten stehen im Bereich „Ausgabe“ unter Lustre Review Helper."
+ "{agent} stopped with an error. Its details are in the Output panel under Lustre Review Helper.": "{agent} wurde mit einem Fehler beendet. Einzelheiten stehen im Bereich „Ausgabe“ unter Lustre Review Helper.",
+ "Switched off in Claude Code. Type /mcp in its chat and turn on lreview_vscode.": "In Claude Code ausgeschaltet. Geben Sie /mcp im Chat ein und schalten Sie lreview_vscode ein.",
+ "Self-review is not connected yet. {message}": "Das Selbst-Review ist noch nicht verbunden. {message}"
 }

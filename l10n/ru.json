@@ -1043,5 +1043,7 @@
  "{from} refused this review, so lreview used {agent} instead.": "{from} отказался делать этот обзор, поэтому lreview использовал {agent}.",
  "{agent} is not signed in, or its sign-in has expired. Open AI Settings to sign in.": "Вход в {agent} не выполнен или устарел. Войдите в настройках ИИ.",
  "{agent} could not reach its service. Check the network connection and try again.": "{agent} не смог связаться со своим сервисом. Проверьте сеть и повторите попытку.",
- "{agent} stopped with an error. Its details are in the Output panel under Lustre Review Helper.": "{agent} завершился с ошибкой. Подробности — на панели «Вывод», канал Lustre Review Helper."
+ "{agent} stopped with an error. Its details are in the Output panel under Lustre Review Helper.": "{agent} завершился с ошибкой. Подробности — на панели «Вывод», канал Lustre Review Helper.",
+ "Switched off in Claude Code. Type /mcp in its chat and turn on lreview_vscode.": "Выключено в самом Claude Code. Введите /mcp в его чате и включите lreview_vscode.",
+ "Self-review is not connected yet. {message}": "Самопроверка пока не подключена. {message}"
 }

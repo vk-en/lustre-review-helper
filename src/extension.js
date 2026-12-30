@@ -1173,7 +1173,11 @@ async function activate(context) {
     mcpChecks.get(key)?.controller.abort(); mcpChecks.delete(key);
     mcpActions.add(target); mcpMessages.delete(key); update();
     try {
-      await connectMcp({ agent: target, binary: await finders[target](), repository: repository.path, runtime, connectionFile });
+      const connection = { agent: target, binary: await finders[target](), repository: repository.path, runtime, connectionFile };
+      await connectMcp(connection);
+      // The CLI may end well and still leave the connection switched off.
+      const saved = await checkMcp(connection);
+      if (!saved.configured) throw new Error(t('Self-review is not connected yet. {message}', { message: saved.message }));
       mcpMessages.set(key, { status: 'configured', configured: true, message: t('Configured. Start a new agent chat and keep this VS Code window open.') });
       mcpChecks.set(key, { controller: new AbortController(), pending: false, checkedAt: Date.now() });
     } catch (error) { mcpMessages.set(key, { configured: false, message: error.message }); throw error; }

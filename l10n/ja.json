@@ -926,5 +926,7 @@
  "{from} refused this review, so lreview used {agent} instead.": "{from} がこのレビューを拒否したため、lreview は代わりに {agent} を使用しました。",
  "{agent} is not signed in, or its sign-in has expired. Open AI Settings to sign in.": "{agent} にサインインしていないか、サインインの期限が切れています。AI 設定でサインインしてください。",
  "{agent} could not reach its service. Check the network connection and try again.": "{agent} がサービスに接続できませんでした。ネットワーク接続を確認して、もう一度お試しください。",
- "{agent} stopped with an error. Its details are in the Output panel under Lustre Review Helper.": "{agent} がエラーで停止しました。詳細は「出力」パネルの Lustre Review Helper にあります。"
+ "{agent} stopped with an error. Its details are in the Output panel under Lustre Review Helper.": "{agent} がエラーで停止しました。詳細は「出力」パネルの Lustre Review Helper にあります。",
+ "Switched off in Claude Code. Type /mcp in its chat and turn on lreview_vscode.": "Claude Code 側で無効になっています。チャットで /mcp と入力し、lreview_vscode を有効にしてください。",
+ "Self-review is not connected yet. {message}": "セルフレビューはまだ接続されていません。{message}"
 }

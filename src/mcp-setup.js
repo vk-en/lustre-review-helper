@@ -55,13 +55,16 @@ function execute(binary, args, { cwd, env }) {
   });
 }
 
-async function claudeServer(repository, env) {
+// off: the user switched the server off in Claude Code, with /mcp. Its CLI has
+// no command to switch it on again.
+async function claudeEntry(repository, env) {
   const file = env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(os.homedir(), '.claude.json');
   try {
     const config = JSON.parse(await fs.readFile(file, 'utf8'));
-    return config.projects?.[repository]?.mcpServers?.[SERVER];
+    const project = config.projects?.[repository], disabled = project?.disabledMcpServers;
+    return { server: project?.mcpServers?.[SERVER], off: Array.isArray(disabled) && disabled.includes(SERVER) };
   } catch (error) {
-    if (error.code === 'ENOENT') return undefined;
+    if (error.code === 'ENOENT') return {};
     throw new Error(t('Cannot read Claude Code MCP configuration. No settings were changed.'));
   }
 }
@@ -74,13 +77,15 @@ function readCommand(binary, args, { cwd, env, signal }) {
   });
 }
 
+const active = server => server.disabled !== true && server.enabled !== false;
+
 async function checkMcp({ agent, binary, repository, runtime, connectionFile, command = process.execPath,
   env = process.env, signal, read = readCommand, home = os.homedir() }) {
   const result = (status, message) => ({ status, configured: status === 'configured', message });
   if (!Object.hasOwn(AGENTS, agent)) throw new Error('Unknown agent.');
   try {
     const cwd = await fs.realpath(repository);
-    let server, enabled = true;
+    let server, enabled = true, off = false;
     if (agent === 'codex') {
       // get reads configuration only; unlike health/list commands in some
       // clients, it does not launch MCP servers or spend model tokens.
@@ -92,7 +97,7 @@ async function checkMcp({ agent, binary, repository, runtime, connectionFile, co
         if (config.name !== SERVER || !config.transport) throw new Error('Unexpected configuration');
         server = config.transport; enabled = config.enabled !== false;
       }
-    } else if (agent === 'claude') server = await claudeServer(cwd, env);
+    } else if (agent === 'claude') ({ server, off } = await claudeEntry(cwd, env));
     else {
       try {
         const config = JSON.parse(await fs.readFile(path.join(cwd, '.augment', 'settings.local.json'), 'utf8'));
@@ -100,7 +105,8 @@ async function checkMcp({ agent, binary, repository, runtime, connectionFile, co
       } catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
     if (!server) return result('missing', t('Not configured for this workspace.'));
-    if (!enabled || server.disabled === true || server.enabled === false) return result('disabled', t('The saved MCP connection is disabled. Reconnect to enable it.'));
+    if (off) return result('disabled', t('Switched off in Claude Code. Type /mcp in its chat and turn on lreview_vscode.'));
+    if (!enabled || !active(server)) return result('disabled', t('The saved MCP connection is disabled. Reconnect to enable it.'));
     const expected = serverConfig(runtime, connectionFile, command, { agent, home });
     let matches = server.command === expected.command && JSON.stringify(server.args) === JSON.stringify(expected.args) &&
       server.env?.ELECTRON_RUN_AS_NODE === '1' && (!server.type || server.type === 'stdio');
@@ -149,8 +155,8 @@ async function connectMcp({ agent, binary, repository, runtime, connectionFile, 
   } else {
     // Claude's add-json refuses an existing local entry. Keep an exact copy
     // for rollback and let its CLI perform the locked config writes.
-    const previous = await claudeServer(cwd, env);
-    const matches = previous?.command === server.command && JSON.stringify(previous.args) === JSON.stringify(server.args) &&
+    const { server: previous } = await claudeEntry(cwd, env);
+    const matches = previous?.command === server.command && active(previous) && JSON.stringify(previous.args) === JSON.stringify(server.args) &&
       previous.env?.ELECTRON_RUN_AS_NODE === '1' && (!previous.type || previous.type === 'stdio');
     if (matches) return;
     const add = value => invoke(['mcp', 'add-json', '--scope', 'local', SERVER, JSON.stringify(value)]);
