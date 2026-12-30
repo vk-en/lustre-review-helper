@@ -36,7 +36,7 @@ use for self-review.
    An Augment IDE login alone does not configure this CLI integration.
 
 3. Install **Lustre Review Helper** from the Visual Studio Marketplace: search
-   for it in the Extensions view. To build it from source instead (Node.js 20+
+   for it in the Extensions view. To build it from source instead (Node.js 22+
    and npm), run in this repository:
 
    ```bash

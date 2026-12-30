@@ -1,7 +1,9 @@
 # Contributing to Lustre Review Helper
 
 Plain CommonJS JavaScript, with no runtime npm dependencies and no build
-step. `@vscode/vsce` is a development dependency used only for packaging.
+step. Use Node 22 or newer for packaging with `@vscode/vsce`. The extension
+and tests still support Node 20. The minimatch override keeps vsce on a
+patched version until its declared range includes one.
 
 ```bash
 npm ci          # development dependencies
