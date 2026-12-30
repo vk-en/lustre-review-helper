@@ -14,6 +14,7 @@ const { startClaudeMetrics } = require('./claude-metrics');
 const { subjects: reviewSubjects } = require('./history');
 const { gerritTarget, summaryEntry, resultKey, reviewedBy } = require('./review-targets');
 const { redact } = require('./agent-error');
+const { packRun, saveRun, loadRun } = require('./run-store');
 const { reviewSignature, signedReport } = require('./signature');
 const { t } = require('./l10n');
 const { repositoryProject, verifyPatchProjects } = require('./gerrit-project');
@@ -316,6 +317,8 @@ class ReviewService extends EventEmitter {
     this.starting = false;
     this.modelCache = new Map();
     this.pendingWrites = Promise.resolve();
+    // Saved runs of an earlier version that are not loaded: the files.
+    this.tooLarge = [];
     this.disposed = false;
   }
 
@@ -342,7 +345,7 @@ class ReviewService extends EventEmitter {
     for (const name of await fs.readdir(this.storage)) {
       if (!/^[a-f0-9-]{36}$/.test(name)) continue;
       try {
-        const run = await readJson(path.join(this.storage, name, 'run.json'));
+        const { run, lost, earlier } = await loadRun(path.join(this.storage, name));
         if (run.id !== name || !Array.isArray(run.commits) || !run.commits.every(s => SHA.test(s) ||
           run.gerritPatches?.some(p => gerritTarget(p).id === s))) continue;
         // The first extension releases only supported Codex and omitted agent.
@@ -356,7 +359,7 @@ class ReviewService extends EventEmitter {
           try { run.results = await collectResults(path.join(this.storage, name, 'artifacts'), run.commits, run.gerritPatches, run.status, run.results); }
           catch { /* Keep saved results if artifacts were removed or are incomplete. */ }
           // Once: the signature must not follow later changes of the settings.
-          if (interrupted && this.signResults(run)) await this.persist(run);
+          if (interrupted && this.signResults(run)) await this.persist(run).catch(() => {});
         }
         // Older run.json files dropped unresolved. Recover it from the original
         // report when available, including when only part of a batch survives.
@@ -368,7 +371,12 @@ class ReviewService extends EventEmitter {
           for (const result of legacy) {
             const entry = summaryEntry(summary, resultKey(result), run.gerritPatches);
             if (entry && entry.sha === result.sha && entry.status === 'findings') {
-              try { result.comments = (await readFindings(directory, entry)).comments; continue; }
+              try {
+                const found = await readFindings(directory, entry);
+                result.comments = found.comments;
+                if (lost.includes(result)) { result.message = found.message; lost.splice(lost.indexOf(result), 1); }
+                continue;
+              }
               catch { /* Keep the saved comments if the original report is gone. */ }
             }
             for (const comment of result.comments) {
@@ -388,8 +396,16 @@ class ReviewService extends EventEmitter {
             }
           } catch { /* Older session files may have been removed. */ }
         }
+        // Not a review without findings, and not a failed one, which would be cleaned up with its report.
+        for (const result of lost) {
+          if (result.status === 'findings') result.comments = [{ file: '/COMMIT_MSG', line: 1, message: 'The saved findings of this review cannot be read. Open its report.', unresolved: true }];
+        }
         this.runs.set(name, run);
-      } catch { /* An incomplete metadata write must not prevent extension activation. */ }
+        if (earlier) await this.persist(run).catch(() => {});
+      } catch (error) {
+        // An incomplete metadata write must not prevent extension activation.
+        if (error.tooLarge) this.tooLarge.push(error.tooLarge);
+      }
     }
   }
 
@@ -437,12 +453,8 @@ class ReviewService extends EventEmitter {
   }
 
   persist(run) {
-    const data = JSON.stringify(run, null, 2);
-    const file = path.join(this.storage, run.id, 'run.json');
-    this.pendingWrites = this.pendingWrites.catch(() => {}).then(async () => {
-      await fs.writeFile(file + '.tmp', data, { mode: 0o600 });
-      await fs.rename(file + '.tmp', file);
-    });
+    const packed = packRun(run), directory = path.join(this.storage, run.id);
+    this.pendingWrites = this.pendingWrites.catch(() => {}).then(() => saveRun(directory, packed));
     return this.pendingWrites;
   }
 

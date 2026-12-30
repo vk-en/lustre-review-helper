@@ -928,5 +928,6 @@
  "{agent} could not reach its service. Check the network connection and try again.": "{agent} がサービスに接続できませんでした。ネットワーク接続を確認して、もう一度お試しください。",
  "{agent} stopped with an error. Its details are in the Output panel under Lustre Review Helper.": "{agent} がエラーで停止しました。詳細は「出力」パネルの Lustre Review Helper にあります。",
  "Switched off in Claude Code. Type /mcp in its chat and turn on lreview_vscode.": "Claude Code 側で無効になっています。チャットで /mcp と入力し、lreview_vscode を有効にしてください。",
- "Self-review is not connected yet. {message}": "セルフレビューはまだ接続されていません。{message}"
+ "Self-review is not connected yet. {message}": "セルフレビューはまだ接続されていません。{message}",
+ "Some saved reviews are too large to open, so Reports & History does not show them: {files}. Their reports are in the artifacts folder beside each file.": "保存済みのレビューの一部は大きすぎて開けないため、「レポートと履歴」に表示されません: {files}。レポートは各ファイルと同じ場所の artifacts フォルダーにあります。"
 }

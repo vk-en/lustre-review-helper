@@ -96,3 +96,17 @@ test('the review of an agent leaves what the user prepares in the panel', async 
     assert.deepEqual(errors, []);
   } finally { await stop(); }
 });
+
+test('a saved review that is too large to open is named once, with its file', async t => {
+  const { file, activate } = await setup(t), run = file('storage/runs/cccccccc-cccc-cccc-cccc-cccccccccccc/run.json'), told = [];
+  await fs.mkdir(path.dirname(run), { recursive: true });
+  await fs.writeFile(run, '{}');
+  await fs.truncate(run, 65 * 1024 * 1024);
+  for (let time = 0; time < 2; time++) {
+    const host = await activate(undefined, message => { told.push(message); });
+    assert.ok(host.log.some(line => line.includes(run)));
+    await host.stop();
+  }
+  assert.equal(told.length, 1);
+  assert.ok(told[0].startsWith('Some saved reviews are too large to open') && told[0].includes(run));
+});

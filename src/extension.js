@@ -121,6 +121,14 @@ async function activate(context) {
         jobs: config().get('jobs'), timeout: config().get('timeout'), mode: config().get('mode') };
     } });
   await service.initialize();
+  if (service.tooLarge.length) {
+    const files = service.tooLarge.join(', '), told = context.workspaceState.get('tooLargeRuns', []);
+    output.appendLine(`Saved reviews that are too large to open: ${files}`);
+    if (service.tooLarge.some(file => !told.includes(file))) {
+      await context.workspaceState.update('tooLargeRuns', service.tooLarge);
+      void vscode.window.showWarningMessage(t('Some saved reviews are too large to open, so Reports & History does not show them: {files}. Their reports are in the artifacts folder beside each file.', { files }));
+    }
+  }
   await context.workspaceState.update('gerritPatches', undefined);
   const statistics = new GlobalStatistics({ file: path.join(context.globalStorageUri.fsPath, 'usage-statistics.json'),
     workspaceStorage: context.storageUri ? path.dirname(path.dirname(storage)) : undefined, extensionId: path.basename(storage) });
