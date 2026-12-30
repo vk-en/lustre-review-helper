@@ -261,15 +261,16 @@ test('the chosen authors are kept by project and list, as plain names', () => {
   assert.deepEqual(chosenAuthors({ 'a/b': { waiting: ['Ann', 7, '', 'Ann', ' Bob\n'], elsewhere: ['Eve'] } }, 'a/b'), { waiting: ['Ann', 'Bob'], progress: [] });
 });
 
-test('conflicts are read beside the lists, first where a conflict proves the group wrong, for each patchset and again after a while', async t => {
-  const root = await temporary(t), file = path.join(root, 'global', 'gerrit-reviews.json'), asked = [], conflicts = new Set([2, 4]), minutes = 60000;
-  let clock = Date.parse('2026-10-18T12:00:00.000Z'), silent = false, gate;
+test('conflicts are read beside the lists, first where a conflict proves the group wrong, for each patchset and again once something landed', async t => {
+  const root = await temporary(t), file = path.join(root, 'global', 'gerrit-reviews.json'), asked = [], conflicts = new Set([2, 4]), questions = [], minutes = 60000;
+  let clock = Date.parse('2026-10-18T12:00:00.000Z'), landings = [], silent = false, gate;
   const before = { me: '2026-10-09 10:00:00.000000000' }, after = { me: '2026-10-17 09:00:00.000000000' };
   const two = { review: review({ humans: [vote(5, 1), vote(6, 1)] }) }, plus = { review: review({ my_vote: 1, humans: [vote(ME, 1)] }) };
   const many = Array.from({ length: 6 }, (_, index) => record(10 + index, { activity: after }));
   const data = { ...snapshot(), reviews: { requested: [record(1)], done: [...many, record(2, { activity: after, ...two }), record(4, { activity: before, ...plus })] } };
   const options = { file, dataDir: path.join(root, 'dashboard'), findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', now: () => clock, timeline: async () => ({}), messages: async () => ({}), uploads: async () => ({}),
     conflicts: async (binary, number, ps) => { asked.push(`${number}/${ps}`); await gate; if (silent) throw new Error('no answer'); return conflicts.has(number); },
+    landed: async (binary, project, since) => { questions.push([project, (clock - since) / minutes]); if (!landings) throw new Error('no answer'); return landings.filter(({ at }) => !(at < since)); },
     refresh: async (binary, { dataDir }) => {
       await fs.mkdir(path.join(dataDir, 'users', 'me'), { recursive: true });
       await fs.writeFile(path.join(dataDir, 'users', 'me', 'snapshot.json'), JSON.stringify(data));
@@ -300,9 +301,28 @@ test('conflicts are read beside the lists, first where a conflict proves the gro
 
   data.reviews.requested = []; data.reviews.done.splice(0, 5);
   assert.deepEqual([await checked(), asked], [{ 2: 'conflict', 4: 'conflict', 15: 'author' }, []], 'known by now');
-  // Another change landed: a conflict comes and goes without an update of the change.
+  assert.deepEqual(questions, [], 'nothing is old enough to ask what landed');
+  // One question tells that the answers still hold: nothing landed, or elsewhere.
+  const land = (branch, ago = 1) => landings.push({ branch, at: clock + 30 * minutes - ago * minutes });
   conflicts.add(15); conflicts.delete(2);
+  assert.deepEqual([await checked(30 * minutes), asked], [{ 2: 'conflict', 4: 'conflict', 15: 'author' }, []]);
+  assert.deepEqual(questions, [[PROJECT, 36]], 'since the answers, and a little before for clocks that differ');
+  await checked(); assert.equal(questions.length, 1, 'and that holds as long');
+  land('b_other');
+  assert.deepEqual([await checked(30 * minutes), asked], [{ 2: 'conflict', 4: 'conflict', 15: 'author' }, []]);
+  assert.deepEqual(questions.at(-1), [PROJECT, 36], 'only since the last question');
+  await other.reload();
+  assert.ok(other.get(PROJECT).progress.every(item => clock - Date.parse(item.branchAt) === 0), 'every window knows');
+  // Another change landed: a conflict comes and goes without an update of the change.
+  land('master');
   assert.deepEqual(await checked(30 * minutes), { 2: 'ready', 4: 'conflict', 15: 'conflict' });
+  assert.deepEqual(asked.length, 3);
+  // Asked about in any case after hours, and when Gerrit does not tell what landed.
+  landings = []; conflicts.delete(15);
+  for (let hour = 0.5; hour < 6; hour += 0.5) assert.deepEqual([(await checked(30 * minutes))[15], asked], ['conflict', []], `after ${hour} hours`);
+  assert.deepEqual([(await checked(30 * minutes))[15], asked.length], ['author', 3]);
+  conflicts.add(15); landings = undefined;
+  assert.deepEqual([(await checked(30 * minutes))[15], asked.length], ['conflict', 3]);
   // Without an answer the last one stands, and the question stays.
   conflicts.clear(); silent = true;
   assert.deepEqual(await checked(30 * minutes), { 2: 'ready', 4: 'conflict', 15: 'conflict' });

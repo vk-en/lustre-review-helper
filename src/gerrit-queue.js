@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { fileLock } = require('./file-lock');
 const { runGerrit } = require('./gerrit-cli');
-const { branchConflict } = require('./gerrit-links');
+const { branchConflict, landedSince } = require('./gerrit-links');
 const { buildRequest, lastWordIsBuild, lastWords, waitsForBuild } = require('./gerrit-build');
 const { t } = require('./l10n');
 
@@ -21,9 +21,15 @@ const READY_VOTES = 2;
 const PROJECT_LIMIT = 20;
 // Refreshed by itself this often, by whichever window of the project gets there first.
 const AUTO_REFRESH = 5 * 60 * 1000;
-// A conflict with the branch is asked for again after this long.
+// What Gerrit said about a conflict holds until something lands on the branch.
+// That is asked for after this long, in one question for all changes. Whatever
+// else can bring a conflict, such as an abandoned change below, shows when each
+// change is asked about again, after the longer time.
 const CONFLICT_AGE = 30 * 60 * 1000;
+const CONFLICT_MAX = 6 * 60 * 60 * 1000;
 const CONFLICTS_AT_ONCE = 5;
+// The times of answers are of this computer, those of landed changes are Gerrit's.
+const CLOCKS_APART = 5 * 60 * 1000;
 const FILTERS = {
   waiting: ['ciFailed', 'ciRunning', 'plusOther', 'negOther', 'ready'],
   progress: ['noUpdates', 'mine', 'ciFailed', 'ciRunning', 'ready', 'negOther'],
@@ -253,7 +259,7 @@ function restore(item) {
     return at && count ? [{ author: text(entry.author, 200) || 'Gerrit user', signature: text(entry.signature, 200), count, at }] : [];
   });
   return { number, ps, subject: text(item.subject) || `Change ${number}`, owner: text(item.owner, 200), branch: text(item.branch, 200),
-    ...Object.fromEntries(['updated', 'psCreated', 'lastMine', 'lastMessage', 'replyAt', 'buildAt', 'buildAsked', 'conflictAt'].map(key => [key, iso(item[key])]).filter(([, value]) => value)),
+    ...Object.fromEntries(['updated', 'psCreated', 'lastMine', 'lastMessage', 'replyAt', 'buildAt', 'buildAsked', 'conflictAt', 'branchAt'].map(key => [key, iso(item[key])]).filter(([, value]) => value)),
     myVote: Number.isSafeInteger(item.myVote) ? Math.max(-2, Math.min(2, item.myVote)) : 0, ...(integer(item.myPs) ? { myPs: item.myPs } : {}), ...(UPDATES.includes(item.update) ? { update: item.update } : {}),
     ...(prior ? { prior } : {}), ci: item.ci, build: STEPS.includes(item.build) ? item.build : 'none', tests: STEPS.includes(item.tests) ? item.tests : 'none',
     failedTests: (Array.isArray(item.failedTests) ? item.failedTests : []).map(name => text(name, 120)).filter(Boolean).slice(0, 5),
@@ -299,7 +305,10 @@ function shownProgress(item, now) {
   return shown.kind === 'conflict' ? { ...shown, ready: false } : shown;
 }
 // What Gerrit said about a conflict counts for the patchset it was asked about.
-const withConflict = (item, known) => known?.conflictAt && known.ps === item.ps ? { ...item, conflict: known.conflict, conflictAt: known.conflictAt } : item;
+// conflictAt: when that was. branchAt: until when nothing landed on its branch since.
+const withConflict = (item, known) => known?.conflictAt && known.ps === item.ps ?
+  { ...item, conflict: known.conflict, conflictAt: known.conflictAt, branchAt: known.branchAt } : item;
+const conflictSeen = item => Date.parse(item.branchAt || item.conflictAt);
 
 // The lists after BUILD was sent on this patchset. The change stays in its list.
 function requestedBuild(saved, number, patchset, at) {
@@ -308,8 +317,8 @@ function requestedBuild(saved, number, patchset, at) {
 }
 
 class GerritQueue {
-  constructor({ file, dataDir, findDashboard, findGerrit, changed = () => {}, refresh = refreshDashboard, timeline = readTimeline, messages = readMessages, uploads = readUploads, conflicts = branchConflict, now = Date.now }) {
-    Object.assign(this, { file, dataDir, findDashboard, findGerrit, changed, refreshCommand: refresh, timeline, messages, uploads, conflicts, now });
+  constructor({ file, dataDir, findDashboard, findGerrit, changed = () => {}, refresh = refreshDashboard, timeline = readTimeline, messages = readMessages, uploads = readUploads, conflicts = branchConflict, landed = landedSince, now = Date.now }) {
+    Object.assign(this, { file, dataDir, findDashboard, findGerrit, changed, refreshCommand: refresh, timeline, messages, uploads, conflicts, landed, now });
     this.projects = {};
     this.pending = new Map();
     this.checks = new Map();
@@ -475,11 +484,11 @@ class GerritQueue {
   }
 
   // A change gets a conflict when another one lands, without an update of its own:
-  // so it is asked for each new patchset, and now and then again. First come those
+  // so it is asked for each new patchset, and again after that. First come those
   // not asked for yet, and of them the ones whose group a conflict proves wrong.
   conflictsDue(project) {
     const early = item => ['kept', 'ready'].includes(item.kind) ? 0 : 1;
-    return (this.projects[project]?.progress || []).filter(item => !(this.now() - Date.parse(item.conflictAt) < CONFLICT_AGE))
+    return (this.projects[project]?.progress || []).filter(item => !(this.now() - conflictSeen(item) < CONFLICT_AGE) || this.now() - Date.parse(item.conflictAt) >= CONFLICT_MAX)
       .sort((a, b) => (a.conflictAt || '').localeCompare(b.conflictAt || '') || early(a) - early(b));
   }
 
@@ -490,6 +499,7 @@ class GerritQueue {
     try { release = await fileLock(path.join(this.directory(project), 'conflicts'), '', { timeout: 0 }); } catch { return; }
     try {
       await this.reload();
+      await this.confirmConflicts(gerrit, project, cwd);
       const asked = new Set();
       while (!this.disposed) {
         // From the newest lists: a refresh can bring patchsets meanwhile.
@@ -505,6 +515,18 @@ class GerritQueue {
         this.changed();
       }
     } finally { await release(); }
+  }
+
+  // The answers that still hold: nothing landed on the branch since. The rest
+  // is left due, and so is everything when Gerrit does not tell what landed.
+  async confirmConflicts(gerrit, project, cwd) {
+    const old = this.conflictsDue(project).filter(item => this.now() - Date.parse(item.conflictAt) < CONFLICT_MAX);
+    if (!old.length) return;
+    const branchAt = new Date(this.now()).toISOString();
+    const landed = await this.landed(gerrit, project, Math.min(...old.map(conflictSeen)) - CLOCKS_APART, cwd).catch(() => undefined);
+    if (!landed) return;
+    const holds = new Map(old.filter(item => !landed.some(({ branch, at }) => branch === item.branch && !(at < conflictSeen(item) - CLOCKS_APART))).map(item => [item.number, { ...item, branchAt }]));
+    if (holds.size) await this.save(project, saved => saved && { ...saved, progress: saved.progress.map(item => withConflict(item, holds.get(item.number))) });
   }
 
   // Resolves once nothing is written any more, which can take as long as an answer.

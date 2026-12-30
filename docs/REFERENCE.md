@@ -238,11 +238,13 @@ host. The existing lreview backend depends on POSIX process groups and
   Merge conflicts are asked for with `gerrit info`, one In progress change at a
   time: Gerrit tries each change without the ones below it, so for those it
   cannot merge `gerrit related` tells whether one of them is still open. That is
-  done for every new patchset and again after 30 minutes, since a conflict can
-  come with someone else's change. One window asks after a refresh, beside the
-  lists, first about the changes with a kept +1 and those ready for landing. A
-  line under the list tells how many are not checked yet; until then such a
-  change stands in the group it would have without a conflict.
+  done for every new patchset and again once something landed on the branch,
+  since a conflict comes with someone else's change: every 30 minutes one
+  `gerrit search` tells what landed. After six hours each change is asked about
+  again in any case. One window asks after a refresh, beside the lists, first
+  about the changes with a kept +1 and those ready for landing. A line under the
+  list tells how many are not checked yet; until then such a change stands in
+  the group it would have without a conflict.
   One **Refresh** reads both lists with `gerrit-dashboard refresh --projects
   <project>` in the extension's own data directory, then reads
   `gerrit comments --all --no-context --timeline` only for changes updated

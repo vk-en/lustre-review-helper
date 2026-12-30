@@ -9,7 +9,7 @@ const { probe } = require('../src/gerrit');
 const { refreshDashboard, readTimeline } = require('../src/gerrit-queue');
 const { readComments } = require('../src/gerrit-comments');
 const { readPatch } = require('../src/gerrit-patches');
-const { readChange, findChanges, branchConflict, readPatchsetFiles, searchChanges } = require('../src/gerrit-links');
+const { readChange, findChanges, branchConflict, landedSince, readPatchsetFiles, searchChanges } = require('../src/gerrit-links');
 const { readConflicts } = require('../src/gerrit-conflicts');
 
 // Every way the extension asks Gerrit; publication has its own test.
@@ -24,6 +24,7 @@ const CALLS = {
   files: (binary, cwd) => readPatchsetFiles(binary, 64086, 1, 2, cwd),
   statuses: (binary, cwd) => searchChanges(binary, [64086], cwd),
   conflict: (binary, cwd) => branchConflict(binary, 64086, 2, cwd),
+  landed: (binary, cwd) => landedSince(binary, 'fs/lustre-release', 0, cwd),
   conflicts: (binary, cwd) => readConflicts(binary, { number: 64086, project: 'fs/lustre-release' }, cwd),
 };
 

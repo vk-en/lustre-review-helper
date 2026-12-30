@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { temporary, script } = require('./helpers');
-const { GerritLinks, findChanges, ownChange, entryFrom, changeDetails, branchConflict, readPatchsetFiles, searchChanges, FRESH } = require('../src/gerrit-links');
+const { GerritLinks, findChanges, ownChange, entryFrom, changeDetails, branchConflict, landedSince, readPatchsetFiles, searchChanges, FRESH } = require('../src/gerrit-links');
 
 const PROJECT = 'ex/lustre-release';
 const id = digit => `I${digit.repeat(40)}`;
@@ -244,6 +244,21 @@ test('a change conflicts with its branch when Gerrit cannot merge it and no chan
   for (const extra of [{ mergeable: undefined }, { mergeable: null }, { status: 'MERGED' }, { current_patchset: 6 }]) assert.deepEqual(await asked(undefined, extra), [false, 'info'], 'not said about this open patchset');
   await assert.rejects(asked(undefined), { message: 'Could not read the related changes.' });
   for (const series of ['x', {}, [change(1)]]) await assert.rejects(asked(series), { message: 'Gerrit CLI returned invalid related changes.' });
+});
+
+test('one Gerrit search tells what landed in a project since a time, on which branch', async t => {
+  const dir = await temporary(t), file = path.join(dir, 'answer.json');
+  const cli = await script(dir, 'gerrit', `
+    const args=process.argv.slice(2);
+    if(args.join(' ')!=='search --limit 200 status:merged project:ex/lustre-release mergedafter:"2026-10-18 09:05:07"')process.exit(4);
+    process.stdout.write(require('fs').readFileSync(${JSON.stringify(file)}));
+  `);
+  const landed = async changes => { await fs.writeFile(file, JSON.stringify({ changes })); return landedSince(cli, 'ex/lustre-release', Date.parse('2026-10-18T09:05:07.900Z'), dir); };
+  assert.deepEqual(await landed([]), []);
+  assert.deepEqual(await landed([{ number: 1, branch: 'b_es7_0', submitted: '2026-10-18 09:30:00.000000000' }, { number: 2, branch: 'master' }]),
+    [{ branch: 'b_es7_0', at: Date.parse('2026-10-18T09:30:00Z') }, { branch: 'master', at: undefined }]);
+  await assert.rejects(landed(Array.from({ length: 200 }, (_, number) => ({ number, branch: 'master' }))), /Too many/, 'there may be more');
+  await assert.rejects(landed(1), /invalid search result/);
 });
 
 test('one Gerrit search gives the status of many changes, and those it no longer shows are missing', async t => {

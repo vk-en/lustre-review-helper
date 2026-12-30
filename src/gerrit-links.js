@@ -288,6 +288,16 @@ async function branchConflict(binary, number, ps, cwd, { timeout = 30000 } = {})
   return !series.slice(at + 1).some(entry => entry?.status === 'NEW');
 }
 
+// What landed in a project since a time, on all its branches in one search:
+// { branch, at }. More than one answer holds is an error: some would be missing.
+const LANDED = 200;
+async function landedSince(binary, project, since, cwd, { timeout = 30000 } = {}) {
+  const time = new Date(since).toISOString().slice(0, 19).replace('T', ' ');
+  const changes = await search(binary, LANDED, `status:merged project:${project} mergedafter:"${time}"`, cwd, { timeout });
+  if (changes.length >= LANDED) throw new Error('Too many changes landed.');
+  return changes.map(change => ({ branch: text(change?.branch), at: gerritTime(change?.submitted) }));
+}
+
 // The files a newer patchset changed, from `gerrit diff <change> A B`.
 async function readPatchsetFiles(binary, number, from, to, cwd, { timeout = 30000 } = {}) {
   const invalid = 'Gerrit CLI returned an invalid patchset comparison.';
@@ -312,4 +322,4 @@ async function searchChanges(binary, numbers, cwd, { timeout = 60000 } = {}) {
   return statuses;
 }
 
-module.exports = { GerritLinks, readChange, findChanges, ownChange, entryFrom, changeDetails, branchConflict, readPatchsetFiles, searchChanges, FRESH };
+module.exports = { GerritLinks, readChange, findChanges, ownChange, entryFrom, changeDetails, branchConflict, landedSince, readPatchsetFiles, searchChanges, FRESH };
