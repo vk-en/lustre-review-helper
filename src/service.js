@@ -18,6 +18,7 @@ const { t } = require('./l10n');
 const { repositoryProject, verifyPatchProjects } = require('./gerrit-project');
 
 const ACTIVE = new Set(['running', 'cancelling']);
+const SHUTDOWN = 'The review service is shutting down.';
 const SHA = /^[a-f0-9]{40,64}$/;
 const tickets = subjects => [...new Set(subjects.flatMap(subject => String(subject || '').match(/\b(?:EX|LU)-\d+\b/gi) || []).map(ticket => ticket.toUpperCase()))];
 
@@ -417,13 +418,27 @@ class ReviewService extends EventEmitter {
   }
 
   async start(input) {
-    if (this.disposed) throw new Error('The review service is shutting down.');
+    if (this.disposed) throw new Error(SHUTDOWN);
     if (this.starting || this.children.size || [...this.runs.values()].some(r => ACTIVE.has(r.status))) {
       throw new Error(t('A review batch is already running. Wait for it or cancel it first.'));
     }
     this.starting = true;
+    // Until its process is among the children, dispose() finds the review here.
+    const stop = new AbortController();
+    const done = this.launch(input, stop.signal).finally(() => { this.starting = false; this.preparing = undefined; });
+    this.preparing = { stop, done };
+    return done;
+  }
+
+  async launch(input, signal) {
     let preparedRun;
     let metrics;
+    // The agents' CLIs can take long to answer; a closing window does not wait for them.
+    const unlessStopped = promise => new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      if (signal.aborted) reject(signal.reason);
+      promise.then(resolve, reject);
+    });
     try {
       const repo = this.repository(input.repository);
       if (input.gerritPatches !== undefined && !Array.isArray(input.gerritPatches)) throw new Error('Invalid Gerrit patch selection.');
@@ -446,8 +461,8 @@ class ReviewService extends EventEmitter {
       const landsOn = localCommits.length ? await landingBranches(repo.path, localCommits) : {};
       const agent = input.agent || 'codex';
       if (!['codex', 'claude', 'auggie'].includes(agent)) throw new Error('Review agent must be codex, claude or auggie.');
-      const settings = await this.settings(agent);
-      const models = await this.models(false, agent, agent === 'claude' && settings.account?.id || null);
+      const settings = await unlessStopped(this.settings(agent));
+      const models = await unlessStopped(this.models(false, agent, agent === 'claude' && settings.account?.id || null));
       const model = input.model ? models.find(m => m.id === input.model) : models.find(m => m.isDefault) || models[0];
       if (!model) throw new Error(t('The chosen model is absent from the {agent} catalog. Refresh the model list.', { agent }));
       const effort = input.effort || undefined;
@@ -492,6 +507,9 @@ class ReviewService extends EventEmitter {
         // Telemetry availability must never prevent a review from running.
         metrics = await startClaudeMetrics().catch(() => undefined);
       }
+      // Nothing below waits before the run is among the children, which
+      // dispose() and cancel() stop themselves.
+      signal.throwIfAborted();
       const batches = [
         ...(localCommits.length ? [{commits:localCommits, ...(since ? { since } : {})}] : []),
         ...(patches.length ? [{gerritPatches:patches}] : []),
@@ -644,14 +662,14 @@ class ReviewService extends EventEmitter {
     } catch (error) {
       await metrics?.dispose();
       if (preparedRun && !this.children.has(preparedRun.id)) {
-        preparedRun.status = 'failed';
+        preparedRun.status = signal.aborted ? 'cancelled' : 'failed';
         preparedRun.error = error.message;
         preparedRun.finishedAt = new Date().toISOString();
         await this.persist(preparedRun).catch(() => {});
         this.emit('changed', preparedRun.id);
       }
       throw error;
-    } finally { this.starting = false; }
+    }
   }
 
   async cancel(id) {
@@ -666,6 +684,10 @@ class ReviewService extends EventEmitter {
       // persisting partial results. SIGTERM would leave those groups alive.
       active.child?.kill('SIGINT');
       await this.persist(run);
+      this.emit('changed', id);
+    } else if (this.starting && ACTIVE.has(run.status)) {
+      // Still being prepared: its first process will not start.
+      run.status = 'cancelling';
       this.emit('changed', id);
     }
     return this.get(id);
@@ -765,6 +787,8 @@ class ReviewService extends EventEmitter {
 
   async dispose() {
     this.disposed = true;
+    const { preparing } = this;
+    preparing?.stop.abort(new Error(SHUTDOWN));
     const active = [...this.children.entries()];
     // Repositories may already have been removed from VS Code at shutdown.
     for (const [id, process] of active) {
@@ -775,6 +799,7 @@ class ReviewService extends EventEmitter {
         process.child?.kill('SIGINT');
       }
     }
+    await preparing?.done.catch(() => {});
     await Promise.all(active.map(([, p]) => p.done));
     await this.pendingWrites;
   }

@@ -1834,7 +1834,9 @@ async function activate(context) {
     autoAttempt = Date.now();
     void queue.refresh(projectInfo.project, selectedRepository.path, { auto: true });
   }, 60000 + Math.floor(Math.random() * 15000));
-  shutdown = async () => { disposed = true; ++refreshSequence; clearTimeout(timer); clearInterval(limitsTimer); clearInterval(authTimer); clearInterval(globalStatisticsTimer); clearInterval(autoTimer); for (const check of mcpChecks.values()) check.controller.abort(); gerrit.dispose(); gerritPatches.dispose(); connections.dispose(); claudeAccounts.dispose(); accountLimits.dispose(); await bridge.dispose(); await discarding?.catch(() => {}); await service.dispose(); await saveStatistics(); await removeWorkFolder(); };
+  // The service stops first: an agent's request to start a review keeps the
+  // bridge from closing until it is answered.
+  shutdown = async () => { disposed = true; ++refreshSequence; clearTimeout(timer); clearInterval(limitsTimer); clearInterval(authTimer); clearInterval(globalStatisticsTimer); clearInterval(autoTimer); for (const check of mcpChecks.values()) check.controller.abort(); gerrit.dispose(); gerritPatches.dispose(); connections.dispose(); claudeAccounts.dispose(); accountLimits.dispose(); const stopped = service.dispose(); await bridge.dispose(); await discarding?.catch(() => {}); await stopped; await saveStatistics(); await removeWorkFolder(); };
   return { listRepositories: () => service.repositories, listModels: agent => service.models(false, agent),
     startReview: input => service.start(input), getReview: id => service.get(id) };
 }

@@ -330,6 +330,53 @@ test('cancellation signals lreview, retains state, and rejects concurrent batche
   assert.match(service.get(run.id).log, /cancelled worker/);
 });
 
+test('closing the window while a review is being prepared starts no process, and the review is not left running', async t => {
+  const started = service => {
+    let count = 0;
+    const { spawnProcess } = service;
+    service.spawnProcess = (...args) => { ++count; return spawnProcess(...args); };
+    return () => count;
+  };
+  const batches = [first => ({ commits: [first] }), first => ({ commits: [first], gerritPatches: [remotePatch] })];
+  await Promise.all(batches.map(async batch => {
+    const { first, service } = await setup(t), spawned = started(service), { settings } = service;
+    let answer, asked;
+    const reading = new Promise(resolve => { asked = resolve; });
+    service.settings = () => { asked(); return new Promise(resolve => { answer = () => resolve(settings()); }); };
+    const start = service.start(batch(first));
+    await reading;
+    const stopped = service.dispose();
+    await assert.rejects(start, /shutting down/);
+    await stopped;
+    answer();
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.equal(spawned(), 0);
+    assert.equal(service.runs.size, 0);
+    assert.equal(service.children.size, 0);
+  }));
+  // Later, when the review is already in the history.
+  const { first, service } = await setup(t), spawned = started(service), { persist } = service;
+  let stopped;
+  service.persist = run => { stopped ||= service.dispose(); return persist.call(service, run); };
+  await assert.rejects(service.start({ commits: [first] }), /shutting down/);
+  await stopped;
+  assert.equal(spawned(), 0);
+  const [run] = service.runs.values();
+  assert.equal(run.status, 'cancelled');
+  assert.equal(JSON.parse(await fs.readFile(path.join(run.directory, 'run.json'), 'utf8')).status, 'cancelled');
+});
+
+test('cancelling a review before its first process starts keeps it from starting', async t => {
+  const { first, service } = await setup(t), { persist, spawnProcess } = service;
+  let spawned = 0, cancelled;
+  service.spawnProcess = (...args) => { ++spawned; return spawnProcess(...args); };
+  service.persist = run => { cancelled ||= service.cancel(run.id); return persist.call(service, run); };
+  const run = await service.start({ commits: [first] });
+  assert.equal((await cancelled).status, 'cancelling');
+  await until(() => service.get(run.id).status === 'cancelled');
+  assert.equal(spawned, 0);
+});
+
 test('failure results include the actual agent diagnostic, also after reload', async t => {
   const { service, repo } = await setup(t, 'runtime-error');
   const run = await service.start({ commits: ['HEAD'] });
