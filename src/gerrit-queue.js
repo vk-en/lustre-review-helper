@@ -218,7 +218,8 @@ function restoreProject(entry) {
   const list = values => (Array.isArray(values) ? values : []).map(restore).filter(Boolean);
   const waiting = list(entry.waiting).filter(item => item.kind === 'waiting');
   const progress = list(entry.progress).filter(item => item.kind !== 'waiting');
-  return { refreshedAt: iso(entry.refreshedAt), account: text(entry.account, 200), waiting, progress };
+  // readAt: when the refresh began to read Gerrit. Its data is no newer than that.
+  return { refreshedAt: iso(entry.refreshedAt), readAt: iso(entry.readAt) || iso(entry.refreshedAt), account: text(entry.account, 200), waiting, progress };
 }
 
 async function mapLimit(items, limit, fn) {
@@ -263,7 +264,7 @@ class GerritQueue {
     const saved = project ? this.projects[project] : undefined;
     const error = project ? this.errors.get(project) : undefined;
     return { refreshing: !!project && this.pending.has(project), error: error?.message, ...(error?.code ? { errorCode: error.code } : {}),
-      loaded: !!saved, refreshedAt: saved?.refreshedAt, account: saved?.account, waiting: saved?.waiting || [], progress: saved?.progress || [] };
+      loaded: !!saved, refreshedAt: saved?.refreshedAt, ...(saved ? { readAt: saved.readAt } : {}), account: saved?.account, waiting: saved?.waiting || [], progress: saved?.progress || [] };
   }
 
   // An automatic refresh never waits for another window: if one is already
@@ -296,6 +297,7 @@ class GerritQueue {
       // an automatic refresh, within the last interval.
       if (previous && this.now() - Date.parse(previous.refreshedAt) < (auto ? AUTO_REFRESH - 30000 : 20000)) return;
       if (auto) this.errors.delete(project);
+      const readAt = new Date(this.now()).toISOString();
       await this.refreshCommand(dashboard, { dataDir, project, cwd });
       const result = classify(await latestSnapshot(dataDir), project);
       // Comments, read again only for changes updated since the last refresh:
@@ -322,7 +324,7 @@ class GerritQueue {
           item.aiChecked = true;
         } catch { item.replyUnknown = true; }
       });
-      await this.save(project, { refreshedAt: new Date(this.now()).toISOString(), account: result.account,
+      await this.save(project, { refreshedAt: new Date(this.now()).toISOString(), readAt, account: result.account,
         waiting: result.waiting.map(finish).sort(order.waiting), progress: result.progress.map(finish).sort(order.progress) });
     } finally { await release(); }
   }
@@ -358,6 +360,19 @@ class GerritQueue {
   }
 }
 
+// What Gerrit says now about a change: its row in the lists, read at readAt,
+// and the details read for a report at details.at. The newer patchset counts,
+// for the same one the newer reading. Votes and CI stay with their patchset.
+function latestState(item, readAt, details) {
+  const listed = item && { build: item.build, tests: item.tests, failedTests: item.failedTests, votes: item.votes, voteThreshold: item.voteThreshold, replyAt: item.replyAt };
+  if (!details) return listed || {};
+  const read = { build: details.build, tests: details.tests, votes: details.votes };
+  if (!item || details.ps > item.ps) return read;
+  if (details.ps < item.ps || !(details.at > Date.parse(readAt))) return listed;
+  // The details do not say these; the lists still do for the same patchset.
+  return { ...read, voteThreshold: item.voteThreshold, replyAt: item.replyAt, ...(read.tests === 'failed' ? { failedTests: item.failedTests } : {}) };
+}
+
 function filters(saved) {
   const result = {};
   for (const [tab, keys] of Object.entries(FILTERS)) {
@@ -374,5 +389,5 @@ function chosenAuthors(saved, project) {
     [...new Set((Array.isArray(own?.[tab]) ? own[tab] : []).map(name => text(name, 200)).filter(Boolean))].slice(0, 100)]));
 }
 
-module.exports = { GerritQueue, classify, finish, ownerReply, aiReviews, gerritTime, refreshDashboard, readTimeline, latestSnapshot, filters, chosenAuthors,
+module.exports = { GerritQueue, classify, finish, ownerReply, aiReviews, gerritTime, refreshDashboard, readTimeline, latestSnapshot, latestState, filters, chosenAuthors,
   FILTERS, DEFAULT_FILTERS, READY_VOTES, AUTO_REFRESH };

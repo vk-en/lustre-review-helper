@@ -42,7 +42,7 @@ async function setup(t) {
     if(args[0]==='conflicts'){console.log(JSON.stringify(conflicts));process.exit(0);}
     const c=args[0]==='info'&&changes.find(c=>args[1]==='https://review.whamcloud.com/'+c.number);
     if(!c)process.exit(4);
-    console.log(JSON.stringify({change_number:c.number,change_id:c.changeId,project:${JSON.stringify(PROJECT)},branch:c.branch,status:c.status,current_patchset:1,current_revision:c.revision||'e'.repeat(40)}));
+    console.log(JSON.stringify({change_number:c.number,change_id:c.changeId,project:${JSON.stringify(PROJECT)},branch:c.branch,status:c.status,current_patchset:1,current_revision:c.revision||'e'.repeat(40),...c.info}));
   `);
   const gerrit = async state => fs.writeFile(stateFile, JSON.stringify(state));
   const calls = async () => (await fs.readFile(callFile, 'utf8').catch(() => '')).split('\n').filter(Boolean);
@@ -213,6 +213,41 @@ test('a cached abandonment cannot delete a local report before Gerrit confirms i
     clock.ahead += HOUR + 1000;
     minute();
     await until(async () => !(await kept()).length);
+  } finally { await stop(); }
+});
+
+test('the card of a review shows the newest tests and votes of a patchset, whichever read them', async t => {
+  const { directory, gerrit, calls, review, activate } = await setup(t), run = await review('first', { number: 201 }), old = Date.now() - 24 * HOUR;
+  const queued = { number: 201, ps: 6, kind: 'author', reviewed: true, ci: 'failed', build: 'passed', tests: 'failed', failedTests: ['sanity'], votes: [{ name: 'Reviewer', value: -1 }], voteThreshold: 2 };
+  const list = (item, at) => fs.writeFile(path.join(directory, 'global', 'gerrit-reviews.json'),
+    JSON.stringify({ version: 1, projects: { [PROJECT]: { refreshedAt: new Date(at + 60000).toISOString(), readAt: new Date(at).toISOString(), account: 'Me', waiting: [], progress: [item] } } }));
+  await fs.mkdir(path.join(directory, 'global'));
+  await list(queued, old);
+  const info = (ps, vote, value) => ({ number: 201, changeId: id(1), branch: 'b9_0', status: 'NEW', info: { current_patchset: ps, jenkins_build: { status: 'SUCCESS' }, ci: { maloo_vote: vote },
+    reviewers: [{ name: 'Reviewer', approvals: { 'Code-Review': value } }] } });
+  await gerrit({ changes: [info(6, 1, '+1')] });
+  const { clock, share, errors, stop, receive, last } = await activate();
+  try {
+    const card = () => { const { current, tests, failedTests, votes, voteThreshold } = last().gerritRun?.gerritState || {}; return [current, tests, failedTests, votes?.map(vote => vote.value), voteThreshold]; };
+    const report = await until(() => last().gerritHistory?.find(entry => entry.runId === run));
+    await receive({ type: 'section', value: 'history' });
+    await receive({ type: 'gerritHistory', id: report.id });
+    await until(() => last().gerritRun?.gerritState?.status);
+    assert.deepEqual(card(), [6, 'passed', undefined, [1], 2]);
+
+    // The list was read later in another window.
+    await list({ ...queued, votes: [] }, Date.now() + 1000);
+    share(); await until(() => card()[1] === 'failed');
+    assert.deepEqual(card(), [6, 'failed', ['sanity'], [], 2]);
+
+    // An answer about an older patchset changes nothing, although it came last.
+    const asked = (await calls()).length;
+    await gerrit({ changes: [info(5, 1, '+1')] });
+    clock.ahead = 61000;
+    await receive({ type: 'section', value: 'commits' }); await receive({ type: 'section', value: 'history' });
+    await until(async () => (await calls()).length > asked); await settle();
+    assert.deepEqual(card(), [6, 'failed', ['sanity'], [], 2]);
+    assert.deepEqual(errors, []);
   } finally { await stop(); }
 });
 

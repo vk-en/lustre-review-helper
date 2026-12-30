@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { temporary } = require('./helpers');
-const { GerritQueue, classify, finish, ownerReply, aiReviews, gerritTime, filters, chosenAuthors, DEFAULT_FILTERS, AUTO_REFRESH } = require('../src/gerrit-queue');
+const { GerritQueue, classify, finish, ownerReply, aiReviews, gerritTime, latestState, filters, chosenAuthors, DEFAULT_FILTERS, AUTO_REFRESH } = require('../src/gerrit-queue');
 
 const ME = 930, OWNER = 1228, PROJECT = 'fs/lustre-release';
 const vote = (account_id, value, name = `Reviewer ${account_id}`) => ({ account_id, value, name });
@@ -91,6 +91,18 @@ test('landing readiness follows the dashboard gate, including backports and outs
   const { waiting } = classify({ ...snapshot(), reviews: { requested: records } }, PROJECT);
   assert.deepEqual(waiting.map(item => [item.voteThreshold, item.ready]),
     [[1, true], [1, false], [1, false], [1, false], [3, false]]);
+});
+
+test('what a review shows of its change is the newest reading of the newest patchset', () => {
+  const at = Date.parse('2026-12-21T10:00:00.000Z'), readAt = new Date(at).toISOString();
+  const item = { ps: 6, build: 'passed', tests: 'failed', failedTests: ['sanity'], votes: [{ name: 'A', value: -1 }], voteThreshold: 2, replyAt: readAt };
+  const details = { ps: 6, build: 'passed', tests: 'passed', votes: [{ name: 'A', value: 1 }], at: at + 1 };
+  assert.deepEqual(latestState(undefined, undefined, undefined), {});
+  assert.deepEqual(latestState(item, readAt, details), { build: 'passed', tests: 'passed', votes: details.votes, voteThreshold: 2, replyAt: readAt });
+  assert.deepEqual(latestState(item, readAt, { ...details, tests: 'failed' }).failedTests, ['sanity']);
+  assert.equal(latestState(item, readAt, { ...details, at: at - 1 }).tests, 'failed', 'read before the lists were');
+  assert.equal(latestState({ ...item, ps: 7 }, readAt, details).tests, 'failed', 'a newer patchset counts, read earlier or not');
+  assert.deepEqual(latestState(item, readAt, { ...details, ps: 7, at: at - 1 }), { build: 'passed', tests: 'passed', votes: details.votes });
 });
 
 test('owner replies are the owner’s comments after my last message', () => {

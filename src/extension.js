@@ -27,7 +27,7 @@ const { GERRIT_URL, findGerrit, configFile: gerritConfigFile, probe: probeGerrit
 const { GerritPatches } = require('./gerrit-patches');
 const { removeWorkFolder } = require('./gerrit-cli');
 const { repositoryProject } = require('./gerrit-project');
-const { GerritQueue, filters: queueFilterState, chosenAuthors, FILTERS: QUEUE_FILTERS, DEFAULT_FILTERS: QUEUE_DEFAULTS, readTimeline, aiReviews, AUTO_REFRESH } = require('./gerrit-queue');
+const { GerritQueue, filters: queueFilterState, chosenAuthors, FILTERS: QUEUE_FILTERS, DEFAULT_FILTERS: QUEUE_DEFAULTS, readTimeline, aiReviews, latestState, AUTO_REFRESH } = require('./gerrit-queue');
 const { GerritLinks, readChange, changeDetails, readPatchsetFiles, searchChanges } = require('./gerrit-links');
 const { cleanupPlan } = require('./history-cleanup');
 const { reviewSignature } = require('./signature');
@@ -347,6 +347,12 @@ async function activate(context) {
     const { changeId, committedAt } = await commitInfo(repo, sha);
     localDates.set(sha, committedAt); localChangeIds.set(sha, changeId || null);
   };
+  // An answer that comes late never replaces a newer one. at: when it was asked.
+  const noteChange = (number, details, at) => {
+    const known = changeInfo.get(number);
+    if (known && (known.ps > details.ps || (known.ps === details.ps && known.at > at))) return;
+    changeInfo.set(number, { ...details, at }); changeStatus.set(number, details.status);
+  };
   async function checkReport(report) {
     const last = reportChecks.get(report.id);
     if (last?.pending) return last.pending;
@@ -371,8 +377,8 @@ async function activate(context) {
         }
       }
       if (number) {
-        const details = changeDetails(await readChange(binary, `${GERRIT_ORIGIN}/${number}`, cwd), number);
-        if (details) { changeInfo.set(number, details); changeStatus.set(number, details.status); }
+        const at = Date.now(), details = changeDetails(await readChange(binary, `${GERRIT_ORIGIN}/${number}`, cwd), number);
+        if (details) noteChange(number, details, at);
         const key = `${number}:${reviewed}:${details?.ps}`;
         if (reviewed && details?.ps > reviewed && !patchsetFiles.has(key)) patchsetFiles.set(key, await readPatchsetFiles(binary, number, reviewed, details.ps, cwd));
       }
@@ -382,9 +388,7 @@ async function activate(context) {
   const reportGerrit = report => {
     const account = projectInfo?.project ? queue.get(projectInfo.project).account : undefined;
     const mark = votes => (votes || []).map(vote => ({ ...vote, ...(account && vote.name === account ? { me: true } : {}) }));
-    const ci = (item, details) => item && (!details || item.ps >= details.ps) ?
-      { build: item.build, tests: item.tests, failedTests: item.failedTests, votes: item.votes, voteThreshold: item.voteThreshold, replyAt: item.replyAt } :
-      details ? { build: details.build, tests: details.tests, votes: mark(details.votes) } : {};
+    const ci = (item, details) => latestState(item, queue.get(projectInfo?.project).readAt, details && { ...details, votes: mark(details.votes) });
     if (report.gerritPatch) {
       const patch = report.gerritPatch, details = changeInfo.get(patch.number);
       const item = projectInfo?.project === patch.project ? queueItems().find(entry => entry.number === patch.number) : undefined;
@@ -624,8 +628,8 @@ async function activate(context) {
         const open = numbers.filter(number => changeStatus.get(number) === 'NEW' && Date.now() - (changeInfoAt.get(number) || 0) >= HOUR).slice(0, 30);
         for (const number of open) {
           if (disposed) return;
-          const details = changeDetails(await readChange(binary, `${GERRIT_ORIGIN}/${number}`, gerritCwd()).catch(() => undefined), number);
-          if (details) { changeInfo.set(number, details); changeStatus.set(number, details.status); changeInfoAt.set(number, Date.now()); }
+          const at = Date.now(), details = changeDetails(await readChange(binary, `${GERRIT_ORIGIN}/${number}`, gerritCwd()).catch(() => undefined), number);
+          if (details) { noteChange(number, details, at); changeInfoAt.set(number, Date.now()); }
         }
       } catch (e) {
         nextGerritCheck = Date.now() + 300000;

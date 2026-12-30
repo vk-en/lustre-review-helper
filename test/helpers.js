@@ -103,7 +103,9 @@ async function extension(t, { directory, root, head, settings: chosen = {}, save
   await receive({ type: 'ready' });
   // The timer that checks the lists and the history, about once a minute.
   const minute = timers.filter(entry => entry.ms >= 60000).at(-1).fn;
-  return { api, minute, clock, log, errors, stop, receive, last: () => messages.at(-1) };
+  // The timer that picks up what other windows saved, every five seconds.
+  const share = timers.find(entry => entry.ms === 5000).fn;
+  return { api, minute, share, clock, log, errors, stop, receive, last: () => messages.at(-1) };
 }
 
 module.exports = { temporary, repository, script, until, extension };
