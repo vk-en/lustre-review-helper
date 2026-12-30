@@ -229,6 +229,16 @@ async function mapLimit(items, limit, fn) {
   }));
 }
 
+// The lists after a review of this patchset was published: only its card
+// moves. undefined: the lists do not have the patchset.
+function publishedReview(saved, number, patchset, at) {
+  const item = saved && [...saved.waiting, ...saved.progress].find(entry => entry.number === number);
+  if (!item || item.ps !== patchset) return undefined;
+  const updated = finish({ ...item, reviewed: true, myPs: patchset, lastMine: at, replyAt: undefined, replyUnknown: false });
+  return { ...saved, waiting: saved.waiting.filter(entry => entry.number !== number),
+    progress: [...saved.progress.filter(entry => entry.number !== number), updated].sort(order.progress) };
+}
+
 class GerritQueue {
   constructor({ file, dataDir, findDashboard, findGerrit, changed = () => {}, refresh = refreshDashboard, timeline = readTimeline, now = Date.now }) {
     Object.assign(this, { file, dataDir, findDashboard, findGerrit, changed, refreshCommand: refresh, timeline, now });
@@ -324,16 +334,23 @@ class GerritQueue {
           item.aiChecked = true;
         } catch { item.replyUnknown = true; }
       });
-      await this.save(project, { refreshedAt: new Date(this.now()).toISOString(), readAt, account: result.account,
-        waiting: result.waiting.map(finish).sort(order.waiting), progress: result.progress.map(finish).sort(order.progress) });
+      const entry = { refreshedAt: new Date(this.now()).toISOString(), readAt, account: result.account,
+        waiting: result.waiting.map(finish).sort(order.waiting), progress: result.progress.map(finish).sort(order.progress) };
+      // Reviews published while Gerrit was read are not in what it said.
+      await this.save(project, saved => (saved?.progress || []).filter(item => item.lastMine > readAt)
+        .reduce((next, item) => publishedReview(next, item.number, item.ps, item.lastMine) || next, entry));
     } finally { await release(); }
   }
 
-  async save(project, entry) {
+  // next: the entry to save, or what makes it from the newest saved one, whose
+  // window may have refreshed the project since this one read it.
+  async save(project, next) {
     const release = await fileLock(this.file, t('Gerrit reviews are busy in another VS Code window. Try again shortly.'));
     try {
       let projects = {};
       try { projects = JSON.parse(await fs.readFile(this.file, 'utf8'))?.projects || {}; } catch { /* Start a new file. */ }
+      const entry = typeof next === 'function' ? next(restoreProject(projects[project])) : next;
+      if (!entry) { await this.load(); return; }
       projects = Object.fromEntries(Object.entries({ ...projects, [project]: entry })
         .filter(([name, value]) => validProject(name) && iso(value?.refreshedAt))
         .sort(([, a], [, b]) => b.refreshedAt.localeCompare(a.refreshedAt)).slice(0, PROJECT_LIMIT));
@@ -349,13 +366,7 @@ class GerritQueue {
   // A review just published from this window: the change is in progress now,
   // without waiting for the next refresh.
   async markReviewed(project, number, patchset) {
-    const saved = this.projects[project];
-    const item = saved && [...saved.waiting, ...saved.progress].find(entry => entry.number === number);
-    if (!item || item.ps !== patchset) return;
-    const now = new Date(this.now()).toISOString();
-    const updated = finish({ ...item, reviewed: true, myPs: patchset, lastMine: now, replyAt: undefined, replyUnknown: false });
-    await this.save(project, { ...saved, waiting: saved.waiting.filter(entry => entry.number !== number),
-      progress: [...saved.progress.filter(entry => entry.number !== number), updated].sort(order.progress) });
+    await this.save(project, saved => publishedReview(saved, number, patchset, new Date(this.now()).toISOString()));
     this.changed();
   }
 }

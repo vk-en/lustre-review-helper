@@ -282,6 +282,38 @@ test('a refresh is shared by windows, reads owner replies once per update and su
   assert.equal(queue.get(PROJECT).waiting.length > 0, true);
 });
 
+test('a review published from a window with older lists moves only its own card', async t => {
+  const root = await temporary(t), file = path.join(root, 'global', 'gerrit-reviews.json');
+  let clock = Date.parse('2026-10-18T12:00:00.000Z'), during = async () => {};
+  const data = snapshot();
+  data.reviews = { requested: [record(1), record(2)] };
+  const options = { file, dataDir: path.join(root, 'dashboard'), findDashboard: async () => 'dashboard', findGerrit: async () => 'gerrit', now: () => clock, timeline: async () => ({}),
+    refresh: async (binary, { dataDir }) => {
+      await fs.mkdir(path.join(dataDir, 'users', 'me'), { recursive: true });
+      await fs.writeFile(path.join(dataDir, 'users', 'me', 'snapshot.json'), JSON.stringify(data));
+      await during();
+    } };
+  const a = new GerritQueue(options), b = new GerritQueue(options), view = queue => { const { waiting, progress, refreshedAt } = queue.get(PROJECT); return [waiting.map(item => [item.number, item.ps]), progress.map(item => [item.number, item.ps]), refreshedAt]; };
+  await b.refresh(PROJECT, root);
+  clock += 60000;
+  data.reviews.requested[1] = record(2, { ps: 4 });
+  await a.refresh(PROJECT, root);
+  const refreshed = new Date(clock).toISOString();
+  clock += 1000;
+  await b.markReviewed(PROJECT, 1, 3);
+  await a.reload();
+  for (const queue of [a, b]) assert.deepEqual(view(queue), [[[2, 4]], [[1, 3]], refreshed]);
+  // The patchset it reviewed is not the current one in the newest lists.
+  await b.markReviewed(PROJECT, 2, 3);
+  assert.deepEqual(view(b), [[[2, 4]], [[1, 3]], refreshed]);
+
+  // Published while the other window reads Gerrit, which does not say so yet.
+  clock += 60000;
+  during = async () => { clock += 1000; await b.markReviewed(PROJECT, 2, 4); };
+  await a.refresh(PROJECT, root);
+  assert.deepEqual(view(a)[1], [[2, 4]], 'an earlier publication Gerrit would have shown by now');
+});
+
 test('automatic refreshes run in one window: never while another refreshes, and once per interval', async t => {
   const root = await temporary(t);
   const file = path.join(root, 'global', 'gerrit-reviews.json'), dataDir = path.join(root, 'global', 'gerrit-dashboard');
