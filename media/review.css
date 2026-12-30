@@ -428,6 +428,9 @@ label.queue-filter-option:hover { background: var(--vscode-list-hoverBackground)
 .queue-authors { max-height: min(300px, 60vh); overflow-y: auto; }
 .queue-authors label:first-child { margin-bottom: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--vscode-panel-border); border-radius: 4px 4px 0 0; }
 .queue-author { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#queueAuthorsMenu { width: min(310px, calc(100vw - 40px)); }
+.queue-author-n { display: flex; flex-shrink: 0; gap: 8px; }
+.queue-author-n > span { display: inline-flex; align-items: center; gap: 4px; }
 .queue-author-none { color: var(--vscode-descriptionForeground); }
 .queue-filter-n { margin-left: auto; padding-left: 6px; font-size: .85em; font-variant-numeric: tabular-nums; color: var(--vscode-descriptionForeground); }
 .queue-filter-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding: 7px 6px 2px; border-top: 1px solid var(--vscode-panel-border); font-size: .85em; color: var(--vscode-descriptionForeground); }

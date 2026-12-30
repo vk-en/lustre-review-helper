@@ -1067,11 +1067,17 @@ const byState = (tab, items = queueList(tab)) => items.filter(item => !hiddenKey
 const byAuthor = (tab, items = queueList(tab)) => { const chosen = chosenAuthors(tab); return chosen.length ? items.filter(item => chosen.includes(item.owner)) : items; };
 const visibleQueue = tab => byAuthor(tab, byState(tab));
 // The authors of a list and how many of their changes the filter by state
-// leaves, most first. A chosen author stays without any, to be taken back.
+// leaves in each group of the list, most first. A chosen author stays without
+// any, to be taken back.
 function authorCounts(tab) {
-  const counts = new Map([...chosenAuthors(tab), ...queueList(tab).map(item => item.owner).filter(Boolean)].map(name => [name, 0]));
-  for (const { owner } of byState(tab)) if (counts.has(owner)) counts.set(owner, counts.get(owner) + 1);
-  return [...counts].sort(([a, m], [b, n]) => n - m || a.localeCompare(b, LOCALE));
+  const [key, groups] = QUEUE_GROUPS[tab], ids = groups.map(([id]) => id);
+  const authors = new Map([...chosenAuthors(tab), ...queueList(tab).map(item => item.owner).filter(Boolean)]
+    .map(author => [author, { author, total: 0, counts: ids.map(() => 0) }]));
+  for (const item of byState(tab)) {
+    const entry = authors.get(item.owner);
+    if (entry) { entry.total++; entry.counts[ids.indexOf(item[key])]++; }
+  }
+  return [...authors.values()].sort((a, b) => b.total - a.total || a.author.localeCompare(b.author, LOCALE));
 }
 const freshItem = item => item.kind === 'newps' || item.kind === 'replied';
 
@@ -1546,13 +1552,26 @@ const setFilter = hidden => {
   renderPatches();
 };
 on('queueFilterReset', 'click', () => setFilter([...(state.queueDefaults?.[queueTab()] || [])]));
+// What an author has in each group, as a dot of the group's colour and a number.
+// A group without changes leaves no gap.
+function authorNumbers(tab, { total, counts }) {
+  const numbers = element('span', total ? undefined : '0', 'queue-filter-n queue-author-n'), words = [];
+  QUEUE_GROUPS[tab][1].forEach(([id, label], at) => {
+    if (!counts[at]) return;
+    const cell = element('span', undefined, `group-${id}`);
+    cell.title = `${label}: ${counts[at]}`;
+    cell.append(element('span', undefined, 'group-dot'), element('span', String(counts[at])));
+    numbers.append(cell); words.push(cell.title);
+  });
+  return { numbers, words };
+}
 function renderAuthorsMenu(tab) {
   const authors = authorCounts(tab), chosen = chosenAuthors(tab), options = $('queueAuthorsOptions');
   const signature = JSON.stringify([tab, authors]);
   if (signature !== displayedAuthors) {
     const focused = options.contains(document.activeElement) ? document.activeElement.dataset.author : undefined;
-    const option = (author, label, count) => {
-      const row = element('label', undefined, `queue-filter-option${count === 0 ? ' queue-author-none' : ''}`), name = element('span', label, 'queue-author');
+    const option = (author, label, entry) => {
+      const row = element('label', undefined, `queue-filter-option${entry?.total === 0 ? ' queue-author-none' : ''}`), name = element('span', label, 'queue-author');
       const box = element('input'); box.type = 'checkbox'; box.dataset.author = author;
       if (author) name.title = author;
       box.addEventListener('change', () => {
@@ -1560,10 +1579,14 @@ function renderAuthorsMenu(tab) {
         setAuthors(!author ? [] : box.checked ? [...now, author] : now.filter(other => other !== author));
       });
       row.append(box, name);
-      if (count !== undefined) row.append(element('span', String(count), 'queue-filter-n'));
+      if (entry) {
+        const { numbers, words } = authorNumbers(tab, entry);
+        row.append(numbers);
+        box.setAttribute('aria-label', [author, ...words].join(', '));
+      }
       return row;
     };
-    options.replaceChildren(option('', t('All authors')), ...authors.map(([author, count]) => option(author, author, count)));
+    options.replaceChildren(option('', t('All authors')), ...authors.map(entry => option(entry.author, entry.author, entry)));
     displayedAuthors = signature;
     if (focused !== undefined) {
       const boxes = [...options.querySelectorAll('input')];

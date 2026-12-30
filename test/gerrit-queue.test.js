@@ -128,8 +128,9 @@ test('a list shows the changes that pass both the filter by state and the one by
   const page = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'media', 'review.js'), 'utf8');
   const start = page.indexOf('const hiddenKeys ='), end = page.indexOf('const freshItem =');
   assert.ok(start > 0 && end > start);
-  const lists = state => Function('state', 'LOCALE', `${page.slice(start, end)}\nreturn { byAuthor, visibleQueue, authorCounts };`)(state, 'en');
-  const change = (number, owner, flags = {}) => ({ number, owner, ...flags });
+  const groups = { waiting: ['ci', [['passed', 'CI passed'], ['running', 'CI running'], ['failed', 'CI failed']]], progress: ['kind', [['newps', 'New patchset'], ['mine', 'My +1']]] };
+  const lists = state => Function('state', 'LOCALE', 'QUEUE_GROUPS', `${page.slice(start, end)}\nreturn { byAuthor, visibleQueue, authorCounts };`)(state, 'en', groups);
+  const change = (number, owner, flags = {}) => ({ number, owner, ci: flags.ciFailed ? 'failed' : flags.ciRunning ? 'running' : 'passed', kind: 'mine', ...flags });
   const queue = { progress: [change(9, 'Ann')], waiting: [change(1, 'Ann'), change(2, 'Ann', { ciFailed: true }), change(3, 'Bob', { ciRunning: true }), change(4, 'Cid'), change(5, 'Cid'), change(6, '')] };
   const shown = (hidden, authors) => lists({ queue, queueFilters: { waiting: hidden }, queueAuthors: { waiting: authors } }).visibleQueue('waiting').map(item => item.number);
   assert.deepEqual(shown([], []), [1, 2, 3, 4, 5, 6], 'nobody chosen: everyone');
@@ -143,7 +144,21 @@ test('a list shows the changes that pass both the filter by state and the one by
   assert.deepEqual(visibleQueue('progress').map(item => item.number), [9], 'each list has its own choice');
   assert.deepEqual(byAuthor('waiting').map(item => item.number), [1, 2], 'what the filter by state counts');
   // Counted after the filter by state, whoever is chosen; a chosen author without changes can still be taken back.
-  assert.deepEqual(authorCounts('waiting'), [['Cid', 2], ['Ann', 1], ['Bob', 0], ['Gone', 0]]);
+  const counted = list => list.map(({ author, total, counts }) => [author, total, ...counts]);
+  assert.deepEqual(counted(authorCounts('waiting')), [['Cid', 2, 2, 0, 0], ['Ann', 1, 1, 0, 0], ['Bob', 0, 0, 0, 0], ['Gone', 0, 0, 0, 0]]);
+  const all = lists({ queue });
+  assert.deepEqual(counted(all.authorCounts('waiting')), [['Ann', 2, 1, 0, 1], ['Cid', 2, 2, 0, 0], ['Bob', 1, 0, 1, 0]], 'by CI, as the groups of Waiting Review');
+  assert.deepEqual(counted(all.authorCounts('progress')), [['Ann', 1, 0, 1]], 'by what happened since my review, as those of In progress');
+
+  // Beside the name: a dot of the group's colour and a number, without gaps for the groups the author has nothing in.
+  const from = page.indexOf('function authorNumbers('), code = page.slice(from, page.indexOf('\n}\n', from) + 2);
+  const element = (tag, text, className) => ({ text, className, children: [], append(...items) { this.children.push(...items); } });
+  const drawn = entry => {
+    const { numbers, words } = Function('QUEUE_GROUPS', 'element', `${code}\nreturn authorNumbers;`)(groups, element)('waiting', entry);
+    return [numbers.text ?? numbers.children.map(cell => [cell.className, cell.title, ...cell.children.map(child => child.text || child.className)]), words];
+  };
+  assert.deepEqual(drawn({ total: 72, counts: [2, 0, 70] }), [[['group-passed', 'CI passed: 2', 'group-dot', '2'], ['group-failed', 'CI failed: 70', 'group-dot', '70']], ['CI passed: 2', 'CI failed: 70']]);
+  assert.deepEqual(drawn({ total: 0, counts: [0, 0, 0] }), ['0', []]);
 });
 
 test('filters keep known keys only and default to hiding unfinished CI and my +1', () => {

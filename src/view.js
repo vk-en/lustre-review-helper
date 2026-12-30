@@ -240,7 +240,7 @@ function pageHtml(webview, vscode, extensionUri, l10n, language) {
             <div class="queue-filter">
               <button id="queueAuthors" class="queue-tool" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="queueAuthorsMenu" aria-label="Filter by author" title="Choose whose changes the list shows."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span id="queueAuthorsCount" class="queue-filter-count" hidden></span></button>
               <div id="queueAuthorsMenu" class="queue-filter-menu" role="dialog" aria-labelledby="queueAuthorsTitle" hidden>
-                <strong id="queueAuthorsTitle" class="queue-filter-title">Authors</strong>
+                <strong id="queueAuthorsTitle" class="queue-filter-title">Filter by author</strong>
                 <div id="queueAuthorsOptions" class="queue-authors"></div>
                 <div class="queue-filter-footer"><span id="queueAuthorsHidden"></span><button id="queueAuthorsReset" class="link" type="button">Reset</button></div>
               </div>

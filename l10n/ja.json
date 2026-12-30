@@ -448,7 +448,6 @@
  "Filter the list": "一覧を絞り込み",
  "Filter by author": "作成者で絞り込み",
  "Choose whose changes the list shows.": "一覧に誰の変更を表示するかを選びます。",
- "Authors": "作成者",
  "All authors": "すべての作成者",
  "Authors: {names}": "作成者: {names}",
  "Only {name}": "{name} のみ",

@@ -220,8 +220,11 @@ host. The existing lreview backend depends on POSIX process groups and
   filter and the choice of authors. The person icon beside it chooses the
   authors: with none ticked the list shows everyone's changes, otherwise only
   those of the ticked ones. Both filters work together: a change is listed when
-  it passes both. The number beside a name is how many of the author's changes
-  the other filter leaves; authors with none are last and grey. A chosen author
+  it passes both. The dots and numbers beside a name are the author's changes
+  that the other filter leaves, by the groups and colours of the **Groups**
+  view: in Waiting Review CI passed, running and failed, in In progress what
+  happened since your review. Hover a dot for its name. Authors with no changes
+  left are last and grey. A chosen author
   stays in the menu when their last change is gone. The icon is
   highlighted and shows how many authors are chosen, and the line under the list
   says so too. Each list and project keeps its own choice, also across
