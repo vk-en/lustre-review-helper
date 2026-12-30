@@ -108,6 +108,10 @@ class GerritLinks {
     Object.assign(this, { file, findGerrit, changed, search, read, now });
     this.entries = new Map();
     this.pending = new Set();
+    // An abandoned change can be restored. Only trust a recent successful
+    // search in this window for deletion, never a cached answer on its own.
+    this.confirmed = new Map();
+    this.retryAt = new Map();
     this.version = undefined;
   }
 
@@ -163,6 +167,10 @@ class GerritLinks {
     const change = entry && !entry.error ? ownChange(entry.changes, commit) : undefined;
     const state = { MERGED: 'merged', ABANDONED: 'abandoned' }[change?.status];
     if (!state) return undefined;
+    if (state === 'abandoned') {
+      const key = this.key(project, commit.changeId);
+      if (this.pending.has(key) || this.confirmed.get(key) !== entry.checkedAt || this.now() - entry.checkedAt >= FRESH) return undefined;
+    }
     if (change.revision === commit.sha || (change.branch && change.branch === commit.base)) return state;
     const { branches = [], committedAt } = commit;
     return branches.includes(change.branch) && (branches.length === 1 || committedAt < change.closedAt) ? state : undefined;
@@ -172,10 +180,12 @@ class GerritLinks {
   stale(project, commit, age = FRESH) {
     if (!commit.changeId) return false;
     const key = this.key(project, commit.changeId), entry = this.entries.get(key);
-    if (this.pending.has(key)) return false;
+    if (this.pending.has(key) || this.now() < this.retryAt.get(key)) return false;
     if (!entry) return true;
-    if (!entry.error && ownChange(entry.changes, commit)?.status === 'MERGED') return false;
-    return this.now() - entry.checkedAt >= (entry.error ? FRESH : age);
+    const status = !entry.error && ownChange(entry.changes, commit)?.status;
+    if (status === 'MERGED') return false;
+    if (status === 'ABANDONED' && this.confirmed.get(key) !== entry.checkedAt) return true;
+    return this.now() - entry.checkedAt >= (entry.error || status === 'ABANDONED' ? FRESH : age);
   }
 
   // Every change with the Change-Id, with its patchset and commit. A closed one
@@ -207,6 +217,10 @@ class GerritLinks {
         // Only an answer without changes means that Gerrit has none.
         try { entry = { changes: await this.lookup(binary, project, commit.changeId, cwd), checkedAt, format: FORMAT }; }
         catch { entry = { error: true, checkedAt }; }
+        if (entry.error) this.retryAt.set(key, checkedAt + FRESH);
+        else this.retryAt.delete(key);
+        if (entry.changes?.some(change => change.status === 'ABANDONED')) this.confirmed.set(key, checkedAt);
+        else this.confirmed.delete(key);
         this.entries.set(key, entry);
         this.pending.delete(key);
       });

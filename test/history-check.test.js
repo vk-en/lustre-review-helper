@@ -63,7 +63,7 @@ async function setup(t) {
   const kept = async () => (await fs.readdir(runs)).map(run => names.get(run)).sort();
 
   const activate = shown => extension(t, { directory: repo.directory, root, head: start, settings: { gerritPath }, shown });
-  return { start, commit, gerrit, calls, review, kept, activate };
+  return { directory: repo.directory, start, commit, gerrit, calls, review, kept, activate };
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 400));
 
@@ -178,4 +178,40 @@ test('the conflicts of a local commit are checked while Gerrit holds this very c
   assert.match(last().run.conflictScan.error, /another version of this commit: PS 2/);
   assert.deepEqual(errors, []);
   await stop();
+});
+
+test('a cached abandonment cannot delete a local report before Gerrit confirms it', async t => {
+  const { directory, start, commit, review, gerrit, calls, kept, activate } = await setup(t);
+  const sha = commit(start, 'LU-8 restored', 8);
+  await review('restored', { sha });
+  const global = path.join(directory, 'global');
+  await fs.mkdir(global, { recursive: true });
+  const change = { number: 811, changeId: id(8), branch: 'b9_0', revision: sha, status: 'ABANDONED', ps: 1 };
+  const entry = { format: 4, checkedAt: Date.now() - 24 * HOUR, changes: [change] };
+  await fs.writeFile(path.join(global, 'gerrit-links.json'), JSON.stringify({ version: 1, changes: {
+    [PROJECT + '\n' + change.changeId]: entry,
+  } }));
+  await gerrit({ offline: true, changes: [] });
+  const { minute, clock, stop } = await activate();
+  try {
+    assert.deepEqual(await kept(), ['restored']);
+    assert.deepEqual(await calls(), []);
+    minute();
+    await until(async () => (await calls()).length);
+    await settle();
+    assert.deepEqual(await kept(), ['restored'], 'an offline check must keep the report');
+    const before = (await calls()).length;
+    minute(); await settle();
+    assert.equal((await calls()).length, before, 'a stale disk entry cannot bypass the retry delay');
+    await gerrit({ changes: [{ ...change, status: 'NEW' }] });
+    clock.ahead = 301000;
+    minute();
+    await until(async () => (await calls()).some(line => line.startsWith('info ')));
+    await settle();
+    assert.deepEqual(await kept(), ['restored']);
+    await gerrit({ changes: [change] });
+    clock.ahead += HOUR + 1000;
+    minute();
+    await until(async () => !(await kept()).length);
+  } finally { await stop(); }
 });

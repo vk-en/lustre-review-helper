@@ -166,6 +166,12 @@ test('a reviewed commit is closed with the change on a branch it can be meant fo
 
   status = 'ABANDONED'; links.entries.clear(); await links.check(PROJECT, [commit], root);
   assert.equal(closed(), 'abandoned');
+  await other.load();
+  assert.equal(other.closed(PROJECT, commit), undefined, 'even a recent cached abandonment needs a check');
+  assert.equal(other.stale(PROJECT, commit), true);
+  links.now = () => Date.now() + FRESH;
+  assert.equal(closed(), undefined, 'the confirmation expires');
+  links.now = Date.now;
   status = 'NEW'; links.entries.clear(); await links.check(PROJECT, [commit], root);
   assert.equal(closed(), undefined);
   // An answer about an open change may be as old as the caller allows; a failure is retried soon.
