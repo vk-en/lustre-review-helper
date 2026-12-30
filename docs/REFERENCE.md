@@ -326,8 +326,8 @@ host. The existing lreview backend depends on POSIX process groups and
   build. The eye icon beside the filters chooses the view for both lists,
   each menu item with a small picture of it:
   **List** (two lines per change), **Cards** (all details at a glance) or
-  **Groups** (one line per change, In progress grouped by kind and Waiting
-  Review by CI state, groups collapse). The choice is kept for all windows.
+  **Groups**, the default (one line per change, In progress grouped by kind and
+  Waiting Review by CI state, groups collapse). The choice is kept for all windows.
   When something keeps Gerrit from working, the tabs say what and offer the
   fix as buttons: Choose repository, Open Utilities, Install guide, Gerrit CLI
   configuration (opens gerrit-cli's `.env`), Check connection (opens
@@ -1051,7 +1051,7 @@ language lacks one, has one nothing uses, or changes a `{placeholder}`.
 | `lustreReview.gerritDashboardPath` | beside lreview and gerrit-cli | Path to gerrit-dashboard |
 | `lustreReview.gerritBotName` | empty: `AI review` | Name in signatures of reports and comments |
 | `lustreReview.gerritSignatureDetails` | off | Add model, reasoning, lenses and lreview version to the signature. Reviews published automatically always have them |
-| `lustreReview.gerritPatchesLayout` | `list` | `list`, `cards` or `groups` |
+| `lustreReview.gerritPatchesLayout` | `groups` | `list`, `cards` or `groups` |
 | `lustreReview.promptsDir` | lreview's own discovery | A review-prompts checkout |
 | `lustreReview.commitLimit` | `30` | Commits listed (1 to 200) |
 | `lustreReview.lensPlan` | `auto` | Reviewers that share the lenses: `auto` (1 to 5), `one` or `all` (five) |

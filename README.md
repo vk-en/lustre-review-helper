@@ -207,7 +207,7 @@ an update that kept your +1, your own +1, or **ready for landing**.
   names), Code-Review votes as slots, and whether anyone already posted an AI
   review of it.
 - **Tick a change** to add its current patchset to the next review.
-- Choose **List**, **Cards** or **Groups**.
+- Choose **Groups** (the default), **List** or **Cards**.
 - Two filters work together: by state, such as running CI, and **by author**,
   with colored dots that tell how each author's changes are doing.
 - **Actions** work on the ticked changes. **Send Build** posts the comment

@@ -283,7 +283,7 @@
             "%config.gerritPatchesLayout.cards%",
             "%config.gerritPatchesLayout.groups%"
           ],
-          "default": "list",
+          "default": "groups",
           "scope": "application",
           "description": "%config.gerritPatchesLayout%"
         },

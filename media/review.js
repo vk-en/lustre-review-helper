@@ -1680,7 +1680,7 @@ on('sendBuild', 'click', () => {
 });
 // The eye button beside the filter chooses how the lists look.
 const LAYOUT_NAMES = { list: t('List'), cards: t('Cards'), groups: t('Groups') };
-const currentLayout = () => Object.hasOwn(LAYOUT_NAMES, state.patchesLayout) ? state.patchesLayout : 'list';
+const currentLayout = () => Object.hasOwn(LAYOUT_NAMES, state.patchesLayout) ? state.patchesLayout : 'groups';
 const viewItems = [...$('queueViewMenu').querySelectorAll('[data-layout]')];
 function renderViewMenu() {
   for (const item of viewItems) {

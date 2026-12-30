@@ -313,7 +313,7 @@ async function activate(context) {
   let queueFilters = queueFilterState(context.workspaceState.get('queueFilters'));
   // By project: another one has other authors.
   let queueAuthors = context.workspaceState.get('queueAuthors') || {};
-  const patchesLayout = () => LAYOUTS.includes(config().get('gerritPatchesLayout')) ? config().get('gerritPatchesLayout') : 'list';
+  const patchesLayout = () => LAYOUTS.includes(config().get('gerritPatchesLayout')) ? config().get('gerritPatchesLayout') : 'groups';
   const queueItems = () => { const data = queue.get(projectInfo?.project); return [...data.waiting, ...data.progress]; };
   // This extension's AI review of a change's current patchset: published, or
   // ready and not published, in this window or another.

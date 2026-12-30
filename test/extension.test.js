@@ -413,6 +413,8 @@ test('extension activation wires accordion, commit selection, settings, and MCP 
   await receive({type:'openChange',number:12345});
   assert.equal(external.at(-1),'https://review.whamcloud.com/c/fs/lustre-release/+/64087','unknown changes are not opened');
   external.length = 0;
+  const { default: layout } = require('../package.json').contributes.configuration.properties['lustreReview.gerritPatchesLayout'];
+  assert.deepEqual([layout,messages.at(-1).patchesLayout],['groups','groups'],'grouped until another view is chosen');
   await receive({type:'patchesLayout',value:'cards'});
   assert.equal(messages.at(-1).patchesLayout,'cards');
   await receive({type:'patchesLayout',value:'table'});
