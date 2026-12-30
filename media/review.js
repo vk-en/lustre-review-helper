@@ -1155,8 +1155,8 @@ function ciStep(kind, value, extra = '') {
 }
 const buildStep = item => item.buildAsked ? chip(t('BUILD sent {age}', { age: age(item.buildAsked) }), 'run', 'clock') : ciStep('build', item.build);
 function ciGlyph(item) {
-  const ci = item.buildAsked ? 'running' : item.ci, glyph = element('span', undefined, `qci ${ci}`);
-  glyph.append(qicon(ciIcon(ci)));
+  const glyph = element('span', undefined, `qci ${item.ci}`);
+  glyph.append(qicon(ciIcon(item.ci)));
   glyph.setAttribute('aria-label', ciText(item));
   return glyph;
 }

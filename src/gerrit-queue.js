@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { fileLock } = require('./file-lock');
 const { runGerrit } = require('./gerrit-cli');
-const { buildRequest, lastWordIsBuild, lastWords } = require('./gerrit-build');
+const { buildRequest, lastWordIsBuild, lastWords, waitsForBuild } = require('./gerrit-build');
 const { t } = require('./l10n');
 
 // The changes where the Gerrit account is a reviewer, for the Waiting Review
@@ -247,7 +247,12 @@ function publishedReview(saved, number, patchset, at) {
     progress: [...saved.progress.filter(entry => entry.number !== number), updated].sort(order.progress) };
 }
 
-// The lists after BUILD was sent on this patchset. The change stays where it is.
+// CI of a change that waits for Jenkins after BUILD: it is under way again, so it
+// counts as running everywhere, and as failed again when no answer comes. That
+// depends on the time, so it is worked out when a list is asked for, never saved.
+const underWay = (item, now) => waitsForBuild(item, now) ? finish({ ...item, ci: 'running' }) : item;
+
+// The lists after BUILD was sent on this patchset. The change stays in its list.
 function requestedBuild(saved, number, patchset, at) {
   const ask = items => items.map(item => item.number === number && item.ps === patchset ? { ...item, buildAsked: at } : item);
   return saved && { ...saved, waiting: ask(saved.waiting), progress: ask(saved.progress) };
@@ -286,9 +291,10 @@ class GerritQueue {
 
   get(project) {
     const saved = project ? this.projects[project] : undefined;
-    const error = project ? this.errors.get(project) : undefined;
+    const error = project ? this.errors.get(project) : undefined, now = this.now();
     return { refreshing: !!project && this.pending.has(project), error: error?.message, ...(error?.code ? { errorCode: error.code } : {}),
-      loaded: !!saved, refreshedAt: saved?.refreshedAt, ...(saved ? { readAt: saved.readAt } : {}), account: saved?.account, waiting: saved?.waiting || [], progress: saved?.progress || [] };
+      loaded: !!saved, refreshedAt: saved?.refreshedAt, ...(saved ? { readAt: saved.readAt } : {}), account: saved?.account,
+      waiting: (saved?.waiting || []).map(item => underWay(item, now)).sort(order.waiting), progress: (saved?.progress || []).map(item => underWay(item, now)) };
   }
 
   // An automatic refresh never waits for another window: if one is already

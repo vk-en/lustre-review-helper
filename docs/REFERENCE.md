@@ -270,8 +270,9 @@ host. The existing lreview backend depends on POSIX process groups and
   by now, or has a newer patchset, is left alone, and a message names it with the
   reason. A build that waits in the Jenkins queue looks like one that never
   started, since Jenkins says nothing until it begins. Until Jenkins answers, a
-  change shows **BUILD sent** with its age and gets no second one, whoever sent
-  the first, for up to six hours. When the answer from Gerrit is lost, the
+  change shows **BUILD sent** with its age, counts as running CI in the groups,
+  the filter and the numbers, and gets no second one, whoever sent the first.
+  After six hours without an answer it counts as failed again. When the answer from Gerrit is lost, the
   comments of the change are read to see whether `BUILD` arrived. Better send it
   to no more than 5–6 changes at a time, since every build loads the shared
   servers. Your own `BUILD` does not count as a review: the change stays in its

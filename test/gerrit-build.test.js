@@ -119,6 +119,34 @@ test('BUILD is not sent twice, by this window or another, until Jenkins answers'
   assert.deepEqual(outcome(await send([2])), [[2, 'sent']]);
 });
 
+test('a change that waits for its build counts as running CI, and as failed again without an answer', async t => {
+  const { state, add, at, a, send, refresh, find, queue } = await world(t);
+  for (const number of [1, 2, 3]) add(number, 'FAILURE');
+  add(4, 'SUCCESS');
+  await refresh();
+  const view = (which = a) => which.get(PROJECT).waiting.map(item => [item.number, item.ci, item.ciFailed, item.ciRunning]);
+  const failed = number => [number, 'failed', true, false], running = number => [number, 'running', false, true], passed = number => [number, 'passed', false, false];
+  assert.deepEqual(view(), [passed(4), failed(1), failed(2), failed(3)]);
+  await send([2]);
+  const waits = [passed(4), running(2), failed(1), failed(3)];
+  assert.deepEqual(view(), waits, 'at once, and above the failed ones');
+  assert.equal(find(2).build, 'failed', 'how the last build ended stays known');
+  const other = queue();
+  await other.load();
+  assert.deepEqual(view(other), waits, 'in every window');
+  await refresh();
+  assert.deepEqual(view(), waits);
+  const before = state.clock;
+  state.clock = Date.parse(find(2).buildAsked) + ANSWER;
+  assert.deepEqual(view(), [passed(4), failed(2), failed(1), failed(3)], 'no answer came');
+  assert.equal(needsBuild(find(2), state.clock), true);
+  // Jenkins starts: the change does not move.
+  state.clock = before;
+  Object.assign(state.changes[2], { build: 'BUILDING', when: at(), updated: at() });
+  await refresh();
+  assert.deepEqual([view(), find(2).build], [waits, 'running']);
+});
+
 test('a lost answer is looked up in Gerrit, and nothing more is sent while Gerrit is silent', async t => {
   const { state, add, comment, send, refresh, find } = await world(t);
   for (const number of [1, 2, 3, 4]) add(number, 'FAILURE');
@@ -237,7 +265,7 @@ test('Send Build works on the ticked changes of the open list only', async t => 
     await sending;
     const message = number => ['message', `https://review.whamcloud.com/${number}`, 'BUILD'];
     assert.deepEqual(await sentTo(), [message(501)], 'not one that is built, not ticked or in the other list, and once for two clicks');
-    assert.deepEqual([told, last().queue.sendingBuild, find(501).canBuild, !!find(501).buildAsked], [['BUILD sent to #501.'], false, false, true]);
+    assert.deepEqual([told, last().queue.sendingBuild, find(501).canBuild, !!find(501).buildAsked, find(501).ci], [['BUILD sent to #501.'], false, false, true, 'running']);
     await sendBuild();
     assert.equal((await sentTo()).length, 1, 'it waits for Jenkins');
 

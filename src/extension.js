@@ -1118,7 +1118,7 @@ async function activate(context) {
     const marks = queueMarks(project, item);
     return { change: item.number, patchset: item.ps, subject: item.subject, owner: item.owner, branch: item.branch, url: changeUrl(project, item.number),
       ...(item.kind !== 'waiting' ? { state: QUEUE_STATE[item.kind], my_patchset: item.myPs } : {}), ...(item.myVote ? { my_vote: item.myVote } : {}),
-      ci: item.ci, ...agentCi(item), unresolved_comments: item.unresolved, ready_for_landing: item.ready,
+      ci: item.ci, ...agentCi(item), ...(waitsForBuild(item) ? { build_requested_at: item.buildAsked } : {}), unresolved_comments: item.unresolved, ready_for_landing: item.ready,
       ...(item.replyAt ? { owner_replied_at: item.replyAt } : {}), ...(item.updated ? { updated_at: item.updated } : {}),
       ...(marks.published ? { ai_review: 'published', ai_review_published_at: marks.published.postedAt } : {}),
       ...(marks.aiReady ? { ai_review: marks.aiReady.here ? 'ready in this window, not published' : 'ready in another VS Code window, not published' } : {}),
