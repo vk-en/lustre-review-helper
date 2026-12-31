@@ -17,7 +17,7 @@ use for self-review.
    ```bash
    git clone --no-checkout https://github.com/lustre-tools/llm_code_and_review_tools.git
    cd llm_code_and_review_tools
-   git checkout 628c1df4b1cb54a08b139f2ccb12176ba7c1d250
+   git checkout v0.7.0
    ./install.sh --venv
    ```
 

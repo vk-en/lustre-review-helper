@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.1.1" src="https://img.shields.io/badge/version-0.1.1-0078d4?style=flat-square">
+  <img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-0078d4?style=flat-square">
   <img alt="VS Code 1.96 or newer" src="https://img.shields.io/badge/VS%20Code-1.96%2B-007ACC?style=flat-square&logo=visualstudiocode&logoColor=white">
   <img alt="Works with llm_code_and_review_tools 0.7.0 to 0.9.0" src="https://img.shields.io/badge/llm__code__and__review__tools-0.7.0%20%E2%80%93%200.9.0-0e8a80?style=flat-square">
   <img alt="Agents: Codex, Claude Code, Augment" src="https://img.shields.io/badge/agents-Codex%20%C2%B7%20Claude%20Code%20%C2%B7%20Augment-8957e5?style=flat-square">
@@ -138,7 +138,7 @@ Extensions view of VS Code and click **Install**. Or take the `.vsix` of a
 ```bash
 git clone --no-checkout https://github.com/lustre-tools/llm_code_and_review_tools.git
 cd llm_code_and_review_tools
-git checkout 628c1df4b1cb54a08b139f2ccb12176ba7c1d250
+git checkout v0.7.0
 ./install.sh --venv
 ```
 
@@ -159,7 +159,7 @@ The extension works with versions 0.7.0 to 0.9.0 of `lreview`, `gerrit-cli` and
 the tested revision.
 
 ```bash
-git fetch --tags && git checkout 628c1df4b1cb54a08b139f2ccb12176ba7c1d250 && ./install.sh --venv
+git fetch --tags && git checkout v0.7.0 && ./install.sh --venv
 ```
 
 **4. Review.** Open your Lustre checkout, trust the workspace, and click the

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - The extension works with versions **0.7.0 to 0.9.0** of `lreview`,
   `gerrit-cli` and `gerrit-dashboard`. **AI Settings → Utilities** tells when

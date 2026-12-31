@@ -26,7 +26,7 @@ const GIT_URL = 'https://git-scm.com/downloads';
 const TOOLS_MINIMUM = '0.7.0', TOOLS_MAXIMUM = '0.9.0';
 // During development a full commit can pin an unreleased CLI. The release
 // script requires a published toolkit tag containing a compatible lreview.
-const LREVIEW_RELEASE = '628c1df4b1cb54a08b139f2ccb12176ba7c1d250';
+const LREVIEW_RELEASE = 'v0.7.0';
 const LREVIEW_URL = `https://github.com/lustre-tools/llm_code_and_review_tools/${LREVIEW_RELEASE.startsWith('v') ? 'releases/tag' : 'tree'}/${LREVIEW_RELEASE}`;
 // How a version compares with a limit, as far as the limit goes: below 0, 0 or above.
 const compare = (version, limit) => {
