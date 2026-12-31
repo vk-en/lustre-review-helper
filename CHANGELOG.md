@@ -2,34 +2,87 @@
 
 ## Unreleased
 
-- Reviews require **lreview 0.7.1 or later**. Check your installation in
-  **AI Settings → Utilities**.
+- The extension works with versions **0.7.0 to 0.9.0** of `lreview`,
+  `gerrit-cli` and `gerrit-dashboard`. **AI Settings → Utilities** tells when
+  an installed one is too old or too new, and what to install.
+
+**Reviews**
+
 - Expand a running review to see the main reviewer and individual lenses.
   The timer includes time spent waiting for lenses. Usage counts include
   interrupted attempts and show a lower bound when billing is incomplete.
-  Choose the number of lens reviewers in **AI Settings → Agent**, or turn
-  lenses off before starting a review.
+- Turn lenses off before starting a review, or choose the number of lens
+  reviewers in **AI Settings → Agent**. The choice needs lreview 0.7.1 or
+  later; 0.7.0 always runs five.
 - Open each completed report as soon as it is ready. Completed reviews stay
   available if another commit in the batch fails or runs out of tokens.
+- A review takes exactly the patchsets you ticked. If a newer one was uploaded
+  meanwhile, the panel says so instead of reviewing it.
+- Backport reports identify inherited findings and say whose problems they are.
+- When lreview hands a review over to its fallback agent, the card, the report
+  and the signature name the agent that really wrote it.
+- Closing the window also stops a review that is still being prepared.
+
+**Gerrit lists**
+
+- Waiting Review and In progress are shown in **Groups** by default. A view
+  you chose before stays.
+- In progress has new groups: **Ready for landing**, **Merge conflicts**,
+  **Rebased, comments open** and **Updated, my +1 kept**. A backport is ready
+  with one positive vote, other changes with two.
+- **Actions → Send Build** starts the builds of the ticked changes again with
+  the comment `BUILD`, only where the build failed or never started.
+- Filter the lists by author and see the state of each author's changes.
+- Check conflicts on Gerrit patches and matching local commits. An optional
+  conflicts report uses a separate Claude Code session.
+- Changes you both review and carry are no longer left out of the lists.
+- A refresh sends Gerrit fewer requests.
+
+**Publishing**
+
 - **Publish Gerrit reviews when finished (no vote)** is optional and off by
   default. When enabled at batch completion, it sends finished Gerrit reviews
-  for their reviewed patchsets. Turning it off cancels pending sends. Windows
-  in the same profile share a record to prevent duplicate posts.
-- Filter Gerrit queues by author and see the state of each author's changes.
-  Check conflicts on Gerrit patches and matching local commits. An optional
-  conflicts report uses a separate Claude Code session.
-- Backport reports identify inherited findings. History automatically removes
-  reports for landed or abandoned work. A cached abandonment alone cannot
-  trigger deletion.
-- Select a Claude Code account for reviews, customize the review signature
-  and see estimates for additional Codex models.
+  for their reviewed patchsets. Turning it off cancels pending sends. These
+  reviews are always signed with the model, reasoning, lenses and lreview
+  version.
+- A review is not sent twice. Windows in the same profile share a record, and
+  when Gerrit's answer is lost, the patchset is held until you say in the
+  panel whether the review is there.
+- Customize the review signature in **AI Settings → Agent**.
+- `gerrit-cli` is not used when it is configured for a server other than
+  `review.whamcloud.com`; a message says what to change.
 
+**Accounts and limits**
+
+- Select a Claude Code account for reviews.
+- **AI Settings → Accounts** shows what is left of the limits of every
+  connected Codex and Claude Code account.
 - On Claude accounts billed for usage, such as Team and Enterprise, the
   **Review** tab shows **Monthly spend**: what is left of your personal limit,
   what you have spent and when it resets.
 - When Claude cannot read the account limits, the last known ones stay on the
   **Review** tab, marked as such. API keys and cloud providers, which have no
   account limits, now say so.
+- See cost estimates for additional Codex models.
+
+**History**
+
+- History automatically removes reports for landed or abandoned work. The
+  report of a backport stays until the change lands on its own branch, and a
+  cached abandonment alone cannot trigger deletion.
+- Batches with very many findings open again after a restart.
+- Usage statistics include Gerrit reviews of other workspaces.
+
+**MCP**
+
+- Keys, sign-in data and e-mail addresses are taken out of the errors and logs
+  that agents read.
+- `find_reviews` puts the reviews of the commit itself first and leaves out
+  those known to be for another branch.
+- `get_gerrit_queue` answers before the agent's time runs out, with the last
+  known lists while the refresh goes on.
+- Connecting Claude Code again also enables a disabled entry in its
+  configuration.
 
 ## 0.1.1
 
